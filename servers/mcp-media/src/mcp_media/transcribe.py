@@ -46,7 +46,7 @@ def load_model(settings: Settings, size: str, device: str) -> Any:
         if cached is not None:
             return cached
         try:
-            model = WhisperModel(size, device=device, compute_type=_COMPUTE[device], download_root=str(settings.cache_dir / "whisper"))
+            model = WhisperModel(size, device=device, compute_type=_COMPUTE[device], download_root=str(settings.models_dir / "whisper"))
         except Exception as e:  # noqa: BLE001 - any load/download failure is reported the same way
             raise MediaError(
                 "MODEL_LOAD_FAILED",

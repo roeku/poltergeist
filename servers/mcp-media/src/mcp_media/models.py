@@ -145,3 +145,24 @@ class ClipResult(Out):
     profile: str
     notes: list[str]
     cached: bool
+
+
+class WaveformPeaks(Out):
+    type: Literal["waveform_peaks"] = "waveform_peaks"
+    video_id: str
+    duration_s: float
+    samples: int
+    peaks: list[float]
+    cached: bool
+
+
+class Frame(Out):
+    type: Literal["frame"] = "frame"
+    frame_id: str
+    video_id: str
+    t_s: float
+    path: str
+    width: int
+    height: int
+    source_width: int
+    source_height: int

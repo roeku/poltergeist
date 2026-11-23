@@ -26,7 +26,7 @@ FRAME_W = 640
 
 
 def model_path(settings: Settings) -> Path:
-    return settings.cache_dir / "models" / MODEL_NAME
+    return settings.models_dir / "models" / MODEL_NAME
 
 
 def _sha(p: Path) -> str:

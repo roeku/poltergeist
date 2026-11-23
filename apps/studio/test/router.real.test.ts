@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mintApprovalToken } from '@poltergeist/shared/approval-token';
-import { AGENT_TOOLS, STUDIO_ONLY_TOOLS } from '../src/lib/router/allowlist.ts';
+import { AGENT_TOOLS, STUDIO_ONLY_TOOLS, STUDIO_ROUTE_TOOLS } from '../src/lib/router/allowlist.ts';
 import { McpRouter } from '../src/lib/router/router.ts';
 import { loadServerSpecs, type ServerSpec } from '../src/lib/router/spec.ts';
 
@@ -51,7 +51,8 @@ describe('the real servers through the router', () => {
 
   it('the allowlist matches what each agent server really exposes (nothing missing, nothing hidden)', () => {
     for (const s of router.status().filter((x) => x.audience === 'agent')) {
-      expect(s.hiddenTools, `${s.id} exposes tools the model cannot use`).toEqual([]);
+      const routeOnly: readonly string[] = STUDIO_ROUTE_TOOLS[s.id as keyof typeof STUDIO_ROUTE_TOOLS];
+      expect([...s.hiddenTools].sort(), `${s.id} exposes tools that are neither allowed nor declared Studio-only`).toEqual([...routeOnly].sort());
       expect(s.agentToolCount).toBe(AGENT_TOOLS[s.id as keyof typeof AGENT_TOOLS].length);
     }
   });

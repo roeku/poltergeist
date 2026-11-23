@@ -1,0 +1,181 @@
+"""Streamable HTTP front for hosted mode.
+
+One ASGI app checks Host, Origin, the bearer token and the user header, then hands the request to that
+user's own MediaServer. Each user has their own data folder, so caches, registries and clips never mix.
+The tool code is the same as over stdio.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import anyio
+from anyio.abc import TaskGroup
+
+from mcp_media.settings import Settings
+
+log = logging.getLogger("mcp_media.http")
+
+USER_HEADER = b"x-poltergeist-user"
+USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+Scope = dict[str, Any]
+Receive = Callable[[], Awaitable[dict[str, Any]]]
+Send = Callable[[dict[str, Any]], Awaitable[None]]
+App = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+
+def token_matches(given: str, expected: str) -> bool:
+    """Constant-time comparison that does not leak the token length."""
+    a = hashlib.sha256(given.encode()).digest()
+    b = hashlib.sha256(expected.encode()).digest()
+    return hmac.compare_digest(a, b) and bool(expected)
+
+
+def user_settings(base_env: dict[str, str], user: str) -> Settings:
+    """Settings for one user: their own data folder, uploads as the only source root, shared models."""
+    if not USER_ID_RE.match(user):
+        raise ValueError("invalid user id")
+    base = Path(base_env.get("POLTERGEIST_DATA_DIR") or "./data").expanduser().resolve()
+    data = base / "users" / user
+    uploads = data / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True, mode=0o700)
+    roots = [str(uploads)]
+    fixtures = base_env.get("POLTERGEIST_FIXTURES_DIR") or str(Path.cwd() / "fixtures")
+    if Path(fixtures).is_dir():
+        roots.append(fixtures)
+    env = {k: v for k, v in base_env.items() if k != "POLTERGEIST_OUTPUT_DIR"}
+    env.update(
+        POLTERGEIST_DATA_DIR=str(data),
+        POLTERGEIST_USER_ID=user,
+        POLTERGEIST_ALLOWED_ROOTS=os.pathsep.join(roots),
+        POLTERGEIST_MODELS_DIR=base_env.get("POLTERGEIST_MODELS_DIR") or str(base / "cache"),
+    )
+    return Settings.from_env(env)
+
+
+async def _reply(send: Send, status: int, body: dict[str, Any]) -> None:
+    raw = json.dumps(body).encode()
+    await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store")]})
+    await send({"type": "http.response.body", "body": raw})
+
+
+@dataclass
+class _UserApp:
+    app: App
+    stop: anyio.Event
+
+
+class HostedMedia:
+    """ASGI app. Starts one MediaServer per user on demand and keeps at most `max_users` alive."""
+
+    def __init__(self, token: str, env: dict[str, str], allowed_hosts: list[str], build: Callable[[Settings], Any], max_users: int = 32) -> None:
+        if len(token) < 32:
+            raise ValueError("POLTERGEIST_AGENT_TOKEN missing or shorter than 32 characters")
+        self.token = token
+        self.env = env
+        self.allowed_hosts = {h.lower() for h in (*LOCAL_HOSTS, *allowed_hosts) if h}
+        self.build = build
+        self.max_users = max_users
+        self.users: OrderedDict[str, _UserApp] = OrderedDict()
+        self.lock = anyio.Lock()
+        self.tg: TaskGroup | None = None
+
+    async def _keep(self, server: Any, stop: anyio.Event, task_status: Any = anyio.TASK_STATUS_IGNORED) -> None:
+        # The session manager's task group must be entered and left in one task, so it lives here.
+        async with server.session_manager.run():
+            task_status.started()
+            await stop.wait()
+
+    async def _app_for(self, user: str) -> App:
+        async with self.lock:
+            entry = self.users.get(user)
+            if entry:
+                self.users.move_to_end(user)
+                return entry.app
+            from mcp.server.transport_security import TransportSecuritySettings
+
+            server = self.build(user_settings(self.env, user))
+            # Host and Origin are already checked above, against the tunnel's hostname.
+            app = server.streamable_http_app(
+                transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+                stateless_http=True,
+            )
+            stop = anyio.Event()
+            assert self.tg is not None
+            await self.tg.start(self._keep, server, stop)
+            self.users[user] = _UserApp(app=app, stop=stop)
+            while len(self.users) > self.max_users:
+                _, old = self.users.popitem(last=False)
+                old.stop.set()
+            return app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan":
+            return await self._lifespan(receive, send)
+        if scope["type"] != "http":
+            return
+        path = scope.get("path", "")
+        if path == "/healthz" and scope.get("method") == "GET":
+            return await _reply(send, 200, {"ok": True})
+        if path.rstrip("/") != "/mcp":
+            return await _reply(send, 404, {"error": "not found"})
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        host = headers.get(b"host", b"").decode("latin-1").rsplit(":", 1)[0].lower()
+        if host not in self.allowed_hosts:
+            return await _reply(send, 403, {"error": "host not allowed"})
+        if b"origin" in headers:
+            return await _reply(send, 403, {"error": "browser requests are not accepted"})
+        auth = headers.get(b"authorization", b"").decode("latin-1")
+        given = auth[7:] if auth.startswith("Bearer ") else ""
+        if not given or not token_matches(given, self.token):
+            return await _reply(send, 401, {"error": "unauthorized"})
+        user = headers.get(USER_HEADER, b"").decode("latin-1")
+        if not USER_ID_RE.match(user):
+            return await _reply(send, 401, {"error": "user required"})
+        try:
+            app = await self._app_for(user)
+        except Exception:
+            log.exception("could not start the media server for a user")
+            return await _reply(send, 500, {"error": "internal error"})
+        await app(scope, receive, send)
+
+    async def _lifespan(self, receive: Receive, send: Send) -> None:
+        async with anyio.create_task_group() as tg:
+            self.tg = tg
+            while True:
+                msg = await receive()
+                if msg["type"] == "lifespan.startup":
+                    await send({"type": "lifespan.startup.complete"})
+                elif msg["type"] == "lifespan.shutdown":
+                    for entry in self.users.values():
+                        entry.stop.set()
+                    tg.cancel_scope.cancel()
+                    await send({"type": "lifespan.shutdown.complete"})
+                    return
+
+
+def serve_http(port: int, build: Callable[[Settings], Any]) -> None:
+    import uvicorn
+
+    env = dict(os.environ)
+    app = HostedMedia(
+        token=env.get("POLTERGEIST_AGENT_TOKEN", ""),
+        env=env,
+        allowed_hosts=[h.strip() for h in env.get("POLTERGEIST_ALLOWED_HOSTS", "").split(",")],
+        build=build,
+    )
+    log.info("mcp-media listening on 127.0.0.1:%d/mcp", port)
+    # log_config=None keeps uvicorn on our stderr logging; access logs would include query strings.
+    uvicorn.run(app, host="127.0.0.1", port=port, log_config=None, access_log=False, lifespan="on")

@@ -292,7 +292,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 31.1 Steering updated for Revision 2 (`product.md`, `tech.md`, `mcp-rules.md`) and research 06 recorded.
   - [x] 31.2 `shared-ts` `serveHttp()` (Streamable HTTP, Host and Origin checks, bearer token, user header) and one data folder per user for `mcp-social` (both roles) and `mcp-analytics`. HTTP tests: tokens, roles, isolation.
     - _Requirements: 22.1, 22.2, 22.6, 20.3 to 20.5_
-  - [ ] 31.3 `mcp-media` HTTP mode under uvicorn with the same checks and per-user folders. New short tools: `ingest_upload` (Blob host allowlist), `get_waveform_peaks`, `extract_frame`. Hosted roots only.
+  - [x] 31.3 `mcp-media` HTTP mode under uvicorn with the same checks and per-user folders. New short tools: `ingest_upload` (Blob host allowlist), `get_waveform_peaks`, `extract_frame`. Hosted roots only.
     - _Requirements: 21.3, 22.1, 22.2, 24.1, 24.4_
   - [ ] 31.4 Job runner in `mcp-media`: `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`; signed progress callbacks; one running job per user and a host cap; partial-file cleanup on cancel.
     - _Requirements: 26.1, 26.4, 26.6, 26.7, 22.5_

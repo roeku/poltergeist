@@ -87,10 +87,26 @@ def build_server(settings: Settings | None = None) -> MediaServer:
     return server
 
 
+def _arg(name: str) -> str | None:
+    prefix = f"--{name}="
+    return next((a[len(prefix):] for a in sys.argv[1:] if a.startswith(prefix)), None)
+
+
 def main() -> None:
-    server = build_server()
-    log.info("mcp-media starting")
-    server.run("stdio")
+    transport = _arg("transport") or "stdio"
+    if transport == "stdio":
+        server = build_server()
+        log.info("mcp-media starting")
+        server.run("stdio")
+        return
+    port = _arg("port")
+    if transport != "http" or not port or not port.isdigit():
+        sys.stderr.write("usage: mcp-media [--transport=stdio|http --port=N]\n")
+        raise SystemExit(2)
+    from mcp_media.http_app import serve_http
+
+    log.info("mcp-media starting (transport=http)")
+    serve_http(int(port), build_server)
 
 
 if __name__ == "__main__":

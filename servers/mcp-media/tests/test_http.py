@@ -1,0 +1,199 @@
+"""Hosted mode: Streamable HTTP front, per-user isolation, and the upload, peaks and frame tools."""
+
+from __future__ import annotations
+
+import os
+import random
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx2
+import pytest
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+from mcp_media import extras
+from mcp_media.errors import MediaError
+from mcp_media.http_app import user_settings
+
+from .conftest import FFMPEG_FULL, SAMPLE, needs_ffmpeg
+
+BLOB_HOST = "store.private.blob.vercel-storage.com"
+TOKEN = secrets.token_hex(32)
+INIT = b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
+
+
+@pytest.fixture(scope="module")
+def hosted(tmp_path_factory: pytest.TempPathFactory):
+    data = tmp_path_factory.mktemp("hosted")
+    port = random.randint(30000, 45000)
+    env = {
+        **os.environ,
+        "POLTERGEIST_DATA_DIR": str(data),
+        "POLTERGEIST_AGENT_TOKEN": TOKEN,
+        "POLTERGEIST_BLOB_HOST": BLOB_HOST,
+        "POLTERGEIST_FIXTURES_DIR": str(SAMPLE.parent),
+        "POLTERGEIST_ALLOWED_HOSTS": "media.example.ts.net",
+    }
+    if os.path.exists(FFMPEG_FULL):
+        env["FFMPEG_BIN"] = FFMPEG_FULL
+    proc = subprocess.Popen([sys.executable, "-m", "mcp_media.server", "--transport=http", f"--port={port}"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx2.get(f"{base}/healthz", timeout=1).status_code == 200:
+                break
+        except httpx2.HTTPError:
+            time.sleep(0.1)
+    else:
+        proc.kill()
+        pytest.fail("mcp-media did not start in HTTP mode")
+    yield {"base": base, "data": data}
+    proc.terminate()
+    proc.wait(timeout=10)
+
+
+def _post(base: str, **headers: str) -> int:
+    h = {"content-type": "application/json", "accept": "application/json, text/event-stream", **headers}
+    return httpx2.post(f"{base}/mcp", content=INIT, headers=h, timeout=10).status_code
+
+
+def test_rejects_bad_requests(hosted):
+    base = hosted["base"]
+    ok = {"authorization": f"Bearer {TOKEN}", "x-poltergeist-user": "alice"}
+    assert _post(base, **ok) == 200
+    assert _post(base, **{"x-poltergeist-user": "alice"}) == 401
+    assert _post(base, **{**ok, "authorization": "Bearer wrong"}) == 401
+    assert _post(base, authorization=f"Bearer {TOKEN}") == 401
+    assert _post(base, **{**ok, "x-poltergeist-user": "../alice"}) == 401
+    assert _post(base, **{**ok, "origin": "https://evil.example"}) == 403
+    assert _post(base, **{**ok, "host": "evil.example"}) == 403
+    assert _post(base, **{**ok, "host": "media.example.ts.net:8443"}) == 200
+    assert httpx2.get(f"{base}/other", timeout=5).status_code == 404
+
+
+async def _call(base: str, user: str, tool: str, args: dict):
+    async with httpx2.AsyncClient(headers={"authorization": f"Bearer {TOKEN}", "x-poltergeist-user": user}, timeout=httpx2.Timeout(30.0, read=300.0)) as http:
+        async with Client(streamable_http_client(f"{base}/mcp", http_client=http)) as c:
+            if tool == "__list__":
+                return [t.name for t in (await c.list_tools()).tools]
+            r = await c.call_tool(tool, args)
+            return r.structured_content, bool(r.is_error)
+
+
+@pytest.mark.anyio
+async def test_lists_new_tools(hosted):
+    names = await _call(hosted["base"], "alice", "__list__", {})
+    assert {"ingest_upload", "get_waveform_peaks", "extract_frame", "inspect_video"} <= set(names)
+
+
+@needs_ffmpeg
+@pytest.mark.anyio
+async def test_users_are_isolated(hosted):
+    base, data = hosted["base"], hosted["data"]
+    info, err = await _call(base, "alice", "inspect_video", {"path": str(SAMPLE)})
+    assert not err and info["type"] == "video_info"
+    vid = info["video_id"]
+    assert (data / "users" / "alice" / "cache" / "videos" / f"{vid}.json").exists()
+
+    # Bob cannot use Alice's video id, even though the file is the same fixture.
+    out, err = await _call(base, "bob", "get_waveform_peaks", {"video_id": vid})
+    assert err and out["error"]["code"] == "NOT_FOUND"
+
+    # Bob cannot read a file from Alice's upload folder.
+    secret = data / "users" / "alice" / "uploads" / "mine.mp4"
+    shutil.copy(SAMPLE, secret)
+    out, err = await _call(base, "bob", "inspect_video", {"path": str(secret)})
+    assert err and out["error"]["code"] == "INVALID_INPUT"
+
+    peaks, err = await _call(base, "alice", "get_waveform_peaks", {"video_id": vid, "samples": 500})
+    assert not err and peaks["samples"] == 500 and len(peaks["peaks"]) == 500
+    assert all(0.0 <= p <= 1.0 for p in peaks["peaks"]) and max(peaks["peaks"]) > 0.01
+
+    frame, err = await _call(base, "alice", "extract_frame", {"video_id": vid, "t_s": 1.0, "width": 320})
+    assert not err and frame["path"].startswith("frames/") and frame["width"] == 320
+    assert (data / "users" / "alice" / "clips" / frame["path"]).stat().st_size > 1000
+
+    out, err = await _call(base, "alice", "extract_frame", {"video_id": vid, "t_s": 99999})
+    assert err and out["error"]["code"] == "INVALID_INPUT"
+
+
+def _settings(tmp_path: Path, user: str = "alice"):
+    return user_settings({"POLTERGEIST_DATA_DIR": str(tmp_path), "POLTERGEIST_BLOB_HOST": BLOB_HOST, "POLTERGEIST_FIXTURES_DIR": str(SAMPLE.parent)}, user)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"http://{BLOB_HOST}/uploads/alice/a.mp4",
+        "https://evil.example/uploads/alice/a.mp4",
+        f"https://{BLOB_HOST}.evil.example/uploads/alice/a.mp4",
+        f"https://{BLOB_HOST}/uploads/bob/a.mp4",
+        f"https://{BLOB_HOST}/uploads/alice/../bob/a.mp4",
+        f"https://{BLOB_HOST}/uploads/alice/%2e%2e/bob/a.mp4",
+        f"https://{BLOB_HOST}/uploads/alice/a.mp4?x=1",
+        f"https://user:pw@{BLOB_HOST}/uploads/alice/a.mp4",
+        f"https://{BLOB_HOST}:8443/uploads/alice/a.mp4",
+        f"https://{BLOB_HOST}/other/alice/a.mp4",
+    ],
+)
+def test_upload_url_rejected(tmp_path, url):
+    with pytest.raises(MediaError) as e:
+        extras.check_upload_url(_settings(tmp_path), url)
+    assert e.value.code == "INVALID_INPUT"
+
+
+def test_upload_url_accepted_and_name_sanitized(tmp_path):
+    url, name = extras.check_upload_url(_settings(tmp_path), f"https://{BLOB_HOST}/uploads/alice/My%20Talk%20(final)-AbC123.mp4")
+    assert name == "My_Talk_final_-AbC123.mp4"
+
+
+def test_uploads_disabled_without_blob_host(tmp_path):
+    s = user_settings({"POLTERGEIST_DATA_DIR": str(tmp_path)}, "alice")
+    with pytest.raises(MediaError) as e:
+        extras.check_upload_url(s, f"https://{BLOB_HOST}/uploads/alice/a.mp4")
+    assert e.value.code == "DEPENDENCY_MISSING"
+
+
+@needs_ffmpeg
+@pytest.mark.anyio
+async def test_ingest_upload_downloads_and_inspects(tmp_path, monkeypatch):
+    from mcp_media.cache import VideoRegistry
+    from mcp_media.ffmpeg import Toolchain
+
+    s = _settings(tmp_path)
+    if os.path.exists(FFMPEG_FULL):
+        s = s.__class__(**{**s.__dict__, "ffmpeg_bin": FFMPEG_FULL})
+
+    def fake_download(url: str, dest: Path, token: str | None) -> int:
+        shutil.copy(SAMPLE, dest)
+        return dest.stat().st_size
+
+    monkeypatch.setattr(extras, "_download", fake_download)
+    info = await extras.ingest_upload(s, Toolchain(s), VideoRegistry(s), f"https://{BLOB_HOST}/uploads/alice/talk.mp4")
+    assert info.type == "video_info"
+    assert (s.data_dir / "uploads" / "talk.mp4").exists()
+    assert not list((s.data_dir / "uploads").glob(".*.partial"))
+
+    def bad_download(url: str, dest: Path, token: str | None) -> int:
+        dest.write_bytes(b"not a video")
+        return 11
+
+    monkeypatch.setattr(extras, "_download", bad_download)
+    with pytest.raises(MediaError):
+        await extras.ingest_upload(s, Toolchain(s), VideoRegistry(s), f"https://{BLOB_HOST}/uploads/alice/junk.mp4")
+    assert not (s.data_dir / "uploads" / "junk.mp4").exists()
+
+
+def test_user_settings_are_scoped(tmp_path):
+    s = _settings(tmp_path, "carol")
+    assert s.data_dir == (tmp_path / "users" / "carol").resolve()
+    assert s.output_dir == s.data_dir / "clips"
+    assert s.models_dir == (tmp_path / "cache").resolve()
+    assert s.allowed_roots[0] == s.data_dir / "uploads"
+    with pytest.raises(ValueError):
+        user_settings({"POLTERGEIST_DATA_DIR": str(tmp_path)}, "../x")

@@ -8,12 +8,13 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from mcp_media import ingest, transcribe
+from mcp_media import extras, ingest, transcribe
 from mcp_media.cache import read_json
 from mcp_media.errors import MediaError
 from mcp_media.models import (
     ClipResult,
     FfmpegHealth,
+    Frame,
     MediaHealth,
     SignalAnalysis,
     SignalWindow,
@@ -22,6 +23,7 @@ from mcp_media.models import (
     TranscriptSegment,
     Unavailable,
     VideoInfo,
+    WaveformPeaks,
     WindowTrack,
     Word,
 )
@@ -56,7 +58,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             problems=problems,
             ffmpeg=FfmpegHealth(path=display_path(tc.ffmpeg) if tc.ffmpeg else None, version=tc.version, libass=tc.has_libass, ffprobe=display_path(tc.ffprobe) if tc.ffprobe else None),
             whisper_installed=whisper,
-            face_model_present=(s.cache_dir / "models" / "face_detection_yunet_2023mar.onnx").exists(),
+            face_model_present=(s.models_dir / "models" / "face_detection_yunet_2023mar.onnx").exists(),
             tribe_configured=bool(s.tribe_python),
             allowed_roots=[display_path(r) for r in s.allowed_roots],
             output_dir=display_path(s.output_dir),
@@ -66,6 +68,27 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     @server.tool(description="Inspect a local video file: duration, resolution, codecs, audio presence. Returns a video_id that every other tool uses. Only files inside the allowed folders can be read.")
     def inspect_video(path: Annotated[str, Field(min_length=1, max_length=4096, description="Absolute path to the video file")]) -> VideoInfo:
         return ingest.inspect(s, tc, deps.registry, path)
+
+    @server.tool(description="Ingest a video the user uploaded to the Studio. Takes the upload URL from the user's message, downloads it into the user's folder and inspects it like inspect_video. Only uploads of the signed-in user are accepted.")
+    async def ingest_upload(blob_url: Annotated[str, Field(min_length=10, max_length=2048, description="The https upload URL")]) -> VideoInfo:
+        return await extras.ingest_upload(s, tc, deps.registry, blob_url)
+
+    @server.tool(description="Waveform peaks (0 to 1) for a whole video, for the range editor. Cached by file content and sample count.")
+    async def get_waveform_peaks(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        samples: Annotated[int, Field(ge=100, le=20000)] = 2000,
+    ) -> WaveformPeaks:
+        video = deps.registry.get(valid_video_id(video_id))
+        return WaveformPeaks(**await extras.waveform_peaks(s, tc, video, samples))
+
+    @server.tool(description="Extract one still frame (JPEG) of a video at a time, for the reframe editor. Returns a path relative to the clip folder.")
+    async def extract_frame(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        t_s: Annotated[float, Field(ge=0)],
+        width: Annotated[int, Field(ge=160, le=1920)] = 960,
+    ) -> Frame:
+        video = deps.registry.get(valid_video_id(video_id))
+        return Frame(**await extras.extract_frame(s, tc, video, t_s, width))
 
     @server.tool(description="Transcribe a video's speech with word-level timestamps (faster-whisper, runs locally). Results are cached by file content, model size, language and VAD, so repeat calls are instant. Returns an id and a short preview; use get_transcript_segment for the words in a time range.")
     async def transcribe_video(
