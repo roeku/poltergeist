@@ -1,3 +1,4 @@
+import { pageViewer } from '@/lib/page-viewer';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { redirect } from 'next/navigation';
@@ -13,6 +14,7 @@ export const dynamic = 'force-dynamic';
 type Search = { c?: string; try?: string; code?: string; state?: string; error?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<Search> }) {
+  await pageViewer();
   const q = await searchParams;
   const { c, try: tryIt } = q;
   // Google's Desktop-app sign-in returns to the bare origin (http://127.0.0.1:<port>). Hand it to the callback route,

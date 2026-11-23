@@ -1,3 +1,4 @@
+import { pageViewer } from '@/lib/page-viewer';
 import { Compass } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -9,7 +10,8 @@ import { setupState } from '@/lib/setup-state';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Settings' };
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  await pageViewer();
   const s = setupState();
   const v = s.view;
   return (

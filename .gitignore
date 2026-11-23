@@ -13,3 +13,6 @@ __pycache__/
 *.partial
 tools/tribe-worker/.venv/
 e2e/.results/
+.vercel
+.env*
+!.env.example

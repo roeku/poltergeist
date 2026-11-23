@@ -1,3 +1,4 @@
+import { requireViewer } from '@/lib/security/http';
 import { platformInput } from '@/lib/connections-api';
 import { guardHostOnly } from '@/lib/security/guard';
 import { services } from '@/lib/services';
@@ -13,6 +14,8 @@ function back(req: Request, result: 'connected' | 'error', platform: string, rea
 export async function GET(req: Request, ctx: { params: Promise<{ platform: string }> }) {
   const blocked = guardHostOnly(req);
   if (blocked) return blocked;
+  const viewer = await requireViewer(req);
+  if (viewer instanceof Response) return viewer;
   const p = platformInput.safeParse((await ctx.params).platform);
   if (!p.success) return new Response('Unknown platform', { status: 404 });
   const q = new URL(req.url).searchParams;

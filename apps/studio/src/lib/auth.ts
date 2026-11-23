@@ -1,0 +1,38 @@
+/**
+ * Sign-in (design 14.1, Req 20.1). Better Auth with email and password, stored in the Studio's Postgres.
+ * Users need no Vercel account, so Sign in with Vercel is not used.
+ */
+import { randomUUID } from 'node:crypto';
+import { betterAuth } from 'better-auth';
+import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { nextCookies } from 'better-auth/next-js';
+import { db } from './db/client.ts';
+import { schema } from './db/schema.ts';
+
+function publicOrigin(): string {
+  const raw = process.env.BETTER_AUTH_URL || process.env.POLTERGEIST_PUBLIC_ORIGIN || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '');
+  return (raw || 'http://127.0.0.1:3000').replace(/\/$/, '');
+}
+
+/**
+ * True when sign-in can work: a secret and a real Postgres (`DATABASE_URL`). PGlite backs local mode only, because it
+ * cannot be shared with the eve process. Production without sign-in refuses every request (see viewer.ts).
+ */
+export function authConfigured(): boolean {
+  return (process.env.BETTER_AUTH_SECRET?.length ?? 0) >= 32 && Boolean(process.env.DATABASE_URL?.trim());
+}
+
+export const auth = betterAuth({
+  baseURL: publicOrigin(),
+  trustedOrigins: [publicOrigin(), 'http://127.0.0.1:3000', 'http://localhost:3000'],
+  // An unconfigured instance never issues sessions: viewer.ts treats it as signed out (or local development).
+  secret: process.env.BETTER_AUTH_SECRET || 'unconfigured-poltergeist-secret-do-not-use-in-production',
+  database: drizzleAdapter(db, { provider: 'pg', schema }),
+  emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
+  rateLimit: { enabled: true, window: 60, max: 20 },
+  advanced: {
+    // UUIDs fit the user-id pattern the MCP servers accept (^[A-Za-z0-9_-]{1,64}$).
+    database: { generateId: () => randomUUID() },
+  },
+  plugins: [nextCookies()],
+});

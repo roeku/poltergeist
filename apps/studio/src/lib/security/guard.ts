@@ -9,6 +9,21 @@
  */
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** Loopback plus the hosted Studio's own names (public origin, Better Auth URL, Vercel deployment URLs). */
+export function allowedHosts(extra: string[] = []): Set<string> {
+  const names = [process.env.POLTERGEIST_PUBLIC_ORIGIN, process.env.BETTER_AUTH_URL, process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_BRANCH_URL]
+    .filter((v): v is string => Boolean(v))
+    .map((v) => {
+      try {
+        return new URL(/^https?:\/\//.test(v) ? v : `https://${v}`).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+  return new Set([...LOOPBACK, ...names, ...extra.map((h) => h.toLowerCase())]);
+}
 export const CSRF_HEADER = 'x-poltergeist';
 
 function deny(status: number, code: string, message: string): Response {
@@ -23,8 +38,7 @@ function hostname(hostHeader: string): string {
 export function guardRequest(req: Request, opts: { mutating?: boolean; extraHosts?: string[] } = {}): Response | null {
   const mutating = opts.mutating ?? !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
   const host = req.headers.get('host') ?? '';
-  const allowed = new Set([...LOOPBACK, ...(opts.extraHosts ?? []).map((h) => h.toLowerCase())]);
-  if (!allowed.has(hostname(host))) return deny(403, 'FORBIDDEN_HOST', 'This API only answers on localhost.');
+  if (!allowedHosts(opts.extraHosts).has(hostname(host))) return deny(403, 'FORBIDDEN_HOST', 'This API does not answer on this host name.');
 
   const site = req.headers.get('sec-fetch-site');
   if (site && site !== 'same-origin' && site !== 'none') return deny(403, 'FORBIDDEN_ORIGIN', 'Cross-site requests are not allowed.');
@@ -50,5 +64,5 @@ export function guardRequest(req: Request, opts: { mutating?: boolean; extraHost
  */
 export function guardHostOnly(req: Request): Response | null {
   const host = req.headers.get('host') ?? '';
-  return LOOPBACK.has(hostname(host)) ? null : deny(403, 'FORBIDDEN_HOST', 'This API only answers on localhost.');
+  return allowedHosts().has(hostname(host)) ? null : deny(403, 'FORBIDDEN_HOST', 'This API does not answer on this host name.');
 }

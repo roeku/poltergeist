@@ -830,7 +830,11 @@ flowchart LR
   WEB & EVE --> PG
 ```
 
-- **Studio base.** The Studio follows eve's `apps/templates/eve-chat-template`: `apps/studio` (Next.js) and `agent/` (eve) are separate Vercel services joined by a root `vercel.ts` with `withEve`. Better Auth (email and password) with Drizzle on Neon. `agent/channels/eve.ts` maps the session to `{ principalType: 'user', principalId: user.id }`.
+- **Studio base (as built, task 32.1).** The Studio follows eve's `eve-chat-template` for auth, persistence and chat, but uses eve's other documented setup, "Next.js hosts the agent": the agent lives in `apps/studio/agent/` and `next.config.ts` wraps the config with `withEve` from `eve/next`, so `next dev`, `next start` and one Vercel project run both. The repo stays one npm workspace.
+- **Sign-in.** Better Auth, email and password (12 to 128 characters), rate limited, UUID user ids. Sign-in is on only when `BETTER_AUTH_SECRET` (32+ characters) and `DATABASE_URL` are set. Without them, local development admits one `local` user (matching the stdio servers), and production or any Vercel deployment admits nobody (`401`, pages redirect to `/sign-in`). Every API route goes through `route()` or `requireViewer()`; pages call `pageViewer()`.
+- **Database.** Drizzle with one schema (`src/lib/db/schema.ts`, migrations in `apps/studio/drizzle/`). `DATABASE_URL` set: Neon over HTTP, migrated with `vercel env run -e production -- npm run db:migrate -w apps/studio`. Not set: PGlite in `data/studio-pg`, migrated on first use; `POLTERGEIST_PG=memory` for tests.
+- **The agent process has no database access.** eve runs as its own process next to Next.js, and PGlite cannot be shared between processes. `agent/channels/eve.ts` identifies the caller by forwarding the cookie to the Studio's `/api/auth/get-session` (falling back to `localDev()`), and agent tools reach Studio data (the user's model settings, clip specs, jobs) through bearer-protected internal routes (`/api/internal/*`, `POLTERGEIST_INTERNAL_TOKEN`, principal id in a header), the pattern of `personal-agent-template`.
+- **Vercel resources (team `mainichi`).** Project `poltergeist`, linked at the repo root (root directory `apps/studio` is set at deploy). Neon `poltergeist-db` (free plan, `sin1`, Neon Auth off) and private Blob store `poltergeist-uploads` (`sin1`), both connected to the project. Functions will be pinned to `sin1`, close to the database and the M1. Project environment variables stay in Vercel; local `.env.local` keeps none of them, so local development never touches production data.
 - **Server host.** The M1 already serves port 443 through Tailscale Funnel for another service, so Poltergeist uses Funnel on port 8443 with path handlers (`/media`, `/social`, `/social-studio`, `/analytics`, `/render`), each proxying to one loopback port. No extra proxy. Each server checks its own token.
 - **Per-user data.** HTTP mode gives each user `data/users/<id>/` with their own `social.db`, `analytics.db`, media cache, uploads and clips (built, task 31.2). One user's records cannot be reached from another's requests, and the tool code needs no `user_id` filters.
 
@@ -963,6 +967,8 @@ Drizzle with Neon: Better Auth tables, `chat`, `chat_event`, `user_settings (use
 | `POLTERGEIST_CALLBACK_HOSTS` | media, render worker | Hosts job callbacks may go to |
 | `POLTERGEIST_MAX_JOBS` | media, render worker | Host-wide running job cap (default 2) |
 | `POLTERGEIST_MODELS_DIR` | media | Shared Whisper and YuNet models (default `<data>/cache`) |
+| `POLTERGEIST_INTERNAL_TOKEN` | Studio, eve | Bearer token for `/api/internal/*`, called only by agent code |
+| `POLTERGEIST_PG` | Studio | `memory` for an in-memory PGlite (tests) |
 
 ### 14.16 Verification checklist (additions)
 

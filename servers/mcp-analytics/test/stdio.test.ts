@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { rawStdoutLines } from '../../shared-ts/test/spawn-server.ts';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -87,17 +87,7 @@ describe('mcp-analytics over stdio', () => {
   });
 
   it('writes only JSON-RPC to stdout', async () => {
-    const child = spawn('node', [ENTRY], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] });
-    let out = '';
-    child.stdout.on('data', (d) => (out += d));
-    const send = (m: object) => child.stdin.write(JSON.stringify(m) + '\n');
-    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'r', version: '0' } } });
-    await new Promise((r) => setTimeout(r, 500));
-    send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-    send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'fetch_metrics', arguments: {} } });
-    await new Promise((r) => setTimeout(r, 1000));
-    child.kill();
-    const lines = out.split('\n').filter(Boolean);
+    const lines = await rawStdoutLines('node', [ENTRY], [{ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'fetch_metrics', arguments: {} } }], env);
     expect(lines.length).toBeGreaterThanOrEqual(2);
     for (const l of lines) expect(JSON.parse(l).jsonrpc).toBe('2.0');
   });

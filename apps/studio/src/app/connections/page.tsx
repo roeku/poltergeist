@@ -1,3 +1,4 @@
+import { pageViewer } from '@/lib/page-viewer';
 import type { Metadata } from 'next';
 import { ConnectionsView } from '@/components/ConnectionsView';
 import { setupStatus } from '@/lib/connections-api';
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Connections' };
 
 export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await pageViewer();
   const q = await searchParams;
   const s = services();
   await s.ready;
