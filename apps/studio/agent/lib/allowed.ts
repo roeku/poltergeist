@@ -5,7 +5,9 @@
 import { AGENT_TOOLS, connectionTools, STUDIO_ONLY_TOOLS } from '../../src/lib/router/allowlist.ts';
 
 /** Tools authored in agent/tools/. Keep in step with that folder (the test checks it). */
-export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip'] as const;
+export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip', 'check_caption'] as const;
+/** The tools eve gives each memory slot in agent/memory/ (`<slot>__save_memory`, `<slot>__remove_memory`). */
+export const MEMORY_SLOTS = ['preferences'] as const;
 
 const names = new Set<string>(AUTHORED_TOOLS);
 for (const server of Object.keys(AGENT_TOOLS) as (keyof typeof AGENT_TOOLS)[]) {
@@ -21,6 +23,7 @@ export const AGENT_TOOL_NAMES: ReadonlySet<string> = names;
  */
 export const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set(['eve__search', 'eve__tool', 'eve__skill', 'eve__task_wait', 'eve__task_cancel']);
 
+export const MEMORY_TOOLS: ReadonlySet<string> = new Set(MEMORY_SLOTS.flatMap((slot) => [`${slot}__save_memory`, `${slot}__remove_memory`]));
 export function toolAllowed(name: string): boolean {
-  return AGENT_TOOL_NAMES.has(name) || FRAMEWORK_TOOLS.has(name);
+  return AGENT_TOOL_NAMES.has(name) || FRAMEWORK_TOOLS.has(name) || MEMORY_TOOLS.has(name);
 }

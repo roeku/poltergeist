@@ -311,7 +311,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 26.2, 26.3, 26.5, 23.3_
   - [x] 32.4 Chat UI: cards by tool name, progress and job state after reload, Blob uploads in the composer, approvals, drafts, connections and clip routes against the hosted servers. Remove the stdio MCP_Router from the Studio.
     - _Requirements: 21.1, 21.2, 23.2, 10_
-  - [ ] 32.5 Skills (`hook-scoring`, `youtube-shorts-style`, `x-style`), `scripts/sync-skills.mjs`, `check_caption`, per-user preferences memory.
+  - [x] 32.5 Skills (`hook-scoring`, `youtube-shorts-style`, `x-style`), `scripts/sync-skills.mjs`, `check_caption`, per-user preferences memory.
     - _Requirements: 27.4, 14.8_
   - [ ] 32.6 Approval table test against the live tool lists, offline evals with the mock model, one live hook eval.
     - _Requirements: 27.1 to 27.3_

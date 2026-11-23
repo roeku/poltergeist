@@ -870,6 +870,14 @@ flowchart LR
 - Connections allow `connectionTools(server)`: the allowlist minus the long media tools, which become job tools (32.3). eve's `localDev()` caller (`local-dev`) maps to the `local` user.
 - eve's dev server reads `.env.local` from `apps/studio`; `agent/lib/env.ts` also loads the repo-root file outside Vercel, without overriding set values. `npm run dev:servers` starts all four servers over HTTP on ports 7801 to 7804; `npm run setup:env` now also generates the service tokens, the internal token and the callback key.
 
+**As built (task 32.5).**
+- Skills: `hook-scoring/SKILL.md` holds the rubric that used to be in the instructions, with factor keys that match the hook card. `youtube-shorts-style/` and `x-style/` each have a `SKILL.md` and a machine-readable `references/style.json` (hashtag limit, banned words). The agent has no sandbox, so it cannot read files in `references/`. Everything the model needs is therefore in `SKILL.md` itself, and `rubric.md` and `post-specs.md` were not created.
+- `scripts/sync-skills.mjs` (`npm run sync:skills`) reads each `style.json` and the character limits from `@poltergeist/shared/limits`, the same module the social server now imports. It writes `src/lib/captions/rules.generated.ts`, including each skill's prose as the judge's guide, and regenerates the "Limits" block at the end of each style `SKILL.md`. `npm run verify` runs it with `--check`.
+- `check_caption` (`src/lib/captions/check.ts`) is deterministic. A model judge (`judge.ts`, AI SDK `Output.object` on the user's model) runs only with `judge: true` and only when the rule checks pass. It advises and never changes `ok`.
+- Enforced, not just instructed: the agent-wide approval policy runs the same check on `social__create_draft` and `social__update_draft` and denies a failing call with the reasons (`agent/lib/draft-gate.ts`). For an update, it reads the saved draft first and checks the merged post.
+- `agent/memory/preferences.ts`: `fileMemory()` scoped `byPrincipal`, with tools `preferences__save_memory` and `preferences__remove_memory` added to the policy allowlist. On Vercel it uses eve's default private Blob backend. Elsewhere it uses `agent/lib/disk-memory.ts`, which writes to `data/memory/`.
+- Checked live: one turn saved a preference, loaded `youtube-shorts-style`, ran `check_caption` and then `social__create_draft`. A second turn got `judged: true` from the judge on the user's model.
+
 ### 14.5 Studio UI
 
 - Ported from the template: chat shell, sidebar, `chat` and `chat_event` tables written in stream order, reload through `initialEvents` and `initialSession`, approvals and questions from `part.interaction`.

@@ -1,0 +1,6 @@
+{
+  "platform": "youtube",
+  "label": "YouTube Shorts",
+  "hashtagsMax": 5,
+  "bannedWords": ["link in bio", "link below", "smash that like", "sub4sub", "like and subscribe", "you won't believe", "game-changer", "delve", "unlock the secret"]
+}

@@ -25,7 +25,8 @@ const FACTOR_NAMES: Record<string, string> = {
   visual: 'Visual',
   visual_presence: 'Visual',
   emotion: 'Emotion',
-  neural: 'Neural',
+  neural: 'Predicted response',
+  neural_engagement: 'Predicted response',
 };
 
 function Hook({ h, i, total }: { h: Data['hooks'][number]; i: number; total: number }) {

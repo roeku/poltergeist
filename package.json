@@ -19,7 +19,8 @@
     "setup:env": "node scripts/setup-env.mjs",
     "dev": "npm run dev -w apps/studio",
     "start": "npm run start -w apps/studio",
-    "dev:servers": "node scripts/dev-servers.mjs"
+    "dev:servers": "node scripts/dev-servers.mjs",
+    "sync:skills": "node scripts/sync-skills.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

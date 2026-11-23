@@ -4,7 +4,7 @@
  */
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AGENT_TOOL_NAMES, AUTHORED_TOOLS, toolAllowed } from '../agent/lib/allowed.ts';
+import { AGENT_TOOL_NAMES, AUTHORED_TOOLS, MEMORY_SLOTS, toolAllowed } from '../agent/lib/allowed.ts';
 import { currentUser, userHeader } from '../agent/lib/user.ts';
 import { AGENT_TOOLS, connectionTools, LONG_TOOLS, STUDIO_ONLY_TOOLS } from '../src/lib/router/allowlist.ts';
 
@@ -24,8 +24,8 @@ describe('agent tool surface', () => {
   });
 
   it('lets eve look tools up and dispatch them, and denies everything else', () => {
-    for (const n of ['eve__search', 'eve__tool', 'eve__skill', 'media__inspect_video', 'propose_hooks']) expect(toolAllowed(n), n).toBe(true);
-    for (const n of ['bash', 'web_fetch', 'media__health', 'social__approve_draft', 'approve_draft', 'media__render_clip', 'eve__anything']) expect(toolAllowed(n), n).toBe(false);
+    for (const n of ['eve__search', 'eve__tool', 'eve__skill', 'media__inspect_video', 'propose_hooks', 'check_caption', 'preferences__save_memory', 'preferences__remove_memory']) expect(toolAllowed(n), n).toBe(true);
+    for (const n of ['bash', 'web_fetch', 'media__health', 'social__approve_draft', 'approve_draft', 'media__render_clip', 'eve__anything', 'preferences__anything', 'notes__save_memory']) expect(toolAllowed(n), n).toBe(false);
   });
 
   it('keeps long media tools off the connection (they run as jobs)', () => {
@@ -33,6 +33,10 @@ describe('agent tool surface', () => {
     expect(connectionTools('media')).toContain('ingest_upload');
   });
 
+  it('declares every memory slot file and no other', () => {
+    const files = readdirSync(new URL('../agent/memory', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => f.replace(/\.ts$/, ''));
+    expect(files.sort()).toEqual([...MEMORY_SLOTS].sort());
+  });
   it('declares every authored tool file and no other', () => {
     const files = readdirSync(new URL('../agent/tools', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => f.replace(/\.ts$/, ''));
     expect(files.sort()).toEqual([...AUTHORED_TOOLS].sort());

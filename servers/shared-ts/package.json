@@ -11,7 +11,8 @@
     "./db": "./src/db.ts",
     "./approval-token": "./src/approval-token.ts",
     "./errors": "./src/errors.ts",
-    "./http": "./src/http.ts"
+    "./http": "./src/http.ts",
+    "./limits": "./src/limits.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",

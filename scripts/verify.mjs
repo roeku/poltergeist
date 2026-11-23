@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from 'node:fs';
 const steps = [];
 const add = (name, cmd, args, cwd = '.') => steps.push({ name, cmd, args, cwd });
 
+add('skills in sync', process.execPath, ['scripts/sync-skills.mjs', '--check']);
 for (const dir of existsSync('servers') ? readdirSync('servers') : []) {
   const p = `servers/${dir}`;
   if (existsSync(`${p}/tsconfig.json`)) add(`tsc ${p}`, 'npx', ['tsc', '--noEmit', '-p', p]);
