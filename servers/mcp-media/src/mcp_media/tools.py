@@ -227,6 +227,25 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         return Job(**await m.start(user=user, folder=folder, kind="signal_analysis", label="analyzing signals", callback_url=callback_url,
                                    runner=lambda p: analyze_core(p, video_id, transcript_id, interval_s, face, tribe_enabled, tribe_lag_seconds, tribe_tier, tribe_allow_cpu)))
 
+    @server.tool(description="Start rendering a clip as a background job (hosted server). Returns a job id at once. Same options as render_clip.")
+    async def start_render(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        start_s: Annotated[float, Field(ge=0)],
+        end_s: Annotated[float, Field(gt=0)],
+        transcript_id: Annotated[str | None, Field(pattern=r"^tr_[0-9a-f]{16}$")] = None,
+        reframe: Literal["auto", "face", "center", "blur"] = "auto",
+        captions: bool = True,
+        caption_style: cap.CaptionStyle | None = None,
+        profile: Literal["default", "x"] = "default",
+        title: Annotated[str | None, Field(max_length=120)] = None,
+        callback_url: CallbackUrl = None,
+    ) -> Job:
+        m = jobs.manager()
+        check_render_input(video_id, transcript_id, captions)
+        user, folder = job_scope()
+        return Job(**await m.start(user=user, folder=folder, kind="render", label="rendering", callback_url=callback_url,
+                                   runner=lambda p: render_core(p, video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title)))
+
     @server.tool(description="State, progress and, when done, the result of a background job.")
     def get_job(job_id: Annotated[str, Field(pattern=r"^job_[0-9a-f]{16}$")]) -> Job:
         user, folder = job_scope()
@@ -251,6 +270,33 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         w = sig.window(rec, start_s, min(end_s, rec["duration_s"]))
         return SignalWindow(analysis_id=analysis_id, start_s=start_s, end_s=end_s, series_step_s=w["series_step_s"], tracks={k: WindowTrack(**v) for k, v in w["tracks"].items()})
 
+    def check_render_input(video_id: str, transcript_id: str | None, captions: bool) -> tuple[dict, dict | None]:
+        video = deps.registry.get(valid_video_id(video_id))
+        transcript = None
+        if transcript_id:
+            transcript = transcribe.load_transcript(s, transcript_id)
+            if transcript["video_id"] != video["video_id"]:
+                raise MediaError("INVALID_INPUT", "That transcript belongs to a different video", {"fields": [{"field": "transcript_id", "reason": "different video"}]})
+        elif captions:
+            raise MediaError("INVALID_INPUT", "Captions need a transcript. Call transcribe_video first, or pass captions=false.", {"fields": [{"field": "transcript_id", "reason": "required when captions are on"}]})
+        return video, transcript
+
+    async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None) -> ClipResult:
+        video, transcript = check_render_input(video_id, transcript_id, captions)
+        outcome: dict = {}
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(progress.heartbeat)
+            try:
+                outcome["rec"] = await clipmod.render(s, tc, video, transcript, start_s, end_s, reframe, caption_style or cap.CaptionStyle(), captions, profile, title, progress.report)
+            except Exception as e:  # noqa: BLE001 - re-raised after the group closes
+                outcome["err"] = e
+            finally:
+                tg.cancel_scope.cancel()
+        if "err" in outcome:
+            raise outcome["err"]
+        r = outcome["rec"]
+        return ClipResult(**{k: r.get(k) for k in ClipResult.model_fields if k != "type"})
+
     @server.tool(description=(
         "Render a vertical 9:16 clip (1080x1920, H.264/AAC) from a time range of a video, with word-highlighted captions burned in and an .srt file written next to it. "
         "reframe: 'auto' follows a face when one is on screen for most of the range, otherwise centre-crops; 'face', 'center' and 'blur' (sharp video over a blurred copy) force a mode. "
@@ -268,25 +314,4 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         profile: Literal["default", "x"] = "default",
         title: Annotated[str | None, Field(max_length=120)] = None,
     ) -> ClipResult:
-        video = deps.registry.get(valid_video_id(video_id))
-        transcript = None
-        if transcript_id:
-            transcript = transcribe.load_transcript(s, transcript_id)
-            if transcript["video_id"] != video["video_id"]:
-                raise MediaError("INVALID_INPUT", "That transcript belongs to a different video", {"fields": [{"field": "transcript_id", "reason": "different video"}]})
-        elif captions:
-            raise MediaError("INVALID_INPUT", "Captions need a transcript. Call transcribe_video first, or pass captions=false.", {"fields": [{"field": "transcript_id", "reason": "required when captions are on"}]})
-        progress = Progress(ctx, "rendering")
-        outcome: dict = {}
-        async with anyio.create_task_group() as tg:
-            tg.start_soon(progress.heartbeat)
-            try:
-                outcome["rec"] = await clipmod.render(s, tc, video, transcript, start_s, end_s, reframe, caption_style or cap.CaptionStyle(), captions, profile, title, progress.report)
-            except Exception as e:  # noqa: BLE001 - re-raised after the group closes
-                outcome["err"] = e
-            finally:
-                tg.cancel_scope.cancel()
-        if "err" in outcome:
-            raise outcome["err"]
-        r = outcome["rec"]
-        return ClipResult(**{k: r.get(k) for k in ClipResult.model_fields if k != "type"})
+        return await render_core(Progress(ctx, "rendering"), video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title)

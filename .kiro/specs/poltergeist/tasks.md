@@ -307,7 +307,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 20.7_
   - [x] 32.2 Internal API for agent code (`/api/internal/*`, bearer token), `agent.ts` (dynamic BYOK model, `defaultTools: false`, agent-wide approval policy), connections with `tools.allow` and the user header, `instructions.md`, `propose_hooks` port.
     - _Requirements: 20.5, 20.6, 22.3, 16.9_
-  - [ ] 32.3 Job workflow tools (`async *task`, hook plus poll backstop, progress yields, cancel) and `POST /api/jobs/callback`. Check V11 and V15 first.
+  - [x] 32.3 Job workflow tools (`async *task`, durable-sleep polling, progress yields, cancel) and `POST /api/jobs/callback`.
     - _Requirements: 26.2, 26.3, 26.5, 23.3_
   - [ ] 32.4 Chat UI: cards by tool name, progress and job state after reload, Blob uploads in the composer, approvals, drafts, connections and clip routes against the hosted servers. Remove the stdio MCP_Router from the Studio.
     - _Requirements: 21.1, 21.2, 23.2, 10_
@@ -339,7 +339,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [ ] 34.6 Component tests for each editor and a Playwright flow: drag a range, apply, the agent re-renders the new revision.
     - _Requirements: 24, 18.8_
 - [ ] 35. Deploy
-  - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env`, data folder on attached storage, per-user upload and cache caps with cleanup of old uploads and caches.
+  - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env` (`POLTERGEIST_CALLBACK_HOSTS=poltergeist.mainichi.digital`), data folder on attached storage, per-user upload and cache caps with cleanup of old uploads and caches.
     - _Requirements: 22.4_
   - [ ] 35.2 Vercel (team `mainichi`): root directory, environment variables, functions in `sin1`, domain `poltergeist.mainichi.digital`, deploy.
   - [ ] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).

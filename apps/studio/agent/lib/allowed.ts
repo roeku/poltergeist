@@ -5,7 +5,7 @@
 import { AGENT_TOOLS, connectionTools, STUDIO_ONLY_TOOLS } from '../../src/lib/router/allowlist.ts';
 
 /** Tools authored in agent/tools/. Keep in step with that folder (the test checks it). */
-export const AUTHORED_TOOLS = ['propose_hooks'] as const;
+export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip'] as const;
 
 const names = new Set<string>(AUTHORED_TOOLS);
 for (const server of Object.keys(AGENT_TOOLS) as (keyof typeof AGENT_TOOLS)[]) {
@@ -19,7 +19,7 @@ export const AGENT_TOOL_NAMES: ReadonlySet<string> = names;
  * eve's own catalog tools: they look tools up and dispatch them, and a call through `eve__tool` is checked again under the
  * resolved tool's name, so allowing them opens nothing the list above does not.
  */
-export const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set(['eve__search', 'eve__tool', 'eve__skill']);
+export const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set(['eve__search', 'eve__tool', 'eve__skill', 'eve__task_wait', 'eve__task_cancel']);
 
 export function toolAllowed(name: string): boolean {
   return AGENT_TOOL_NAMES.has(name) || FRAMEWORK_TOOLS.has(name);

@@ -19,7 +19,7 @@ export const STUDIO_ONLY_TOOLS: ReadonlySet<string> = new Set(['approve_draft', 
  * agent tools that start and wait on jobs. They are deliberately kept from the model. Every tool a server exposes must be in AGENT_TOOLS or here (Req 27.1).
  */
 export const STUDIO_ROUTE_TOOLS = {
-  media: ['get_waveform_peaks', 'extract_frame', 'start_transcription', 'start_signal_analysis', 'get_job', 'cancel_job'],
+  media: ['get_waveform_peaks', 'extract_frame', 'start_transcription', 'start_signal_analysis', 'start_render', 'get_job', 'cancel_job'],
   social: [],
   analytics: [],
 } as const satisfies Record<keyof typeof AGENT_TOOLS, readonly string[]>;

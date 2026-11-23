@@ -177,7 +177,7 @@ class JobError(Out):
 class Job(Out):
     type: Literal["job"] = "job"
     job_id: str
-    kind: Literal["transcription", "signal_analysis"]
+    kind: Literal["transcription", "signal_analysis", "render"]
     state: Literal["queued", "running", "done", "failed", "cancelled"]
     pct: float
     stage: str | None

@@ -11,7 +11,7 @@ import { drizzle as drizzleNeon } from 'drizzle-orm/neon-http';
 import { drizzle as drizzlePglite, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { schema } from './schema.ts';
-import { repoRoot } from '../paths.ts';
+import { dataDir, repoRoot } from '../paths.ts';
 
 type Drizzle = PgliteDatabase<typeof schema>;
 
@@ -39,7 +39,8 @@ function create(): DbState {
   if (process.env.POLTERGEIST_PG === 'memory') {
     client = new PGlite();
   } else {
-    const dir = join(process.env.POLTERGEIST_DATA_DIR ?? join(repoRoot(), 'data'), 'studio-pg');
+    // Resolved from the repo root like every other Studio path, so `./data` means the root data folder.
+    const dir = join(dataDir(), 'studio-pg');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     client = new PGlite(dir);
   }
