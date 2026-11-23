@@ -29,6 +29,7 @@ log = logging.getLogger("mcp_media.http")
 USER_HEADER = b"x-poltergeist-user"
 USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+FILE_TYPES = {".mp4": "video/mp4", ".srt": "application/x-subrip", ".jpg": "image/jpeg"}
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -80,10 +81,12 @@ class _UserApp:
 class HostedMedia:
     """ASGI app. Starts one MediaServer per user on demand and keeps at most `max_users` alive."""
 
-    def __init__(self, token: str, env: dict[str, str], allowed_hosts: list[str], build: Callable[[Settings], Any], max_users: int = 32) -> None:
+    def __init__(self, token: str, env: dict[str, str], allowed_hosts: list[str], build: Callable[[Settings], Any], max_users: int = 32, studio_token: str | None = None) -> None:
         if len(token) < 32:
             raise ValueError("POLTERGEIST_AGENT_TOKEN missing or shorter than 32 characters")
         self.token = token
+        # Clip and frame files are for the Studio's own routes only, so they take the studio-role token, not the agent's.
+        self.studio_token = studio_token if studio_token and len(studio_token) >= 32 else None
         self.env = env
         self.allowed_hosts = {h.lower() for h in (*LOCAL_HOSTS, *allowed_hosts) if h}
         self.build = build
@@ -129,7 +132,8 @@ class HostedMedia:
         path = scope.get("path", "")
         if path == "/healthz" and scope.get("method") == "GET":
             return await _reply(send, 200, {"ok": True})
-        if path.rstrip("/") != "/mcp":
+        is_files = path.startswith("/files/")
+        if path.rstrip("/") != "/mcp" and not is_files:
             return await _reply(send, 404, {"error": "not found"})
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         host = headers.get(b"host", b"").decode("latin-1").rsplit(":", 1)[0].lower()
@@ -139,17 +143,39 @@ class HostedMedia:
             return await _reply(send, 403, {"error": "browser requests are not accepted"})
         auth = headers.get(b"authorization", b"").decode("latin-1")
         given = auth[7:] if auth.startswith("Bearer ") else ""
-        if not given or not token_matches(given, self.token):
+        expected = self.studio_token if is_files else self.token
+        if not given or not expected or not token_matches(given, expected):
             return await _reply(send, 401, {"error": "unauthorized"})
         user = headers.get(USER_HEADER, b"").decode("latin-1")
         if not USER_ID_RE.match(user):
             return await _reply(send, 401, {"error": "user required"})
+        if is_files:
+            return await self._file(scope, receive, send, user, path[len("/files/"):])
         try:
             app = await self._app_for(user)
         except Exception:
             log.exception("could not start the media server for a user")
             return await _reply(send, 500, {"error": "internal error"})
         await app(scope, receive, send)
+
+    async def _file(self, scope: Scope, receive: Receive, send: Send, user: str, rel: str) -> None:
+        """A clip, caption file or frame from this user's clips folder, with Range support. Nothing else is reachable."""
+        from urllib.parse import unquote
+
+        from starlette.responses import FileResponse
+
+        if scope.get("method") not in ("GET", "HEAD"):
+            return await _reply(send, 405, {"error": "method not allowed"})
+        rel = unquote(rel)
+        parts = rel.split("/")
+        if not rel or "\x00" in rel or any(p in ("", ".", "..") for p in parts) or Path(rel).suffix.lower() not in FILE_TYPES:
+            return await _reply(send, 404, {"error": "not found"})
+        root = user_settings(self.env, user).output_dir.resolve()
+        target = (root / rel).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            return await _reply(send, 404, {"error": "not found"})
+        response = FileResponse(target, media_type=FILE_TYPES[target.suffix.lower()], headers={"cache-control": "private, max-age=3600", "x-content-type-options": "nosniff"})
+        await response(scope, receive, send)
 
     async def _lifespan(self, receive: Receive, send: Send) -> None:
         from mcp_media import jobs
@@ -184,6 +210,7 @@ def serve_http(port: int, build: Callable[[Settings], Any]) -> None:
         env=env,
         allowed_hosts=[h.strip() for h in env.get("POLTERGEIST_ALLOWED_HOSTS", "").split(",")],
         build=build,
+        studio_token=env.get("POLTERGEIST_STUDIO_TOKEN"),
     )
     log.info("mcp-media listening on 127.0.0.1:%d/mcp", port)
     # log_config=None keeps uvicorn on our stderr logging; access logs would include query strings.

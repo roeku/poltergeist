@@ -1,7 +1,7 @@
 import * as z from 'zod/v4';
-import type { McpRouter } from './router/router.ts';
+import type { Caller as HostedCaller } from './hosted/mcp.ts';
 
-type Caller = Pick<McpRouter, 'call'>;
+type Caller = Pick<HostedCaller, 'call'>;
 export const platformInput = z.enum(['x', 'youtube']);
 export type Platform = z.infer<typeof platformInput>;
 

@@ -14,6 +14,11 @@ export function serverUrl(server: HostedServer, env: NodeJS.ProcessEnv = process
   return origin ? `${origin}${PATHS[server]}` : `http://127.0.0.1:${DEV_PORTS[server]}/mcp`;
 }
 
+/** The server's unauthenticated health route: `/healthz` next to its `/mcp` endpoint. */
+export function serverHealthUrl(server: HostedServer, env: NodeJS.ProcessEnv = process.env): string {
+  return serverUrl(server, env).replace(/\/mcp$/, '/healthz');
+}
+
 /** The studio-role token opens only the studio-role server; everything else takes the agent token. */
 export function serverToken(server: HostedServer, env: NodeJS.ProcessEnv = process.env): string {
   return (server === 'social-studio' ? env.POLTERGEIST_STUDIO_TOKEN : env.POLTERGEIST_AGENT_TOKEN) ?? '';

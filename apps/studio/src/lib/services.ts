@@ -11,7 +11,7 @@ import { studioDb } from './store/db.ts';
 import { SettingsStore } from './store/settings.ts';
 import type { ChatDeps } from './chat/handle.ts';
 import { isNamed } from './errors.ts';
-import { applyDemo, demoState } from './demo.ts';
+import { demoState } from './demo.ts';
 
 export interface Services {
   router: McpRouter;
@@ -34,8 +34,8 @@ export function services(): Services {
   if (g.__poltergeistServices) return g.__poltergeistServices;
   const env = process.env;
   const settings = new SettingsStore(studioDb(), env);
-  const demo = demoState(settings, env).on;
-  const router = new McpRouter(applyDemo(loadServerSpecs(repoRoot(), env), demo));
+  const demo = demoState(env).on;
+  const router = new McpRouter(loadServerSpecs(repoRoot(), env));
   const ready = router.start().catch(() => undefined); // servers keep retrying in the background; failures show up in status
   const s: Services = {
     router,

@@ -1,12 +1,8 @@
 'use client';
-import { Check, FlaskConical, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { Check, FlaskConical, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Page, PageHeader } from '@/components/page/PageHeader';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { ApiError, api } from '@/lib/client/api';
+import { api } from '@/lib/client/api';
 import type { PlatformSetup, SetupResult } from '@/lib/connections-api';
 import type { DemoState } from '@/lib/demo';
 import { cn } from '@/lib/utils';
@@ -20,31 +16,17 @@ const REASONS: Record<string, string> = {
   failed: 'The sign-in could not be finished. Try again.',
 };
 
-export function DemoSwitch({ demo, onChange }: { demo: DemoState; onChange: (d: DemoState) => void }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const flip = async (on: boolean) => {
-    setBusy(true);
-    try {
-      onChange(await api<DemoState>('/api/demo', { method: 'PUT', json: { on } }));
-      toast.success(on ? 'Demo mode on. Nothing is posted.' : 'Demo mode off. Connected accounts can post after your approval.');
-      router.refresh();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Could not change demo mode.');
-    } finally {
-      setBusy(false);
-    }
-  };
+/** Demo mode is set on the server host for everyone; this shows it. Each platform keeps its own simulation switch below. */
+export function DemoSwitch({ demo }: { demo: DemoState; onChange?: (d: DemoState) => void }) {
   return (
     <section className={cn('surface flex items-start gap-4 rounded-2xl border p-5', demo.on && 'border-candle/35')} aria-label="Demo mode">
       <FlaskConical className={cn('mt-0.5 size-5 shrink-0', demo.on ? 'text-candle' : 'text-muted-foreground')} aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <Label htmlFor="demo-switch" className="text-base">Demo mode</Label>
+        <p className="text-base font-medium">Demo mode is {demo.on ? 'on' : 'off'}</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          {demo.on ? 'On: nothing is ever posted, and séances use realistic made-up numbers. No account needed.' : 'Off: a connected YouTube channel gets the Shorts you approve and publish.'}
+          {demo.on ? 'Nothing is ever posted, and séances use realistic made-up numbers. No account needed.' : 'A connected YouTube channel gets the Shorts you approve and publish. Use the switch on a platform to keep it simulated.'}
         </p>
       </div>
-      {busy ? <LoaderCircle className="mt-1 size-4 animate-spin text-muted-foreground" /> : <Switch id="demo-switch" checked={demo.on} onCheckedChange={(v) => void flip(v)} className="mt-1" />}
     </section>
   );
 }

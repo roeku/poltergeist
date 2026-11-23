@@ -1,7 +1,7 @@
 import { requireViewer } from '@/lib/security/http';
 import { platformInput } from '@/lib/connections-api';
 import { guardHostOnly } from '@/lib/security/guard';
-import { services } from '@/lib/services';
+import { callerFor } from '@/lib/hosted/mcp';
 
 // The query holds `code` and `state`. They are passed to the social server and never logged or echoed.
 function back(req: Request, result: 'connected' | 'error', platform: string, reason?: string): Response {
@@ -23,8 +23,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ platform: strin
   const code = q.get('code');
   const state = q.get('state');
   if (!code || !state) return back(req, 'error', p.data, 'missing');
-  const s = services();
-  await s.ready;
-  const r = await s.router.call('social-studio', 'auth_complete', { code, state });
+  const r = await callerFor(viewer).call('social-studio', 'auth_complete', { code, state });
   return r.ok ? back(req, 'connected', p.data) : back(req, 'error', p.data, r.error.code === 'AUTH_TIMEOUT' ? 'expired' : 'failed');
 }

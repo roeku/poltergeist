@@ -1,11 +1,11 @@
 import * as z from 'zod/v4';
 import { mintApprovalToken, parseApprovalKey } from '@poltergeist/shared/approval-token';
-import type { McpRouter } from './router/router.ts';
+import type { Caller as HostedCaller } from './hosted/mcp.ts';
 import type { ToolOutcome } from './router/normalize.ts';
 import { draftCard } from './agent/cards.ts';
 import type { PoltergeistDataParts } from './ui-types.ts';
 
-type Caller = Pick<McpRouter, 'call'>;
+type Caller = Pick<HostedCaller, 'call'>;
 export type DraftData = PoltergeistDataParts['draftCard'];
 export type PostData = PoltergeistDataParts['postCard'];
 export interface ApiFailure {
@@ -65,14 +65,14 @@ export const approvalInput = z
  * The only place an approval token is minted. It runs because the user clicked Approve on a card, and it signs what that card showed
  * (draft, revision, content hash). The social server refuses the token if the draft has changed since.
  */
-export async function approveDraft(router: Caller, key: string | undefined, a: z.infer<typeof approvalInput>, outputDir: string): Promise<ApiResult<DraftData>> {
+export async function approveDraft(router: Caller, key: string | undefined, a: z.infer<typeof approvalInput>, outputDir: string, userId = 'local'): Promise<ApiResult<DraftData>> {
   let k: string;
   try {
     k = parseApprovalKey(key);
   } catch {
     return { ok: false, status: 500, code: 'APPROVAL_KEY_MISSING', message: 'POLTERGEIST_APPROVAL_KEY is not set. Run npm run setup:env and restart the Studio.' };
   }
-  const { token } = mintApprovalToken(k, { draft: a.draftId, rev: a.rev, h: a.contentHash });
+  const { token } = mintApprovalToken(k, { draft: a.draftId, rev: a.rev, h: a.contentHash, sub: userId });
   const r = await router.call('social-studio', 'approve_draft', { token });
   return r.ok ? asDraft(r.data, outputDir) : fail(r);
 }

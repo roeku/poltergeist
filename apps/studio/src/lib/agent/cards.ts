@@ -26,10 +26,21 @@ export function clipRelPath(outputDir: string, absPath: unknown): string | null 
   const direct = cleanRel(relative(outputDir, absPath));
   if (direct) return direct;
   try {
-    return cleanRel(relative(realpathSync(outputDir), absPath)); // the server may report the resolved path of a symlinked output dir
+    const resolved = cleanRel(relative(realpathSync(outputDir), absPath)); // the server may report the resolved path of a symlinked output dir
+    if (resolved) return resolved;
   } catch {
-    return null;
+    // fall through
   }
+  return hostedClipRel(absPath);
+}
+
+/** Hosted clips live on the server host in the user's own `clips/` folder; the clip route serves paths relative to it. */
+export function hostedClipRel(absPath: string): string | null {
+  const parts = absPath.split('/');
+  const at = parts.lastIndexOf('clips');
+  if (at < 0 || at === parts.length - 1) return null;
+  const rest = parts.slice(at + 1);
+  return rest.every((p) => /^[A-Za-z0-9._-]{1,128}$/.test(p) && p !== '.' && p !== '..') ? rest.join('/') : null;
 }
 function cleanRel(rel: string): string | null {
   if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;

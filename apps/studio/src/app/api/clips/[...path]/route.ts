@@ -1,17 +1,14 @@
+import { proxyClipFile } from '@/lib/hosted/files';
 import { requireViewer } from '@/lib/security/http';
-import { serveClip } from '@/lib/clips/serve';
-import { outputDir } from '@/lib/paths';
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
-export async function GET(req: Request, ctx: Ctx) {
+/** One of the viewer's clips, caption files or frames, streamed from the server host with Range (Req 8.2, 8.3, 20.4). */
+async function serve(req: Request, ctx: Ctx): Promise<Response> {
   const viewer = await requireViewer(req);
   if (viewer instanceof Response) return viewer;
-  return serveClip(req, (await ctx.params).path, outputDir());
+  return proxyClipFile(req, viewer.id, (await ctx.params).path);
 }
 
-export async function HEAD(req: Request, ctx: Ctx) {
-  const viewer = await requireViewer(req);
-  if (viewer instanceof Response) return viewer;
-  return serveClip(req, (await ctx.params).path, outputDir());
-}
+export const GET = serve;
+export const HEAD = serve;

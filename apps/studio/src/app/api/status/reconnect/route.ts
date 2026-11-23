@@ -1,15 +1,7 @@
-import * as z from 'zod/v4';
-import { services } from '@/lib/services';
-import { jsonError, jsonOk, route } from '@/lib/security/http';
+import { serverStatuses } from '@/lib/hosted/status';
+import { jsonOk, route } from '@/lib/security/http';
 
-const input = z.object({ id: z.string().min(1).max(40) });
-
+/** The hosted servers are separate services, so there is nothing to restart from here; this refreshes their status. */
 export function POST(req: Request) {
-  return route(req, async ({ body }) => {
-    const p = input.safeParse(body);
-    const router = services().router;
-    if (!p.success || !router.status().some((s) => s.id === p.data.id)) return jsonError(400, 'INVALID_INPUT', 'Unknown server.');
-    await router.reconnect(p.data.id);
-    return jsonOk({ servers: router.status() });
-  });
+  return route(req, async ({ viewer }) => jsonOk({ servers: await serverStatuses(viewer.id) }));
 }

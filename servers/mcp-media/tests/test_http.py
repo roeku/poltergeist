@@ -24,6 +24,7 @@ from .conftest import FFMPEG_FULL, SAMPLE, needs_ffmpeg
 
 BLOB_HOST = "store.private.blob.vercel-storage.com"
 TOKEN = secrets.token_hex(32)
+STUDIO_TOKEN = secrets.token_hex(32)
 INIT = b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'
 
 
@@ -35,6 +36,7 @@ def hosted(tmp_path_factory: pytest.TempPathFactory):
         **os.environ,
         "POLTERGEIST_DATA_DIR": str(data),
         "POLTERGEIST_AGENT_TOKEN": TOKEN,
+        "POLTERGEIST_STUDIO_TOKEN": STUDIO_TOKEN,
         "POLTERGEIST_BLOB_HOST": BLOB_HOST,
         "POLTERGEIST_FIXTURES_DIR": str(SAMPLE.parent),
         "POLTERGEIST_ALLOWED_HOSTS": "media.example.ts.net",
@@ -197,3 +199,34 @@ def test_user_settings_are_scoped(tmp_path):
     assert s.allowed_roots[0] == s.data_dir / "uploads"
     with pytest.raises(ValueError):
         user_settings({"POLTERGEIST_DATA_DIR": str(tmp_path)}, "../x")
+
+
+def _get(base: str, path: str, token: str, user: str, **extra: str):
+    return httpx2.get(f"{base}{path}", headers={"authorization": f"Bearer {token}", "x-poltergeist-user": user, **extra}, timeout=10)
+
+
+def test_files_are_per_user_and_studio_only(hosted):
+    base, data = hosted["base"], hosted["data"]
+    clips = data / "users" / "alice" / "clips"
+    clips.mkdir(parents=True, exist_ok=True)
+    shutil.copy(SAMPLE, clips / "c1.mp4")
+    (clips / "c1.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
+    (clips / "notes.txt").write_text("nope")
+
+    ok = _get(base, "/files/c1.mp4", STUDIO_TOKEN, "alice")
+    assert ok.status_code == 200 and ok.headers["content-type"] == "video/mp4"
+    assert ok.headers["x-content-type-options"] == "nosniff"
+    part = _get(base, "/files/c1.mp4", STUDIO_TOKEN, "alice", range="bytes=0-99")
+    assert part.status_code == 206 and len(part.content) == 100 and part.headers["content-range"].startswith("bytes 0-99/")
+    assert _get(base, "/files/c1.srt", STUDIO_TOKEN, "alice").status_code == 200
+
+    assert _get(base, "/files/c1.mp4", TOKEN, "alice").status_code == 401  # the agent token does not open files
+    assert _get(base, "/files/c1.mp4", STUDIO_TOKEN, "bob").status_code == 404  # another user's clip
+    assert _get(base, "/files/notes.txt", STUDIO_TOKEN, "alice").status_code == 404  # only clip, caption and frame types
+    # "./" and plain "../" are normalized by the client before sending; the encoded form reaches the server raw.
+    for bad in ("/files/../alice/clips/c1.mp4", "/files/%2e%2e/c1.mp4", "/files/a/%2e%2e/%2e%2e/secret.mp4", "/files/"):
+        assert _get(base, bad, STUDIO_TOKEN, "alice").status_code == 404, bad
+    outside = data / "users" / "alice" / "secret.mp4"
+    shutil.copy(SAMPLE, outside)
+    (clips / "link.mp4").symlink_to(outside)
+    assert _get(base, "/files/link.mp4", STUDIO_TOKEN, "alice").status_code == 404  # a symlink out of the folder
