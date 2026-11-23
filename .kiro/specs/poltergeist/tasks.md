@@ -305,7 +305,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 20.1, 20.2, 23.1, 23.2_
   - [x] 32.1a Email verification and password reset through Resend (Better Auth `sendVerificationEmail`, `sendResetPassword`), verify and reset pages, unverified accounts blocked.
     - _Requirements: 20.7_
-  - [ ] 32.2 Internal API for agent code (`/api/internal/*`, bearer token), `agent.ts` (dynamic BYOK model, `defaultTools: false`, agent-wide approval policy), connections with `tools.allow` and the user header, `instructions.md`, `propose_hooks` port.
+  - [x] 32.2 Internal API for agent code (`/api/internal/*`, bearer token), `agent.ts` (dynamic BYOK model, `defaultTools: false`, agent-wide approval policy), connections with `tools.allow` and the user header, `instructions.md`, `propose_hooks` port.
     - _Requirements: 20.5, 20.6, 22.3, 16.9_
   - [ ] 32.3 Job workflow tools (`async *task`, hook plus poll backstop, progress yields, cancel) and `POST /api/jobs/callback`. Check V11 and V15 first.
     - _Requirements: 26.2, 26.3, 26.5, 23.3_

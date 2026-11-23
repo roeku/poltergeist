@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 type Search = { c?: string; try?: string; code?: string; state?: string; error?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<Search> }) {
-  await pageViewer();
+  const viewer = await pageViewer();
   const q = await searchParams;
   const { c, try: tryIt } = q;
   // Google's Desktop-app sign-in returns to the bare origin (http://127.0.0.1:<port>). Hand it to the callback route,
@@ -25,7 +25,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   }
   services(); // starts the MCP servers if instrumentation has not
   const db = studioDb();
-  const view = llmViewOrNull();
+  const view = await llmViewOrNull(viewer);
   // First visit with nothing set up: the welcome walks through it. Once a model works this never triggers again.
   if (!view?.ready && !c && listChats(db, 2).every((x) => loadMessages(db, x.id).length === 0)) redirect('/welcome');
   const chatId = (c && isValidChatId(c) && chatExists(db, c) ? c : undefined) ?? latestChatId(db) ?? createChat(db);

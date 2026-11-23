@@ -6,5 +6,5 @@ import { chatDeps } from '@/lib/services';
 export async function POST(req: Request) {
   const viewer = await requireViewer(req);
   if (viewer instanceof Response) return viewer;
-  return handleChat(req, chatDeps());
+  return handleChat(req, chatDeps(viewer));
 }

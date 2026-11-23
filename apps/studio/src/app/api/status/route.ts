@@ -1,14 +1,14 @@
-import { services } from '@/lib/services';
+import { llmFor, services } from '@/lib/services';
 import { jsonOk, route } from '@/lib/security/http';
 import { isNamed } from '@/lib/errors';
 
 export function GET(req: Request) {
-  return route(req, async () => {
+  return route(req, async ({ viewer }) => {
     const s = services();
     let llm = null;
     let secretKeyMissing = false;
     try {
-      llm = s.llm.view();
+      llm = await llmFor(viewer).view();
     } catch (e) {
       if (!isNamed(e, 'SecretKeyMissing')) throw e;
       secretKeyMissing = true;

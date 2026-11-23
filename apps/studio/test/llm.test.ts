@@ -139,7 +139,7 @@ describe('LlmService with an OpenAI-compatible server (stand-in for a local mode
     fake.requests.length = 0;
     fake.chat = () => FakeOpenAI.toolCall('echo', { word: 'ping' });
     const { svc } = mk();
-    expect(() => svc.resolve()).toThrow(LlmNotReady);
+    await expect(svc.resolve()).rejects.toThrow(LlmNotReady);
     const r = await svc.saveAndVerify({ provider: 'openai-compatible', model: 'local-model', baseURL: fake.base });
     expect(r.verify).toMatchObject({ ok: true, toolCallingOk: true });
     expect(r.view).toMatchObject({ ready: true, verifiedAt: '2026-11-22T12:00:00.000Z', keySource: 'none', blockedReason: null });
@@ -147,7 +147,7 @@ describe('LlmService with an OpenAI-compatible server (stand-in for a local mode
     expect(sent.body.model).toBe('local-model');
     expect(sent.body.tools).toBeTruthy(); // the probe really offered a tool
     expect(sent.headers.authorization).toBeUndefined(); // no key, no header
-    expect(svc.resolve().provider).toBe('openai-compatible');
+    expect((await svc.resolve()).provider).toBe('openai-compatible');
   });
 
   it('sends the key as a bearer token when one is given and never returns it', async () => {
@@ -165,7 +165,7 @@ describe('LlmService with an OpenAI-compatible server (stand-in for a local mode
     const r = await svc.saveAndVerify({ provider: 'openai-compatible', model: 'chatty', baseURL: fake.base });
     expect(r.verify.error?.category).toBe('tool_calling_unsupported');
     expect(r.view).toMatchObject({ ready: false, blockedReason: 'LLM_NO_TOOL_CALLING', toolCallingOk: false });
-    expect(() => svc.resolve()).toThrowError(/does not support tool calling/);
+    await expect(svc.resolve()).rejects.toThrowError(/does not support tool calling/);
   });
 
   it('keeps the settings but stays unverified when the server cannot be reached', async () => {
@@ -189,10 +189,10 @@ describe('LlmService with an OpenAI-compatible server (stand-in for a local mode
     fake.chat = () => FakeOpenAI.toolCall('echo', { word: 'ping' });
     const { svc } = mk();
     await svc.saveAndVerify({ provider: 'openai-compatible', model: 'a', baseURL: fake.base });
-    expect(svc.view().ready).toBe(true);
+    expect((await svc.view()).ready).toBe(true);
     fake.chat = () => ({ status: 500, body: {} });
     await svc.saveAndVerify({ provider: 'openai-compatible', model: 'b', baseURL: fake.base });
-    expect(svc.view()).toMatchObject({ ready: false, verifiedAt: null, model: 'b' });
+    expect(await svc.view()).toMatchObject({ ready: false, verifiedAt: null, model: 'b' });
   });
 
   it('keeps a saved key when settings are saved again without one, but not across providers', async () => {

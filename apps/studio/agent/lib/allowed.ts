@@ -1,0 +1,26 @@
+/**
+ * Every tool name the agent may call: connection tools as eve names them (`<connection>__<tool>`) plus authored tools.
+ * Built from the same allowlist as the connections, so the two cannot drift. Tested in test/agent-tools.test.ts.
+ */
+import { AGENT_TOOLS, connectionTools, STUDIO_ONLY_TOOLS } from '../../src/lib/router/allowlist.ts';
+
+/** Tools authored in agent/tools/. Keep in step with that folder (the test checks it). */
+export const AUTHORED_TOOLS = ['propose_hooks'] as const;
+
+const names = new Set<string>(AUTHORED_TOOLS);
+for (const server of Object.keys(AGENT_TOOLS) as (keyof typeof AGENT_TOOLS)[]) {
+  for (const tool of connectionTools(server)) names.add(`${server}__${tool}`);
+}
+for (const n of [...names]) if (STUDIO_ONLY_TOOLS.has(n.split('__').pop()!)) names.delete(n);
+
+export const AGENT_TOOL_NAMES: ReadonlySet<string> = names;
+
+/**
+ * eve's own catalog tools: they look tools up and dispatch them, and a call through `eve__tool` is checked again under the
+ * resolved tool's name, so allowing them opens nothing the list above does not.
+ */
+export const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set(['eve__search', 'eve__tool', 'eve__skill']);
+
+export function toolAllowed(name: string): boolean {
+  return AGENT_TOOL_NAMES.has(name) || FRAMEWORK_TOOLS.has(name);
+}

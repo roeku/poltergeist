@@ -124,19 +124,38 @@ def test_discovery_finds_a_libass_build_without_configuration(work: Path):
 
 # --- stdout purity over a real stdio process ---------------------------------------------------
 
-def _raw(env: dict[str, str], messages: list[dict], settle_s: float = 3.0) -> list[str]:
-    """Drive the server with raw JSON-RPC. Keep stdin open until it has had time to answer (EOF shuts it down)."""
+def _raw(env: dict[str, str], messages: list[dict], settle_s: float = 0.3, deadline_s: float = 30.0) -> list[str]:
+    """Drive the server with raw JSON-RPC. Keep stdin open until every request has an answer (EOF shuts it down).
+    Waiting for answers instead of a fixed sleep keeps this reliable on a busy machine."""
+    import threading
     import time
 
-    p = subprocess.Popen([sys.executable, "-m", "mcp_media"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
-    assert p.stdin is not None
+    p = subprocess.Popen([sys.executable, "-m", "mcp_media"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+    assert p.stdin is not None and p.stdout is not None
+    lines: list[str] = []
+    reader = threading.Thread(target=lambda: lines.extend(iter(p.stdout.readline, "")), daemon=True)  # type: ignore[union-attr]
+    reader.start()
     p.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
     p.stdin.flush()
-    time.sleep(settle_s)
+    wanted = {m["id"] for m in messages if "id" in m}
+
+    def answered() -> set:
+        got = set()
+        for line in list(lines):
+            try:
+                got.add(json.loads(line).get("id"))
+            except ValueError:
+                pass
+        return got
+
+    end = time.monotonic() + deadline_s
+    while time.monotonic() < end and not wanted <= answered():
+        time.sleep(0.05)
+    time.sleep(settle_s)  # anything written right after the last answer still counts
     p.stdin.close()
-    out = p.stdout.read() if p.stdout else ""
     p.wait(timeout=30)
-    return [line for line in out.splitlines() if line.strip()]
+    reader.join(timeout=5)
+    return [line for line in lines if line.strip()]
 
 
 def test_stdout_contains_only_json_rpc(work: Path):

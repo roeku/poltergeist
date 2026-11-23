@@ -36,8 +36,8 @@ beforeAll(async () => {
   agent = await start('agent');
 });
 afterAll(async () => {
-  await agent.close();
-  await studio.close();
+  await agent?.close();
+  await studio?.close();
 });
 
 describe('role separation', () => {

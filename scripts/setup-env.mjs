@@ -12,7 +12,8 @@ const root = argDir > -1 ? resolve(process.argv[argDir + 1]) : resolve(here, '..
 const target = join(root, '.env.local');
 const example = join(root, '.env.example');
 
-const GENERATED = ['POLTERGEIST_SECRET_KEY', 'POLTERGEIST_APPROVAL_KEY'];
+// The service tokens and the callback key are only needed when the servers run over HTTP (npm run dev:servers, design 14).
+const GENERATED = ['POLTERGEIST_SECRET_KEY', 'POLTERGEIST_APPROVAL_KEY', 'POLTERGEIST_AGENT_TOKEN', 'POLTERGEIST_STUDIO_TOKEN', 'POLTERGEIST_INTERNAL_TOKEN', 'POLTERGEIST_CALLBACK_KEY'];
 const fresh = () => randomBytes(32).toString('base64');
 
 let text = existsSync(target) ? readFileSync(target, 'utf8') : existsSync(example) ? readFileSync(example, 'utf8') : '';
@@ -31,5 +32,5 @@ if (created || done.length) {
   chmodSync(target, 0o600);
 }
 console.log(created ? `Created ${target}` : `Updated ${target}`);
-console.log(done.length ? `Generated: ${done.join(', ')}` : 'Nothing to generate: both secrets are already set.');
+console.log(done.length ? `Generated: ${done.join(', ')}` : 'Nothing to generate: every secret is already set.');
 console.log('Keep this file private. It is git-ignored. Losing POLTERGEIST_SECRET_KEY means saved API keys and connections must be entered again.');

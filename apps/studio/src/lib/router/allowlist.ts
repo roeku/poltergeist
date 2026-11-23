@@ -24,4 +24,15 @@ export const STUDIO_ROUTE_TOOLS = {
   analytics: [],
 } as const satisfies Record<keyof typeof AGENT_TOOLS, readonly string[]>;
 
+/**
+ * Agent tools that run too long for one MCP call from the hosted agent (Vercel Functions stop after about 30 minutes and
+ * eve does not forward MCP progress). The hosted agent reaches them through job tools instead (design 14.6).
+ */
+export const LONG_TOOLS: ReadonlySet<string> = new Set(['transcribe_video', 'analyze_signals', 'render_clip']);
+
+/** What the hosted agent's MCP connection to each server allows: the allowlist minus the long tools. */
+export function connectionTools(server: keyof typeof AGENT_TOOLS): string[] {
+  return AGENT_TOOLS[server].filter((t) => !LONG_TOOLS.has(t) && !STUDIO_ONLY_TOOLS.has(t));
+}
+
 export type AgentServerId = keyof typeof AGENT_TOOLS;

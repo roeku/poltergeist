@@ -236,13 +236,25 @@ async def test_cancelling_kills_the_worker_and_its_children_and_removes_partial_
     s = tribe_settings(work)
     async with Client(build_server(s)) as c:
         vid = await video_id(c, prepared)
-        with anyio.move_on_after(2.5) as scope:
-            await c.call_tool("analyze_signals", {"video_id": vid, "face": False, "tribe_enabled": True})
-        assert scope.cancelled_caught
-        await anyio.sleep(1.5)
-        for pid in map(int, pids.read_text().split()):
-            with pytest.raises(ProcessLookupError):
+        # Cancel once the worker is really running (it writes its pids), not after a fixed time.
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(c.call_tool, "analyze_signals", {"video_id": vid, "face": False, "tribe_enabled": True})
+            with anyio.fail_after(60):
+                while not (pids.exists() and pids.read_text().split()):  # noqa: ASYNC110 - polls a file another process writes
+                    await anyio.sleep(0.05)
+            tg.cancel_scope.cancel()
+
+        def alive(pid: int) -> bool:
+            try:
                 os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            return True
+
+        started = list(map(int, pids.read_text().split()))
+        with anyio.fail_after(20):
+            while any(alive(pid) for pid in started):  # noqa: ASYNC110 - polls other processes
+                await anyio.sleep(0.1)
         assert not list((s.cache_dir / "tribe").glob("*.partial"))
         assert not list((s.cache_dir / "tribe").glob("*/preds.npy"))
         assert not sc(await c.call_tool("media_health", {})).get("error")

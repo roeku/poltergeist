@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Welcome' };
 
 export default async function WelcomePage() {
-  await pageViewer();
-  const s = setupState();
+  const viewer = await pageViewer();
+  const s = await setupState(viewer);
   return <Welcome initial={s.view} providers={s.providers} secretKeyMissing={s.secretKeyMissing} hasSample={s.samplePath !== null} />;
 }

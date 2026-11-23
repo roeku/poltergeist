@@ -1,5 +1,9 @@
 import { RateLimiter } from './security/rate-limit.ts';
 import { LlmService, type LlmPublicView } from './agent/llm.ts';
+import { PROVIDER_INFO, PROVIDERS } from './agent/providers.ts';
+import { authConfigured } from './auth.ts';
+import { UserSettings } from './store/user-settings.ts';
+import type { Viewer } from './viewer.ts';
 import { McpRouter } from './router/router.ts';
 import { loadServerSpecs } from './router/spec.ts';
 import { repoRoot } from './paths.ts';
@@ -14,7 +18,6 @@ export interface Services {
   /** Resolves when each server has finished its first connection attempt. */
   ready: Promise<void>;
   settings: SettingsStore;
-  llm: LlmService;
   chatLimiter: RateLimiter;
   busy: Map<string, number>;
   demo: boolean;
@@ -38,7 +41,6 @@ export function services(): Services {
     router,
     ready,
     settings,
-    llm: new LlmService(settings, env),
     chatLimiter: new RateLimiter(30, 60_000),
     busy: new Map(),
     demo,
@@ -50,16 +52,32 @@ export function services(): Services {
   return s;
 }
 
-export function chatDeps(): ChatDeps {
-  const s = services();
-  return { router: s.router, db: studioDb(), llm: s.llm, limiter: s.chatLimiter, demo: s.demo, busy: s.busy, ready: s.ready };
+/**
+ * The environment the model settings may read. With sign-in on, many people share this Studio, so provider keys in the
+ * server environment are ignored: everyone brings their own key (Req 20.6). Local development keeps the override (Req 2A.5).
+ */
+export function llmEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (!authConfigured()) return env;
+  const out = { ...env };
+  for (const id of PROVIDERS) delete out[PROVIDER_INFO[id].envKey];
+  return out;
 }
 
+/** One viewer's model settings, stored encrypted in Postgres. The local user brings its pre-Revision 2 settings along once. */
+export function llmFor(viewer: Pick<Viewer, 'id' | 'mode'>): LlmService {
+  const legacy = viewer.mode === 'local' ? services().settings : undefined;
+  return new LlmService(new UserSettings(viewer.id, process.env, legacy), llmEnv());
+}
+
+export function chatDeps(viewer: Pick<Viewer, 'id' | 'mode'>): ChatDeps {
+  const s = services();
+  return { router: s.router, db: studioDb(), llm: llmFor(viewer), limiter: s.chatLimiter, demo: s.demo, busy: s.busy, ready: s.ready };
+}
 
 /** The language-model settings as the browser may see them, or null when the secret key is missing and nothing can be read. */
-export function llmViewOrNull(): LlmPublicView | null {
+export async function llmViewOrNull(viewer: Pick<Viewer, 'id' | 'mode'>): Promise<LlmPublicView | null> {
   try {
-    return services().llm.view();
+    return await llmFor(viewer).view();
   } catch (e) {
     if (isNamed(e, 'SecretKeyMissing')) return null;
     throw e;

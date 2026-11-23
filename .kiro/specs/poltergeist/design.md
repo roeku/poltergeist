@@ -862,6 +862,14 @@ flowchart LR
 - `agent/memory/preferences.ts`: `fileMemory()` scoped `byPrincipal`, for creator preferences such as caption style and accepted séance recommendations. Its description says to read entries as notes, not instructions.
 - One agent to start. Specialists (copywriter, analyst) only if their tool lists need to differ.
 
+**As built (task 32.2).**
+- Model settings are per user in `user_settings` (encrypted, AAD `user:<id>:<key>`). `llmFor(viewer)` builds the service; the local user's pre-Revision 2 SQLite settings are copied over once. With sign-in on, provider keys in the server environment are ignored, so nobody uses the owner's key (Req 20.6).
+- The agent's model comes from `GET /api/internal/model` (bearer `POLTERGEIST_INTERNAL_TOKEN`, user header; local development without a token serves only `local` on loopback). The key is cached in the agent process's memory for at most 60 s and never in eve's saved state. `contextWindowFor(provider)` gives eve the window size, since BYOK models are not in the AI Gateway catalog.
+- On the hosted Studio, an OpenAI-compatible base URL must be https and resolve only to public addresses (SSRF check in `security/public-url.ts`).
+- The agent-wide policy allows the connection tools, the authored tools and eve's catalog tools (`eve__search`, `eve__tool`, `eve__skill`); everything else is denied. Found by a live turn: denying `eve__search` left the model unable to find any tool.
+- Connections allow `connectionTools(server)`: the allowlist minus the long media tools, which become job tools (32.3). eve's `localDev()` caller (`local-dev`) maps to the `local` user.
+- eve's dev server reads `.env.local` from `apps/studio`; `agent/lib/env.ts` also loads the repo-root file outside Vercel, without overriding set values. `npm run dev:servers` starts all four servers over HTTP on ports 7801 to 7804; `npm run setup:env` now also generates the service tokens, the internal token and the callback key.
+
 ### 14.5 Studio UI
 
 - Ported from the template: chat shell, sidebar, `chat` and `chat_event` tables written in stream order, reload through `initialEvents` and `initialSession`, approvals and questions from `part.interaction`.

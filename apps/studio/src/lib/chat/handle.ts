@@ -11,6 +11,8 @@ import {
 } from 'ai';
 import * as z from 'zod/v4';
 import { categorizeProviderError, LlmNotReady, type LlmService } from '../agent/llm.ts';
+
+type ResolvedModel = Awaited<ReturnType<LlmService['resolve']>>;
 import { buildSystemPrompt } from '../agent/prompt.ts';
 import { buildAgentTools } from '../agent/tools.ts';
 import { cardsFor } from '../agent/cards.ts';
@@ -25,7 +27,8 @@ import { isNamed } from '../errors.ts';
 export interface ChatDeps {
   router: Pick<McpRouter, 'status' | 'agentToolDefs' | 'call' | 'ensureFresh'>;
   db: Db;
-  llm: Pick<LlmService, 'resolve'>;
+  /** May answer synchronously (tests) or asynchronously (a user's settings in Postgres). */
+  llm: { resolve(): ResolvedModel | Promise<ResolvedModel> };
   limiter: RateLimiter;
   demo: boolean;
   /** Chats with a turn in flight. Shared so two tabs cannot interleave one transcript. */
@@ -100,9 +103,9 @@ export async function handleChat(req: Request, deps: ChatDeps): Promise<Response
   const checked = checkUserMessage(body.data.message);
   if (!checked.ok) return fail(400, 'BAD_REQUEST', checked.reason);
 
-  let llm: ReturnType<ChatDeps['llm']['resolve']>;
+  let llm: ResolvedModel;
   try {
-    llm = deps.llm.resolve();
+    llm = await deps.llm.resolve();
   } catch (e) {
     if (isNamed(e, 'LlmNotReady')) return fail(409, (e as unknown as LlmNotReady).code, e.message);
     return fail(500, 'LLM_ERROR', 'The language model settings could not be read.');

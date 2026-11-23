@@ -3,6 +3,7 @@
  * Better Auth session endpoint, forwarding the caller's cookie. In local development without sign-in, `localDev()` admits
  * the single local user. In production without sign-in nothing is admitted (eve answers 401).
  */
+import '../lib/env.ts';
 import { type AuthFn, localDev } from 'eve/channels/auth';
 import { eveChannel } from 'eve/channels/eve';
 

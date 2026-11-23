@@ -18,7 +18,8 @@
     "build:servers": "npm run build -w servers/mcp-social && npm run build -w servers/mcp-analytics",
     "setup:env": "node scripts/setup-env.mjs",
     "dev": "npm run dev -w apps/studio",
-    "start": "npm run start -w apps/studio"
+    "start": "npm run start -w apps/studio",
+    "dev:servers": "node scripts/dev-servers.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

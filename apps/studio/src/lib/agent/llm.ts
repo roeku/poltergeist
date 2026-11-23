@@ -1,31 +1,19 @@
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogle } from '@ai-sdk/google';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { redactString } from '@poltergeist/shared/redact';
 import { APICallError, generateText, tool, type LanguageModel } from 'ai';
 import * as z from 'zod/v4';
-import type { SettingsStore } from '../store/settings.ts';
-import type { Env } from '../env.ts';
-
-export const PROVIDERS = ['anthropic', 'openai', 'google', 'openai-compatible'] as const;
-export type ProviderId = (typeof PROVIDERS)[number];
-
-export interface ProviderInfo {
-  label: string;
-  /** Environment variable that overrides a key saved in the settings view (Req 2A.5). */
-  envKey: string;
-  needsKey: boolean;
-  needsBaseURL: boolean;
-  host: string;
+/**
+ * Where model settings live: the old single-user SQLite store (sync) or a user's row in Postgres (async).
+ * Methods may return a value or a promise; callers always await.
+ */
+export interface SettingsBackend {
+  get<T>(key: string): T | undefined | Promise<T | undefined>;
+  set(key: string, value: unknown): void | Promise<void>;
+  delete(key: string): void | Promise<void>;
 }
+import type { Env } from '../env.ts';
+import { buildModel, PROVIDER_INFO, PROVIDERS, type FetchFn, type ProviderId, type ProviderInfo } from './providers.ts';
 
-export const PROVIDER_INFO: Record<ProviderId, ProviderInfo> = {
-  anthropic: { label: 'Anthropic', envKey: 'ANTHROPIC_API_KEY', needsKey: true, needsBaseURL: false, host: 'api.anthropic.com' },
-  openai: { label: 'OpenAI', envKey: 'OPENAI_API_KEY', needsKey: true, needsBaseURL: false, host: 'api.openai.com' },
-  google: { label: 'Google (Gemini)', envKey: 'GOOGLE_GENERATIVE_AI_API_KEY', needsKey: true, needsBaseURL: false, host: 'generativelanguage.googleapis.com' },
-  'openai-compatible': { label: 'OpenAI-compatible (local or custom)', envKey: 'OPENAI_COMPATIBLE_API_KEY', needsKey: false, needsBaseURL: true, host: '' },
-};
+export { buildModel, PROVIDER_INFO, PROVIDERS, type FetchFn, type ProviderId, type ProviderInfo };
 
 export interface ProviderListItem {
   id: ProviderId;
@@ -135,21 +123,6 @@ export const settingsInput = z.object({
 });
 export type SettingsInput = z.infer<typeof settingsInput>;
 
-export type FetchFn = typeof fetch;
-
-/** Builds the AI SDK model for the given settings. No provider-specific code exists outside this function (Req 2A.11). */
-export function buildModel(provider: ProviderId, model: string, opts: { apiKey?: string; baseURL?: string; fetch?: FetchFn }): LanguageModel {
-  switch (provider) {
-    case 'anthropic':
-      return createAnthropic({ apiKey: opts.apiKey, fetch: opts.fetch })(model);
-    case 'openai':
-      return createOpenAI({ apiKey: opts.apiKey, fetch: opts.fetch })(model);
-    case 'google':
-      return createGoogle({ apiKey: opts.apiKey, fetch: opts.fetch })(model);
-    case 'openai-compatible':
-      return createOpenAICompatible({ name: 'custom', baseURL: opts.baseURL ?? '', apiKey: opts.apiKey, includeUsage: true, fetch: opts.fetch })(model);
-  }
-}
 
 // ---- errors ---------------------------------------------------------------------------------------
 
@@ -281,19 +254,19 @@ const BLOCK_MESSAGES: Record<LlmBlocked, string> = {
 
 export class LlmService {
   constructor(
-    private readonly store: SettingsStore,
+    private readonly store: SettingsBackend,
     private readonly env: Env = process.env,
     private readonly fetchImpl?: FetchFn,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  view(): LlmPublicView {
-    return publicView(this.store.get<StoredLlm>(LLM_KEY), this.env);
+  async view(): Promise<LlmPublicView> {
+    return publicView((await this.store.get<StoredLlm>(LLM_KEY)), this.env);
   }
 
   /** The model for one chat turn. Throws LlmNotReady with a code the UI maps to a prompt (Req 2A.7, 2A.8). */
-  resolve(): { model: LanguageModel; provider: ProviderId; modelId: string } {
-    const stored = this.store.get<StoredLlm>(LLM_KEY);
+  async resolve(): Promise<{ model: LanguageModel; provider: ProviderId; modelId: string }> {
+    const stored = (await this.store.get<StoredLlm>(LLM_KEY));
     const v = publicView(stored, this.env);
     if (!stored || v.blockedReason) {
       const code = v.blockedReason ?? 'LLM_NOT_CONFIGURED';
@@ -303,39 +276,54 @@ export class LlmService {
     return { model: buildModel(stored.provider, stored.model, { apiKey: key, baseURL: stored.baseURL, fetch: this.fetchImpl }), provider: stored.provider, modelId: stored.model };
   }
 
+  /**
+   * The provider settings for one turn, without building the model: the eve agent builds it in its own process.
+   * Only the internal API calls this (the key leaves the Studio only to the agent, never to the browser or the model).
+   */
+  async resolveConfig(): Promise<{ provider: ProviderId; model: string; baseURL?: string; apiKey?: string }> {
+    const stored = await this.store.get<StoredLlm>(LLM_KEY);
+    const v = publicView(stored, this.env);
+    if (!stored || v.blockedReason) {
+      const code = v.blockedReason ?? 'LLM_NOT_CONFIGURED';
+      throw new LlmNotReady(code, BLOCK_MESSAGES[code]);
+    }
+    const { key } = effectiveKey(stored.provider, stored, this.env);
+    return { provider: stored.provider, model: stored.model, baseURL: stored.baseURL, apiKey: key };
+  }
+
   /** Saves the settings, then verifies them. A changed provider, model, URL or key clears any earlier verification. */
   async saveAndVerify(input: SettingsInput): Promise<{ view: LlmPublicView; verify: VerifyResult }> {
-    const previous = this.store.get<StoredLlm>(LLM_KEY);
+    const previous = (await this.store.get<StoredLlm>(LLM_KEY));
     const info = PROVIDER_INFO[input.provider];
     const baseURL = input.baseURL || (previous?.provider === input.provider ? previous.baseURL : undefined);
     const apiKey = input.apiKey || (previous?.provider === input.provider ? previous.apiKey : undefined);
     const next: StoredLlm = { provider: input.provider, model: input.model, baseURL: info.needsBaseURL ? baseURL : undefined, apiKey };
-    this.store.set(LLM_KEY, next);
+    await this.store.set(LLM_KEY, next);
 
     const { key } = effectiveKey(next.provider, next, this.env);
     if (info.needsKey && !key) {
       const verify: VerifyResult = { ok: false, toolCallingOk: false, error: { category: 'auth', message: `No API key yet. Paste one, or set ${info.envKey}.` }, ms: 0 };
-      return { view: this.view(), verify };
+      return { view: await this.view(), verify };
     }
     if (info.needsBaseURL && !next.baseURL) {
-      return { view: this.view(), verify: { ok: false, toolCallingOk: false, error: { category: 'bad_request', message: 'Enter the base URL of the server, for example http://127.0.0.1:8000/v1' }, ms: 0 } };
+      return { view: await this.view(), verify: { ok: false, toolCallingOk: false, error: { category: 'bad_request', message: 'Enter the base URL of the server, for example http://127.0.0.1:8000/v1' }, ms: 0 } };
     }
     const model = buildModel(next.provider, next.model, { apiKey: key, baseURL: next.baseURL, fetch: this.fetchImpl });
     const verify = await verifyModel(model, verifyTimeoutMs(next.provider, next.baseURL));
     // Only an answered request counts as verified. A network error leaves the settings saved but unverified.
     const answered = verify.ok || verify.error?.category === 'tool_calling_unsupported';
-    this.store.set(LLM_KEY, { ...next, verifiedAt: answered ? this.now().toISOString() : undefined, toolCallingOk: answered ? verify.toolCallingOk : undefined });
-    return { view: this.view(), verify };
+    await this.store.set(LLM_KEY, { ...next, verifiedAt: answered ? this.now().toISOString() : undefined, toolCallingOk: answered ? verify.toolCallingOk : undefined });
+    return { view: await this.view(), verify };
   }
 
-  clear(): void {
-    this.store.delete(LLM_KEY);
+  async clear(): Promise<void> {
+    await this.store.delete(LLM_KEY);
   }
 
   /** Lists model ids from the provider so nobody has to remember them. Best effort. */
   /** `typedKey` is a key the person has typed but not saved yet. It is used for this one request and never stored. An environment key still wins. */
   async listModels(provider: ProviderId, baseURL?: string, typedKey?: string): Promise<{ models: string[]; error?: CategorizedError }> {
-    const stored = this.store.get<StoredLlm>(LLM_KEY);
+    const stored = (await this.store.get<StoredLlm>(LLM_KEY));
     const eff = effectiveKey(provider, stored, this.env);
     const key = eff.source === 'env' ? eff.key : typedKey || eff.key;
     const f = this.fetchImpl ?? fetch;

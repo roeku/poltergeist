@@ -11,8 +11,8 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Settings' };
 
 export default async function SettingsPage() {
-  await pageViewer();
-  const s = setupState();
+  const viewer = await pageViewer();
+  const s = await setupState(viewer);
   const v = s.view;
   return (
     <Page>
