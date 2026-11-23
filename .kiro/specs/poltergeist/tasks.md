@@ -287,46 +287,61 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 
 - [ ] 30. Final checkpoint: all requirement IDs in `requirements.md` map to a completed task. Open any remaining verification item (V1 to V10) in the README "Known limitations".
 
-## Phase 8: Hosted Studio on eve (Revision 2)
-- [ ] 31. Server HTTP mode and per-user data
-  - [ ] 31.1 Update steering `tech.md` and `product.md` for Revision 2 (eve, Postgres for the Studio, hosted servers).
-  - [ ] 31.2 `shared-ts`: `serveHttp()` with Streamable HTTP, bearer token check, `x-poltergeist-user` into the request context; `--transport` and `--port` flags for `mcp-social` (both roles) and `mcp-analytics`.
-    - _Requirements: 22.1, 22.2, 20.5_
-  - [ ] 31.3 `mcp-media`: Streamable HTTP under uvicorn with the same token and user checks; per-user ownership registry; one long job per user; clip HTTP endpoint with Range for the studio token.
-    - _Requirements: 20.3, 20.4, 22.1, 22.5_
-  - [ ] 31.4 `mcp-social` migration 3 and `mcp-analytics` migration 2: `user_id` on every record, owner checks, `sub` claim on approval tokens.
-    - _Requirements: 20.3, 20.4, 10_
-  - [ ] 31.5 `ingest_upload` media tool, Blob host allowlist, hosted roots.
-    - _Requirements: 21.3_
-  - [ ] 31.6 Tests: HTTP 401 without or with the wrong token, studio token refused on agent endpoints and the reverse, cross-user access returns `NOT_FOUND`, approval token for another user is rejected, existing stdio tests still pass.
-    - _Requirements: 22.6, 20.4_
-- [ ] 32. eve agent
-  - [ ] 32.1 Install eve, mount with `withEve`, `agent.ts` with `defaultTools: false`, dynamic BYOK model, agent-wide allowlist policy, instructions from the current prompt.
-    - _Requirements: 20.6, 16.9_
-  - [ ] 32.2 Connections for media, social and analytics with `tools.allow`, the agent token and the user header. Check whether MCP progress reaches `call.progress`; if not, wrap long media tools as generator tools.
-    - _Requirements: 22.3, 23.3_
-  - [ ] 32.3 Port `propose_hooks` to `defineTool`.
-  - [ ] 32.4 Test: the agent's resolved tool list equals the allowlist plus Studio tools, and contains no studio-role tool.
-    - _Requirements: 22.3, 10_
-- [ ] 33. Studio accounts, storage and UI
-  - [ ] 33.1 Postgres access and migrations; Better Auth (email and password); sign-in and sign-up pages; session check on every route and in `channels/eve.ts`.
-    - _Requirements: 20.1, 20.2_
-  - [ ] 33.2 Move settings and chats to Postgres per user; encrypted BYOK keys.
-    - _Requirements: 20.6, 23.2_
-  - [ ] 33.3 Replace `useChat` with `useEveAgent`; cards from settled tool calls; `/s/[sessionId]` pages; chat list.
-    - _Requirements: 23.1, 23.2_
-  - [ ] 33.4 Uploads with Blob client upload and the composer button.
-    - _Requirements: 21.1, 21.2_
-  - [ ] 33.5 Approvals, drafts, connections and clip routes call the hosted servers with the studio token and the user header. Remove the stdio MCP_Router from the Studio.
+## Phase 8: Hosted Studio on eve (Revision 2, design 14)
+- [ ] 31. Hosted servers and jobs
+  - [x] 31.1 Steering updated for Revision 2 (`product.md`, `tech.md`, `mcp-rules.md`) and research 06 recorded.
+  - [x] 31.2 `shared-ts` `serveHttp()` (Streamable HTTP, Host and Origin checks, bearer token, user header) and one data folder per user for `mcp-social` (both roles) and `mcp-analytics`. HTTP tests: tokens, roles, isolation.
+    - _Requirements: 22.1, 22.2, 22.6, 20.3 to 20.5_
+  - [ ] 31.3 `mcp-media` HTTP mode under uvicorn with the same checks and per-user folders. New short tools: `ingest_upload` (Blob host allowlist), `get_waveform_peaks`, `extract_frame`. Hosted roots only.
+    - _Requirements: 21.3, 22.1, 22.2, 24.1, 24.4_
+  - [ ] 31.4 Job runner in `mcp-media`: `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`; signed progress callbacks; one running job per user and a host cap; partial-file cleanup on cancel.
+    - _Requirements: 26.1, 26.4, 26.6, 26.7, 22.5_
+  - [ ] 31.5 Approval tokens gain a `sub` claim checked against the requesting user.
     - _Requirements: 10, 20.4_
-  - [ ] 33.6 Diagnostics: server reachability and tool fingerprint comparison.
-    - _Requirements: 16.10, 17.3_
-- [ ] 34. Deploy
-  - [ ] 34.1 Server host: install dependencies on the M1 server, `launchd` services for each server, Caddy on loopback, Tailscale Funnel. Fly.io container image as the fallback.
+  - [ ] 31.6 Tests: media over HTTP (tokens, isolation, Blob allowlist), job lifecycle and cancel, callback signature, stdio tests still pass.
+    - _Requirements: 22.6, 26_
+- [ ] 32. Studio on eve
+  - [ ] 32.1 Port the `eve-chat-template` layout: root `vercel.ts`, `apps/studio` as the web service, `agent/`, Better Auth with email and password, Drizzle migrations on Neon (`chat`, `chat_event`, `user_settings`, `clip_specs`, `jobs`), session check on every route and in `agent/channels/eve.ts`.
+    - _Requirements: 20.1, 20.2, 23.1, 23.2_
+  - [ ] 32.2 `agent.ts` (dynamic BYOK model, `defaultTools: false`, agent-wide approval policy), connections with `tools.allow` and the user header, `instructions.md`, `propose_hooks` port.
+    - _Requirements: 20.5, 20.6, 22.3, 16.9_
+  - [ ] 32.3 Job workflow tools (`async *task`, hook plus poll backstop, progress yields, cancel) and `POST /api/jobs/callback`. Check V11 and V15 first.
+    - _Requirements: 26.2, 26.3, 26.5, 23.3_
+  - [ ] 32.4 Chat UI: cards by tool name, progress and job state after reload, Blob uploads in the composer, approvals, drafts, connections and clip routes against the hosted servers. Remove the stdio MCP_Router from the Studio.
+    - _Requirements: 21.1, 21.2, 23.2, 10_
+  - [ ] 32.5 Skills (`hook-scoring`, `youtube-shorts-style`, `x-style`), `scripts/sync-skills.mjs`, `check_caption`, per-user preferences memory.
+    - _Requirements: 27.4, 14.8_
+  - [ ] 32.6 Approval table test against the live tool lists, offline evals with the mock model, one live hook eval.
+    - _Requirements: 27.1 to 27.3_
+## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9)
+- [ ] 33. Clip_Spec and rendering
+  - [ ] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.
+    - _Requirements: 25.1, 25.7_
+  - [ ] 33.2 Generator `toComposition(spec, { assets })`: footage with `data-media-start`, reframe keyframes, audio, captions sub-composition (groups up to 3, `hf-seek`), escaped text; tests for escaping and for `hyperframes check --json` passing on generated projects.
+    - _Requirements: 25.2, 25.3, 25.5_
+  - [ ] 33.3 Render worker (`servers/render-worker`) in a container: pinned HyperFrames, `--no-browser-gpu`, telemetry off, network restricted, per-job folders, `start_render`/`get_job`/`cancel_job`, `.srt` output, proxy media with dense keyframes from `mcp-media`. `fast` quality from the Clip_Spec through the existing ffmpeg path. Check V12 and V14 first.
+    - _Requirements: 25.5, 25.6, 25.8, 25.9, 7_
+  - [ ] 33.4 Agent Clip_Spec tools (`create_clip_spec`, `get_clip_spec`, `update_clip_spec` with `base_rev`, `render_clip` job), `PATCH /api/clips/:id/spec`, revisions and undo.
+    - _Requirements: 24.7, 24.9, 25.4_
+- [ ] 34. Visual editors
+  - [ ] 34.1 Preview player component (`<hyperframes-player>`, dynamic import, `srcdoc` from the generator, clip range). Check V13 and V16 first.
+    - _Requirements: 24.6_
+  - [ ] 34.2 Range editor (wavesurfer Regions and Timeline on server peaks, signal lanes, "predicted response" label) and transcript picker.
+    - _Requirements: 24.1 to 24.3_
+  - [ ] 34.3 Reframe editor (`ImageCropper` 9:16 over extracted frames, keyframes from the face track).
+    - _Requirements: 24.4_
+  - [ ] 34.4 Caption editor (words, timing, grouping, style, per-word overrides, advanced JSON tab with diff).
+    - _Requirements: 24.5_
+  - [ ] 34.5 `open_clip_editor` tool rendered inline; Apply sends ops, then a message with `clientContext`; pointing context while an editor is open.
+    - _Requirements: 24.7, 24.8_
+  - [ ] 34.6 Component tests for each editor and a Playwright flow: drag a range, apply, the agent re-renders the new revision.
+    - _Requirements: 24, 18.8_
+- [ ] 35. Deploy
+  - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env`.
     - _Requirements: 22.4_
-  - [ ] 34.2 Vercel: link project, Neon and Blob resources, environment variables, deploy.
-  - [ ] 34.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
-- [ ] 35. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow; neither can see the other's chats, clips or drafts.
+  - [ ] 35.2 Vercel (team `mainichi`): link the project, Neon and Blob resources, environment variables, deploy.
+  - [ ] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
+- [ ] 36. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow, including one visual edit and a styled render; neither can see the other's chats, clips or drafts.
 
 ## Traceability Summary
 
@@ -352,4 +367,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 | 17 | 17.3, 18.4, 20.3 |
 | 18 | tests inside each phase, 1.4 |
 | 19 | 12.4, 28.x, 29.x |
-| 20 to 23 | 31.x to 35 |
+| 20 to 23 | 31.x, 32.x, 35 |
+| 24 to 25 | 33.x, 34.x |
+| 26 | 31.4, 32.3 |
+| 27 | 32.5, 32.6 |

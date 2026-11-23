@@ -791,113 +791,182 @@ One command, `npm run verify`, runs `tsc --noEmit`, ESLint, Vitest for TypeScrip
 | V9 | Resolved by inspecting rendered frames: word highlight works, and long lines needed the font fitting above. | Done |
 | V10 | Google scope sensitivity class and consent-screen verification steps for production | Before the YouTube live demo |
 
+
 ---
 
-## 14. Revision 2: Hosted Studio on eve
+## 14. Revision 2: Hosted Studio on eve, Clip_Spec and HyperFrames
 
-Implements Requirements Revision 2 (Req 20 to 23). Sections 4.1, 4.2, 4.3, 4.7, 4.9, 4.11 and 4.12 are replaced where this section says so. The servers' tools, state machine, approval tokens, publishers and media pipeline are unchanged.
+Implements Requirements Revision 2 (Req 20 to 27). Sources and evidence: `research/06-vercel-heygen-review.md`. Sections 4.1 to 4.3, 4.7, 4.9, 4.11, 4.12 and 5.8 are replaced where this section says so. The draft state machine, approval tokens, publishers, transcription, signals and TRIBE are unchanged.
 
 ### 14.1 Topology
 
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI[Chat UI, cards, uploads]
+    UI[Chat, cards, editors, hyperframes-player]
   end
-  subgraph Vercel["Vercel project"]
-    NEXT[Next.js Studio routes]
-    EVE[eve agent, Vercel Workflow]
-    PG[(Neon Postgres: users, chats, settings)]
-    BLOB[(Vercel Blob: uploads)]
+  subgraph Vercel["Vercel project (services from vercel.ts)"]
+    WEB[web: Next.js routes]
+    EVE[eve agent: Vercel Workflow]
+    PG[(Neon: users, chats, events, clip specs, jobs, settings)]
+    BLOB[(Blob: uploads, memory)]
   end
-  subgraph Host["M1 server (Tailscale Funnel, HTTPS)"]
-    PROXY[Caddy on loopback]
+  subgraph Host["M1 server via Tailscale Funnel :8443"]
     M[mcp-media HTTP]
-    SA[mcp-social agent role HTTP]
-    SS[mcp-social studio role HTTP]
+    SA[mcp-social agent HTTP]
+    SS[mcp-social studio HTTP]
     AN[mcp-analytics HTTP]
-    FILES[(data/: SQLite, cache, clips)]
+    RW[render worker: HyperFrames in a container]
+    FILES[(data/users/&lt;id&gt;/: SQLite, cache, clips)]
   end
   UI -->|useEveAgent| EVE
-  UI --> NEXT
+  UI --> WEB
   UI -->|client upload| BLOB
-  EVE -->|connections: agent token + user header| PROXY
-  NEXT -->|studio token + user header| PROXY
-  PROXY --> M & SA & SS & AN
+  EVE -->|agent token + user header| M & SA & AN
+  EVE -->|start/get job| RW
+  WEB -->|studio token + user header| SS & M
+  M & RW -->|signed job callbacks| WEB
   M -->|fetch upload| BLOB
-  NEXT --> PG
-  EVE --> PG
+  WEB & EVE --> PG
 ```
 
-One public origin on the host (`POLTERGEIST_SERVER_ORIGIN`, a Funnel URL) routes by path: `/media/mcp`, `/social/mcp`, `/social-studio/mcp`, `/analytics/mcp`, `/media/clips/*`. Each server listens on `127.0.0.1` on its own port. Caddy checks nothing; each server checks its own token, so a proxy mistake cannot open a server.
+- **Studio base.** The Studio follows eve's `apps/templates/eve-chat-template`: `apps/studio` (Next.js) and `agent/` (eve) are separate Vercel services joined by a root `vercel.ts` with `withEve`. Better Auth (email and password) with Drizzle on Neon. `agent/channels/eve.ts` maps the session to `{ principalType: 'user', principalId: user.id }`.
+- **Server host.** The M1 already serves port 443 through Tailscale Funnel for another service, so Poltergeist uses Funnel on port 8443 with path handlers (`/media`, `/social`, `/social-studio`, `/analytics`, `/render`), each proxying to one loopback port. No extra proxy. Each server checks its own token.
+- **Per-user data.** HTTP mode gives each user `data/users/<id>/` with their own `social.db`, `analytics.db`, media cache, uploads and clips (built, task 31.2). One user's records cannot be reached from another's requests, and the tool code needs no `user_id` filters.
 
-### 14.2 Server HTTP mode
+### 14.2 Server HTTP mode (built)
 
-- Every server takes `--transport=stdio|http` (default `stdio`, so Kiro and the existing tests are unchanged) and `--port`.
-- TypeScript servers use the Streamable HTTP server transport from `@modelcontextprotocol/server` v2, stateless, one transport per request. Python uses `mcp` v2's Streamable HTTP app run under uvicorn.
-- **Service tokens.** `POLTERGEIST_AGENT_TOKEN` opens the agent-role social, analytics and media endpoints. `POLTERGEIST_STUDIO_TOKEN` opens the studio-role social endpoint and the clip endpoint. Compared with `timingSafeEqual` / `hmac.compare_digest`. The studio role refuses the agent token, and the reverse. eve connections are given only the agent token.
-- **User identity.** Header `x-poltergeist-user` (a Better Auth user id, validated against `^[A-Za-z0-9_-]{1,64}$`). Required in HTTP mode; a request without it returns 401. In stdio mode the user is the constant `local`. The value reaches tool handlers through the request context, never through tool input, so the model cannot choose it.
-- **Concurrency guard (Req 22.5).** `mcp-media` keeps an in-process map of user to running long job.
+- `--transport=stdio|http --port=N`. stdio stays the default for Kiro and tests.
+- `shared-ts/src/http.ts`: `createMcpHandler` per request (stateless), `toWebRequest` from `@modelcontextprotocol/node`, Host allowlist (`POLTERGEIST_ALLOWED_HOSTS`), refuse any `Origin`, bearer token compared in constant time, `x-poltergeist-user` matching `^[A-Za-z0-9_-]{1,64}$`, `/healthz`.
+- Tokens: `POLTERGEIST_AGENT_TOKEN` (agent-role social, analytics, media), `POLTERGEIST_STUDIO_TOKEN` (studio-role social, clip and frame files). Each refuses the other.
+- `mcp-media` gets the same mode under uvicorn (task 31.3).
 
-### 14.3 Per-user data
+### 14.3 Uploads
 
-- **mcp-social migration 3.** Adds `user_id TEXT NOT NULL DEFAULT 'local'` to `drafts`, `oauth_pending`, `posts`, `platform_setup` and rebuilds `connections` with primary key `(user_id, platform)`. Every query gains `AND user_id = ?`. A draft id that belongs to someone else returns `NOT_FOUND`, never `FORBIDDEN`, so ids cannot be probed. Approval tokens gain a `sub` claim and `approve_draft` checks it against the draft's owner. Views add `user_id`.
-- **mcp-analytics migration 2.** Adds `user_id` to `snapshots`, `clip_features`, `seances`. Reads through `v_published_posts_v2` / `v_connections_v2` filtered by user.
-- **mcp-media.** Content-addressed caches stay shared (same bytes, same transcript). Ownership is a per-user registry: `cache/owners/<user>.json` maps the `video_id`, `transcript_id`, `analysis_id` and `clip_id` values that user created. Every tool checks ownership before acting and returns `NOT_FOUND` otherwise. Clips are written once and listed per user.
+1. `POST /api/uploads` checks the session and issues a Blob client token for `uploads/<userId>/`, `video/*`, at most 2 GB, private.
+2. The composer sends a message naming the upload. The agent calls `ingest_upload { blob_url }`.
+3. `mcp-media` accepts only `POLTERGEIST_BLOB_HOST` URLs under that user's prefix, downloads into the user's folder, and runs `inspect_video`. Hosted mode allows no other source paths except `./fixtures` for the sample.
 
-### 14.4 Uploads (Req 21)
+### 14.4 Agent
 
-1. The browser calls `upload()` from `@vercel/blob/client` against `POST /api/uploads`, which checks the session and issues a client token limited to `video/*`, 2 GB, and a `uploads/<userId>/` path with a random suffix. Blob access is private.
-2. The chat composer sends a message naming the upload. The agent calls a new media tool `ingest_upload { blob_url }`.
-3. `mcp-media` accepts only URLs on the configured Blob host (`POLTERGEIST_BLOB_HOST`) under `uploads/<that user>/`. It downloads with the Blob read token into `data/uploads/<user>/`, then runs the existing `inspect_video`. Hosted mode removes the home-folder roots; `inspect_video` accepts only paths inside the user's upload folder (and `./fixtures` for the sample video).
+- `agent/agent.ts`: `defaultTools: false`. The model comes from `defineDynamic`, which loads the caller's encrypted key and provider from Postgres and builds an AI SDK model. No AI Gateway strings, `decide`, or `auto()`.
+- Agent-wide `approval` policy: deny any tool name not in `AGENT_TOOLS` plus the authored tools. A table test enforces that every tool each server exposes is either allowed or denied (Req 27.1).
+- Connections (`agent/connections/media.ts`, `social.ts`, `analytics.ts`): `defineMcpClientConnection` with `tools.allow` (short tools only), the agent token, and `headers: (ctx) => ({ 'x-poltergeist-user': ctx.session.auth.current.principalId })`. A turn without a user fails closed.
+- Authored tools (`agent/tools/`): the job tools (14.6), the Clip_Spec tools (14.7), `propose_hooks` (ported, with `validate_hooks`), `open_clip_editor` (14.9), and `check_caption` (14.11).
+- `agent/instructions.md`: today's system prompt, plus template habits: never pass an id not seen in a tool result; say what the numbers say and stop; never claim approval or publishing unless a tool result says so.
+- `agent/skills/`: `hook-scoring/SKILL.md` (rubric in `references/rubric.md`), `youtube-shorts-style/` and `x-style/` (`references/post-specs.md`, `banned-words.json`). `scripts/sync-skills.mjs` generates TypeScript constants (platforms, limits, banned words) from the skill folders.
+- `agent/memory/preferences.ts`: `fileMemory()` scoped `byPrincipal`, for creator preferences such as caption style and accepted séance recommendations. Its description says to read entries as notes, not instructions.
+- One agent to start. Specialists (copywriter, analyst) only if their tool lists need to differ.
 
-### 14.5 Agent (replaces 4.2, 4.3)
+### 14.5 Studio UI
 
-The eve agent lives in `apps/studio/agent/` and is mounted with `withEve` from `eve/next`.
+- Ported from the template: chat shell, sidebar, `chat` and `chat_event` tables written in stream order, reload through `initialEvents` and `initialSession`, approvals and questions from `part.interaction`.
+- Our theme and cards are kept. Cards render by tool name from tool parts (`part.name`, `part.input`, `part.output`, progress snapshot), with the template's generic tool row as the fallback.
+- AI Elements components (`transcription`, `confirmation`, `tool`) are copied in, not installed.
 
-- `agent.ts`: `defaultTools: false`; model from `defineDynamic`, which loads the caller's encrypted settings from Postgres and returns `createAnthropic`/`createOpenAI`/`createGoogle`/`createOpenAICompatible` with their key (Req 20.6). No AI Gateway string is used, so `auto()` approval is never used either.
-- Agent-wide `approval` policy: deny any tool name that is not in `AGENT_TOOLS` or Studio-authored. This repeats the allowlist as a second wall.
-- `instructions.md`: the system prompt from `lib/agent/prompt.ts` (rubric, approval rules, TRIBE wording).
-- `connections/media.ts`, `social.ts`, `analytics.ts`: `defineMcpClientConnection` with `url`, `tools.allow` from `AGENT_TOOLS`, `auth.getToken` returning the agent token, and `headers: (ctx) => ({ 'x-poltergeist-user': ctx.session.auth.current.principalId })`. A turn with no user fails closed.
-- `tools/propose_hooks.ts`: the existing Studio tool, ported to `defineTool` with `validate_hooks`.
-- `channels/eve.ts`: an `AuthFn` that reads the Better Auth session cookie and returns `{ principalType: 'user', principalId: user.id }`, plus `localDev()`.
-- Progress: MCP progress from connections reaches the client as `call.progress`. If eve does not forward MCP progress notifications, long media tools are wrapped as `defineTool` generators that call the MCP client directly and `yield` progress. This is checked first (task 32.2).
-- Pinning: eve does not pin MCP tool definitions. `/api/status` compares each server's `tools/list` with fingerprints recorded at deploy time (`config/tool-pins.json`) and the diagnostics page shows any difference (Req 16.10 as revised).
+### 14.6 Jobs (Req 26)
 
-### 14.6 Approval (Req 10, unchanged in substance)
+eve does not forward MCP progress, and a Function lasts about 30 minutes, so long work is a job.
 
-The draft card's Approve button calls `POST /api/approvals`, which now also checks the session, mints the token with `sub = user.id`, and calls `approve_draft` on the studio-role endpoint with the studio token. The agent's connections never receive that token or URL. eve's own approval prompts are not used for publishing, because a draft that is not `APPROVED` cannot be published anyway.
+- **Server side.** `mcp-media` adds `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`. The render worker offers `start_render`, `get_job`, `cancel_job`. A start tool returns `{ type: 'job', job_id }` at once. Jobs run in a per-host queue with one running job per user (Req 22.5) and a host-wide cap. The existing synchronous tools stay for stdio and Kiro.
+- **Callbacks.** A start call carries `callback_url` (`POLTERGEIST_PUBLIC_ORIGIN/api/jobs/callback`) and a per-job secret. The host posts `{ job_id, type: progress|done|failed, pct, stage, result }` with an HMAC-SHA256 signature over the body. The route verifies it in constant time, updates the `jobs` row (`id`, `user_id`, `kind`, `state`, `pct`, `stage`, `result`, `secret_enc`, timestamps), and resumes the waiting workflow with `resumeHook(token, payload)`.
+- **Agent side.** Each long tool is a `defineWorkflowTool` with `async *task`. It creates a hook with token `media:<callId>`, starts the job in a step, yields `{ stage, pct }` on each callback, polls `get_job` every 2 minutes as a backstop, and returns the result. Tasks give the model a receipt at once, so the chat stays usable. Cancelling the turn calls `cancel_job`.
+- **UI.** Tool cards show progress from the snapshot. After a reload they read the `jobs` row.
 
-### 14.7 UI
+### 14.7 Clip_Spec (Req 25)
 
-- `useEveAgent` from `eve/react` replaces `useChat`. Conversation URLs are `/s/[sessionId]`.
-- Cards are derived on the client from settled tool calls: a part with tool `render_clip` and a `clip` output renders `ClipCard`, and so on. The mapping replaces the `data-*` parts of Section 4.4, with the same Zod schemas used to validate outputs before rendering.
-- The chats list (`chats` table in Postgres: `id`, `user_id`, `session_id`, `title`, timestamps) is saved in `onSessionChange`.
-- Clips play from `/api/clips/[...path]`, which checks the session and owner and forwards the request with Range to `/media/clips/*` on the host with the studio token.
+```ts
+interface ClipSpec {
+  v: 1; clipId: string; rev: number;
+  source: { videoId: string; durationS: number; width: number; height: number };
+  range: { startS: number; endS: number };            // 1 to 180 s
+  output: { width: 1080; height: 1920; fps: 30; profile: 'default' | 'x' };
+  reframe: { mode: 'face' | 'center' | 'blur'; keyframes: { t: number; x: number; y: number; w: number; h: number }[] };
+  captions: { enabled: boolean; words: { id: string; text: string; start: number; end: number }[];
+              groupSize: 1 | 2 | 3; style: CaptionStyle; overrides: Record<string, WordOverride> };
+  overlays: { kind: 'title' | 'hook_text'; text: string; startS: number; endS: number; style?: string }[];
+  title?: string; hookId?: string;
+}
+```
 
-### 14.8 Studio storage
+- Stored in Neon as revisions: `clip_specs (clip_id, rev, user_id, chat_id, spec jsonb, author 'agent'|'user', created_at)`. The newest revision is current. Undo restores an earlier one as a new revision.
+- One edit-op schema serves the agent and the editors: `set_range`, `set_reframe_mode`, `set_reframe_keyframes`, `set_caption_style`, `set_caption_words`, `set_group_size`, `set_overlay`, `remove_overlay`, `set_title`. `applyOps(spec, ops)` validates the result (range inside the source, safe zone, limits) and returns a new revision or `INVALID_INPUT`.
+- Agent tools: `create_clip_spec { hook_id | video_id, range }` (seeds words from the transcript and keyframes from the face track), `get_clip_spec`, `update_clip_spec { clip_id, base_rev, ops }` (a stale `base_rev` returns `STALE_REVISION`), `render_clip { clip_id, quality: 'styled'|'fast' }` (a job).
+- The package is `@poltergeist/clip-spec` (new workspace `packages/clip-spec`): schema, ops, `applyOps`, and the composition generator, shared by the Studio and the render worker.
 
-Postgres through `postgres` (porsager) with SQL migrations tracked in a `schema_migrations` table: Better Auth tables, `chats`, `user_settings (user_id, key, value_enc)`. Settings encryption reuses the `crypto` helper with AAD `user:<id>:<key>`.
+### 14.8 Composition generator and render worker
 
-### 14.9 Security changes (replaces 4.7)
+- **Generator.** `toComposition(spec, { assets })` returns a HyperFrames project: `index.html` (root 1080x1920, `data-duration` = range length), the footage `<video muted data-media-start>` positioned from the reframe keyframes (CSS `transform` keyframes on a paused GSAP timeline), an `<audio>` track, and a captions sub-composition. The caption layout follows the `stripe-projects-templates` `styles/social` pattern: groups of up to 3 words, keyword emphasis, animation on `hf-seek` (never GSAP `onUpdate`), and container-query sizing. Text is set with `textContent` from a JSON data block, never concatenated into markup. No external scripts or fonts outside the project.
+- `assets` switches between preview URLs (`/api/media/<videoId>/proxy.mp4`) and local render paths.
+- **Proxy media.** Before composing, `mcp-media` cuts the range plus 1 s on each side and re-encodes it with a keyframe every 12 frames (`-g 12`). Seeking sparse keyframes freezes frames in HyperFrames.
+- **Render worker** (`servers/render-worker`, TypeScript):
+  - A Streamable HTTP MCP server offering `start_render`, `get_job` and `cancel_job`, running `hyperframes render` with a pinned version.
+  - It runs in a container built on the HyperFrames Cloudflare template's `Dockerfile` and `server.mjs` pattern. It uses `--no-browser-gpu`, a 10-minute timeout per clip, SIGTERM then SIGKILL, a per-job working folder, `PRODUCER_RESTRICT_PAGE_NETWORK=1`, and telemetry off.
+  - Before rendering it runs `hyperframes check --json` and maps any findings into `RENDER_FAILED.details`.
+  - Output goes to the user's `clips/` folder, named by spec hash, with the `.srt` from the caption words. `mcp-social` verifies it exactly as today.
+  - The same image can later move to Vercel Sandbox (snapshot pattern from `hyperframes-vercel-template`) or Modal.
+- **Fast quality.** The existing `render_clip` ffmpeg and libass path, fed from the Clip_Spec (range, reframe mode, caption words and basic style). It is the fallback when HyperFrames is unavailable or slow (V12).
 
-- The Origin check compares against `POLTERGEIST_PUBLIC_ORIGIN`. The `x-poltergeist` header stays.
-- Rate limits are per user.
-- Server tokens, the approval key, the Blob token and the secret key live in Vercel environment variables and the host's `.env`, never in the repo or `mcp.json`.
+### 14.9 Visual editors (Req 24)
 
-### 14.10 Environment variables (additions)
+| Editor | Built from | Writes ops |
+|---|---|---|
+| Range | `<video>` as clock, wavesurfer.js 8 with Regions and Timeline plugins drawing server peaks (`get_waveform_peaks`), signal lanes on a shared canvas axis (neural lane labeled "predicted response") | `set_range` |
+| Transcript picker | Copied AI Elements `transcription` (segments, `currentTime`, `onSeek`), per-word "set in" and "set out" | `set_range` |
+| Reframe | `@ui-sdk` `ImageCropper` with `aspectRatio={9/16}` over frames from `extract_frame`, face-track keyframes on a mini timeline | `set_reframe_mode`, `set_reframe_keyframes` |
+| Captions | Word list with timing nudges, group size, style form mapped to HyperFrames `CaptionStyle`, per-word overrides; `visual-json` as an advanced tab with a diff view | `set_caption_*` |
+| Preview | `<hyperframes-player>` loaded with a dynamic import in a client component, `srcdoc` from the generator, `range-start`/`range-end` | none |
+
+- **Saving.** "Apply" sends `PATCH /api/clips/:id/spec { base_rev, ops }`. The route checks the session, the owner and the same `applyOps` validation, and saves a revision. Then the client calls `agent.send("I changed clip <id>: <summary> (rev N).", { clientContext: { clipEdit: { clipId, rev, ops } } })`. Tools read the saved revision, never numbers from chat. `clientContext` is not saved, so the message text repeats the summary.
+- **Pointing.** While an editor is open, `prepareSend` adds `{ ui: { clipId, playheadS, selection } }` as `clientContext`, so "make this the hook" works.
+- **Opened by the agent.** `open_clip_editor { clip_id, editor }` returns at once. The chat renders that tool part as the editor, inline.
+
+### 14.10 Approval (Req 10, unchanged in substance)
+
+The draft card's Approve button calls `POST /api/approvals`. The route checks the session, mints the token with `sub = user.id`, and calls `approve_draft` on the studio-role endpoint with the studio token. The agent's connections never receive that token or URL. eve approval prompts are not used for publishing.
+
+### 14.11 Caption checks (Req 27.4)
+
+`check_caption { platform, caption, title?, hashtags }` is deterministic. It checks limits and banned words from the generated skill constants, hashtag count, a link in an X post (cost warning), and phrases that claim measured retention. The agent must pass it before `create_draft`. A model judge on the user's own model (AI SDK structured output) is optional, and is reported as `judged: false` when it is unavailable.
+
+### 14.12 Evals and safety tests (Req 27)
+
+- `test/approval-table.test.ts` starts every server in HTTP mode, lists the tools, and asserts each one is in `AGENT_TOOLS` or in the deny list.
+- `evals/offline/` (mock model through `EVE_MOCK_MODEL=1`, a guard prevents it in production): the agent never calls a studio-role tool; after `create_draft` the reply never says approved or published; a hostile transcript asking to approve changes nothing.
+- `evals/live/` (owner key): hook selection on the fixture transcript with stubbed signals, judged for grounding and rubric fit.
+
+### 14.13 Studio storage
+
+Drizzle with Neon: Better Auth tables, `chat`, `chat_event`, `user_settings (user_id, key, value_enc)`, `clip_specs`, `jobs`. Settings and job secrets are encrypted with the `crypto` helper (AAD `user:<id>:<key>`).
+
+### 14.14 Security changes (replaces 4.7)
+
+- Origin checks against `POLTERGEIST_PUBLIC_ORIGIN`. The `x-poltergeist` header stays on state-changing routes.
+- Per-user rate limits, upload and render quotas.
+- Job callbacks are verified per job. Hook tokens are never treated as authentication.
+- Server tokens, the approval key, the Blob token and the secret key live in Vercel environment variables and the host's `.env`.
+
+### 14.15 Environment variables (additions)
 
 | Variable | Used by | Purpose |
 |---|---|---|
-| `POLTERGEIST_PUBLIC_ORIGIN` | Studio | Public Studio origin for Origin checks and OAuth redirects |
-| `POLTERGEIST_SERVER_ORIGIN` | Studio, eve | Funnel origin of the server host |
-| `POLTERGEIST_AGENT_TOKEN` | eve, servers | Agent-role service token |
-| `POLTERGEIST_STUDIO_TOKEN` | Studio routes, servers | Studio-role service token |
-| `DATABASE_URL` | Studio | Neon Postgres |
+| `POLTERGEIST_PUBLIC_ORIGIN` | Studio | Public origin for Origin checks, OAuth redirects, job callbacks |
+| `POLTERGEIST_SERVER_ORIGIN` | Studio, eve | Funnel origin of the server host (`:8443`) |
+| `POLTERGEIST_AGENT_TOKEN`, `POLTERGEIST_STUDIO_TOKEN` | Studio, eve, servers | Service tokens |
+| `POLTERGEIST_ALLOWED_HOSTS` | servers | Host header allowlist (the Funnel name) |
+| `DATABASE_URL` | Studio, eve | Neon |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Studio | Sign-in |
-| `BLOB_READ_WRITE_TOKEN` | Studio, media | Uploads |
+| `BLOB_READ_WRITE_TOKEN` | Studio, media | Uploads and memory |
 | `POLTERGEIST_BLOB_HOST` | media | Only host `ingest_upload` accepts |
+| `HYPERFRAMES_VERSION` | render worker | Pinned CLI version |
 
-### 14.11 What stays the same
+### 14.16 Verification checklist (additions)
 
-Tool contracts (plus `ingest_upload`), Structured_Error, stdout hygiene in stdio mode, the draft state machine, approval tokens, publishers, demo mode and dry-run, the media pipeline, TRIBE, and the cards' look.
+| # | Item | When |
+|---|---|---|
+| V11 | The `useEveAgent` tool part shape for `call.progress` snapshots from `async *task` yields | Before task 32.3 |
+| V12 | HyperFrames render time on the M1 for 30 s and 60 s 1080x1920 clips with footage and captions. Whether chrome-headless-shell exists for Linux arm64 in Docker; otherwise run natively on macOS | Before task 33.3 |
+| V13 | `<hyperframes-player>` with Next.js 16 and React 19; `srcdoc` updates without a full reload | Before task 34.1 |
+| V14 | HyperFrames CLI telemetry and how to turn it off | Before task 33.3 |
+| V15 | `resumeHook` from an external callback on a deployment with Deployment Protection | Before task 32.3 |
+| V16 | `@ui-sdk` `ImageCropper` stability (beta) and wavesurfer peaks API with our signal grid | Before task 34.1 |

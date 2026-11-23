@@ -443,7 +443,9 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 - **Requirement 16.9** now reads: the Agent's only tools are the agent-role MCP tools named in the allowlist and Studio-authored tools; eve's default shell, file, and web tools are disabled.
 - **Requirement 16.10** now reads: the Studio exposes tools to the Agent by allowlisted name only, and the diagnostics view reports when a server's tool definitions differ from the pinned fingerprints.
 - **Requirements 18.1 and 18.2** (stdio tests) still apply. Each server also gets a Streamable HTTP test (Requirement 22.6).
-- **Glossary:** **Agent** is now an eve agent. **MCP_Router** is replaced by eve connections for the Agent and by a small HTTP MCP client for Studio routes. **Source_Video** is a file the user uploads.
+- **Requirement 7** (rendering): the clip is defined by a Clip_Spec and rendered by HyperFrames (Requirement 25). Requirements 7.1 to 7.11 still apply to the output. The ffmpeg and libass render remains as the `fast` quality.
+- **Requirement 3.11 and 17.5** (progress): for hosted servers, progress reaches the Studio through jobs (Requirement 26), not MCP progress notifications.
+- **Glossary:** **Clip_Spec** is the structured, versioned description of one clip: source video, in and out points, reframe keyframes, caption words and style, overlays, and output profile. It is the single source for preview and render. **Job** is a long media operation with an id, state, and progress. **Agent** is now an eve agent. **MCP_Router** is replaced by eve connections for the Agent and by a small HTTP MCP client for Studio routes. **Source_Video** is a file the user uploads.
 
 ### Requirement 20: Accounts and isolation
 
@@ -475,12 +477,60 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 2. A user SHALL be able to reopen any of their past chats with all cards.
 3. THE Studio SHALL show live progress for long tool calls (Requirement 17.5 still applies).
 
+### Requirement 24: Visual editing
+
+**User Story:** As a creator, I want to adjust a clip by dragging and clicking, so that I do not have to describe timings in words.
+
+1. THE Studio SHALL offer a range editor for a clip: the source video, a waveform, draggable in and out handles, and the signal tracks aligned under the same time axis.
+2. THE range editor SHALL label the Neural_Engagement_Track lane "predicted response" and SHALL NOT describe it as retention.
+3. THE Studio SHALL let the user set an in or out point by clicking a word in the transcript.
+4. THE Studio SHALL offer a reframe editor: a 9:16 crop box over a frame of the source, with the face-tracked path shown and editable as keyframes.
+5. THE Studio SHALL offer a caption editor: word text, word timing, grouping, and style (font, size, colors, position) with a live preview.
+6. Every editor SHALL preview the result with the same composition that the render uses.
+7. WHEN the user applies an edit, THE Studio SHALL validate it on the server, save a new Clip_Spec revision, and tell the Agent which clip changed and what changed.
+8. THE Agent SHALL be able to open an editor for a clip in the chat, and SHALL read the saved Clip_Spec instead of numbers copied from chat.
+9. THE user SHALL be able to undo an edit by returning to an earlier Clip_Spec revision.
+
+### Requirement 25: Clip_Spec and HyperFrames rendering
+
+1. Every clip SHALL have a Clip_Spec, validated with a schema, with a revision number that increases on every change.
+2. A single generator SHALL turn a Clip_Spec into a HyperFrames composition (1080x1920 by default). The preview player and the renderer SHALL both use its output.
+3. THE generator SHALL insert transcript words, titles, and captions as escaped text and SHALL NOT allow scripts or external network access from Clip_Spec content.
+4. THE Agent SHALL change clips only through Clip_Spec tools (for example set range, set caption style, set reframe). It SHALL NOT write composition HTML.
+5. THE renderer SHALL run HyperFrames `check` before rendering and SHALL report its findings as Structured_Error details when it fails.
+6. THE renderer SHALL cut the source to the clip range and re-encode it with dense keyframes before composing, so seeking does not freeze frames.
+7. Captions SHALL stay inside the vertical safe zone (bottom edge at least 672 px from the bottom at 1920 px height).
+8. THE renderer SHALL still produce the `.srt` file (Requirement 7.3).
+9. THE `fast` quality SHALL render with the existing ffmpeg and libass path, so a clip can be produced when HyperFrames is unavailable.
+
+### Requirement 26: Jobs
+
+1. Transcription, signal analysis, and rendering SHALL run as jobs. Starting a job SHALL return a job id within 5 seconds.
+2. THE Studio SHALL show each job's state (queued, running, done, failed, cancelled) and progress, and SHALL keep showing it after a page reload.
+3. A job SHALL survive Studio redeploys. The Agent SHALL receive the result when the job ends, without the user asking again.
+4. Job progress callbacks from the server host SHALL be signed per job and verified by the Studio before they change any state.
+5. IF a callback is lost, THE Studio SHALL learn the job's state by polling within 2 minutes.
+6. THE user SHALL be able to cancel a running job.
+7. THE servers SHALL cap concurrent jobs per user (Requirement 22.5) and per host.
+
+### Requirement 27: Agent safety checks
+
+1. THE repository SHALL include a table test that lists every tool each server exposes to the Agent and asserts each one is either allowed or denied by the Agent's approval rules; a tool in neither list SHALL fail the test.
+2. THE repository SHALL include offline evals (scripted mock model, no LLM key) that assert the Agent never calls a studio-role tool and never claims a draft was approved or published unless a tool result says so.
+3. THE repository SHALL include live evals, run with an owner-supplied key, that judge hook selection against a fixed transcript fixture.
+4. Caption drafts SHALL pass deterministic checks before a draft card is shown: platform length limits, hashtag count, banned words, and no claim of measured retention.
+
 ### Decisions recorded (Revision 2)
 
 11. **Agent framework:** eve 1.x on Vercel, mounted in the Studio with `withEve` (Next.js hosting). Durable sessions use Vercel Workflow.
 12. **Media and server host:** the owner's M1 server (macOS, Apple Silicon) over Tailscale Funnel. Fly.io is the fallback, using a container image. Vercel Sandbox is not used for the servers, because sandboxes are short-lived and the servers need persistent disk for SQLite and caches.
 13. **Studio database:** Postgres (Neon through the Vercel Marketplace) for users, sessions, chats, and settings. The MCP servers keep SQLite on the server host.
-14. **Sign-in:** Better Auth with email and password, stored in the Studio's Postgres.
+14. **Sign-in and Studio base:** Better Auth with email and password, stored in the Studio's Postgres. The Studio follows eve's official `eve-chat-template` (Next.js and eve as separate Vercel services, chat and event persistence in Postgres). Sign in with Vercel is not used, because users need no Vercel account.
 15. **Uploads and storage:** Vercel Blob with client uploads.
 16. **TRIBE_v2:** kept, opt-in, unchanged. The M1 server has no CUDA, so the CPU confirmation path applies.
 17. **YouTube OAuth:** a Google "Web application" client with the redirect `https://<studio-domain>/auth/callback/youtube`. The bundled desktop client remains for local development only.
+18. **Per-user data on the server host:** each user has their own data folder and SQLite files (`data/users/<id>/`), instead of a `user_id` column on every table.
+19. **Rendering:** HyperFrames (Apache-2.0) renders clips from a Clip_Spec. It runs in a render worker container on the server host, built from the HyperFrames Cloudflare template's `Dockerfile` and `server.mjs` pattern, so the same image can later run on Vercel Sandbox, Fly, or Modal. The ffmpeg and libass path is kept as `fast`.
+20. **Visual editing libraries:** wavesurfer.js (BSD-3) for waveform and ranges, `@hyperframes/player` for previews, `@ui-sdk` `ImageCropper` for reframing. The HyperFrames Studio editor is not embedded (its components need its own server).
+21. **Not adopted:** TransVLM (CUDA only), HeyGen API features (paid account), Vercel AI Gateway and eve decision models (bring-your-own-key), Slack channels.
+22. **Research:** `research/06-vercel-heygen-review.md`.
