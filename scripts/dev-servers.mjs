@@ -1,5 +1,5 @@
 // Runs the four MCP servers in Streamable HTTP mode on loopback, the way the hosted agent reaches them (design 14.2).
-// Ports match apps/studio/src/lib/server-endpoints.ts. Tokens come from .env.local (npm run setup:env creates them).
+// Ports match apps/studio/src/lib/server-endpoints.ts (POLTERGEIST_DEV_PORT_BASE, default 7801). Tokens come from .env.local (npm run setup:env creates them).
 //   npm run dev:servers
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,11 +18,12 @@ for (const k of ['POLTERGEIST_AGENT_TOKEN', 'POLTERGEIST_STUDIO_TOKEN']) {
     process.exit(1);
   }
 }
+const base = Number(env.POLTERGEIST_DEV_PORT_BASE) || 7801;
 const servers = [
-  ['media', 7801, 'uv', ['run', '--project', 'servers/mcp-media', 'mcp-media', '--transport=http', '--port=7801']],
-  ['social', 7802, 'node', ['servers/mcp-social/src/index.ts', '--role=agent', '--transport=http', '--port=7802']],
-  ['social-studio', 7803, 'node', ['servers/mcp-social/src/index.ts', '--role=studio', '--transport=http', '--port=7803']],
-  ['analytics', 7804, 'node', ['servers/mcp-analytics/src/index.ts', '--transport=http', '--port=7804']],
+  ['media', base, 'uv', ['run', '--project', 'servers/mcp-media', 'mcp-media', '--transport=http', `--port=${base}`]],
+  ['social', base + 1, 'node', ['servers/mcp-social/src/index.ts', '--role=agent', '--transport=http', `--port=${base + 1}`]],
+  ['social-studio', base + 2, 'node', ['servers/mcp-social/src/index.ts', '--role=studio', '--transport=http', `--port=${base + 2}`]],
+  ['analytics', base + 3, 'node', ['servers/mcp-analytics/src/index.ts', '--transport=http', `--port=${base + 3}`]],
 ];
 const children = servers.map(([name, port, cmd, args]) => {
   const child = spawn(cmd, args, { cwd: root, env, stdio: ['ignore', 'inherit', 'pipe'] });

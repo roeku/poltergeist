@@ -1,13 +1,13 @@
 import { realpathSync } from 'node:fs';
 import { basename, isAbsolute, relative, sep } from 'node:path';
-import type { McpRouter } from '../router/router.ts';
+import type { Caller } from '../hosted/mcp.ts';
 import type { PoltergeistDataParts } from '../ui-types.ts';
 
 type Parts = PoltergeistDataParts;
 export type CardPart = { [K in keyof Parts]: { type: `data-${K}`; id: string; data: Parts[K] } }[keyof Parts];
 
 export interface CardContext {
-  router: Pick<McpRouter, 'call'>;
+  router: Pick<Caller, 'call'>;
   outputDir: string;
   /** Hook ranges shown earlier in this chat, to attach the score to a rendered clip. */
   knownHooks: () => { startS: number; endS: number; score: number }[];

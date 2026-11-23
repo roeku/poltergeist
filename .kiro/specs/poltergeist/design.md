@@ -876,6 +876,14 @@ flowchart LR
 - Our theme and cards are kept. Cards render by tool name from tool parts (`part.name`, `part.input`, `part.output`, progress snapshot), with the template's generic tool row as the fallback.
 - AI Elements components (`transcription`, `confirmation`, `tool`) are copied in, not installed.
 
+**As built (task 32.4).**
+- `ChatApp` runs on `useEveAgent`. An `EventWriter` appends each stream event to `chat_event` through `/api/chats/[id]/events` and saves the eve session handle with `PATCH /api/chats/[id]`. The page loads the latest chat's events and session on the server, so a reload restores hook and clip cards. Chats are per user in Postgres (`store/pg-chats.ts`). The title comes from the first message, with the upload's location removed (`chatTitle`).
+- `client/eve-adapter.ts` turns eve messages into the existing card props: tool names are matched without the connection prefix (`bareName`), and job progress comes from the task's progress snapshot (`jobProgress`). Card actions (render, draft) send a chat message; they call no tool.
+- Uploads: on Vercel, the browser uploads to Blob through `/api/uploads` (`handleUpload`, path `uploads/<userId>/`, `video/*`, 2 GB) and the message carries the URL for `ingest_upload`. In local development without Blob, `/api/uploads/local` streams the file into `data/users/local/uploads/` and the message carries the path.
+- Every Studio route calls the hosted servers as the viewer through `callerFor(viewer)`. Clip files go through `/api/clips/[...path]`, which proxies the media host's `/files/` with the studio token and passes Range through. Demo mode is read from the server host; the Studio switch is read-only.
+- Removed: the stdio `McpRouter`, `router/spec.ts`, the AI SDK chat route (`/api/chat`, `chat/handle.ts`, `agent/tools.ts`, `agent/prompt.ts`), the SQLite chat store and the instrumentation hook that started servers. Diagnostics shows the hosted states (`up`, `failed`, `unconfigured`); its button re-checks status. `hosted.real.test.ts` replaces the stdio router and drafts tests.
+- Checked in a browser on a separate Studio (port 3001, own data folder, demo on): local upload, hook card after one turn, render progress, clip card with a playable 9:16 clip (Range answers 206), and both cards back after a reload.
+
 ### 14.6 Jobs (Req 26)
 
 eve does not forward MCP progress, and a Function lasts about 30 minutes, so long work is a job.

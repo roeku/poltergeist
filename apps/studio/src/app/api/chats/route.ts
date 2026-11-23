@@ -1,11 +1,10 @@
-import { createChat, listChats } from '@/lib/store/chats';
-import { studioDb } from '@/lib/store/db';
+import { createChat, listChats } from '@/lib/store/pg-chats';
 import { jsonOk, route } from '@/lib/security/http';
 
 export function GET(req: Request) {
-  return route(req, () => jsonOk({ chats: listChats(studioDb()) }));
+  return route(req, async ({ viewer }) => jsonOk({ chats: await listChats(viewer.id) }));
 }
 
 export function POST(req: Request) {
-  return route(req, () => jsonOk({ id: createChat(studioDb()) }, 201));
+  return route(req, async ({ viewer }) => jsonOk({ id: await createChat(viewer.id) }, 201));
 }

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { studioChecks } from './setup/checks';
 import { StudioChecks } from './setup/StudioChecks';
 
-const DOT: Record<string, string> = { up: 'bg-primary shadow-[0_0_8px_var(--primary)]', connecting: 'bg-candle animate-pulse', reconnecting: 'bg-candle animate-pulse', down: 'bg-destructive', failed: 'bg-destructive' };
+const DOT: Record<string, string> = { up: 'bg-primary shadow-[0_0_8px_var(--primary)]', failed: 'bg-destructive' };
 
 export function DiagnosticsView() {
   const [s, setS] = useState<StatusResponse | null>(null);
@@ -76,12 +76,12 @@ export function DiagnosticsView() {
                     {v.label}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {v.state}{v.state === 'reconnecting' ? ` (attempt ${v.attempt} of ${v.maxAttempts})` : ''} · {v.version ? `v${v.version}` : 'no version'} · {v.audience === 'studio' ? 'studio only' : `${v.agentToolCount} tools for the agent`}
+                    {v.state} · {v.audience === 'studio' ? 'studio only' : `${v.agentToolCount} tools for the agent`}
                   </p>
                 </div>
                 {v.state !== 'up' && (
                   <Button size="sm" variant="outline" onClick={() => void reconnect(v.id)} disabled={busy === v.id} className="gap-1.5">
-                    {busy === v.id ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Reconnect
+                    {busy === v.id ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Check again
                   </Button>
                 )}
               </div>

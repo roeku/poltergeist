@@ -1,9 +1,6 @@
-import { tool } from 'ai';
 import * as z from 'zod/v4';
 import { normalizeHooks, type HookInput, type NormalizedHook, type Word, type WordWindow } from '../hooks.ts';
-import type { McpRouter } from '../router/router.ts';
-
-type Caller = Pick<McpRouter, 'call'>;
+import type { Caller } from '../hosted/mcp.ts';
 
 export const proposeHooksInput = z.object({
   video_id: z.string().regex(/^[0-9a-f]{16}$/),
@@ -110,16 +107,4 @@ export async function proposeHooks(router: Caller, args: ProposeHooksInput, sign
 export function hooksForModel(output: unknown): unknown {
   if (!isObj(output) || !Array.isArray(output.hooks)) return output;
   return { ...output, hooks: output.hooks.map((h) => (isObj(h) ? { ...h, signals: undefined } : h)) };
-}
-
-export function proposeHooksTool(router: Caller) {
-  return tool({
-    description:
-      'Register your hook candidates for the user. Call this instead of only describing hooks in text. The Studio checks them against the real transcript: it moves each range onto whole words and sentence boundaries, drops overlapping ones and extras, ' +
-      'checks each length against the requested duration, and shows the user a card with the signal charts. The result tells you what changed and what is still wrong. If it reports issues, fix the ranges and call it again with the corrected list. ' +
-      'Use the video_id and transcript_id from inspect_video and transcribe_video, and analysis_id from analyze_signals.',
-    inputSchema: proposeHooksInput,
-    execute: async (args, { abortSignal }) => proposeHooks(router, args, abortSignal),
-    toModelOutput: ({ output }) => ({ type: 'json', value: JSON.parse(JSON.stringify(hooksForModel(output))) }),
-  });
 }

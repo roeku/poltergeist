@@ -1,7 +1,7 @@
 'use client';
-import { ArrowUp, Square } from 'lucide-react';
+import { ArrowUp, Paperclip, Square } from 'lucide-react';
 import Link from 'next/link';
-import { forwardRef } from 'react';
+import { forwardRef, useRef } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
 import { Kbd } from '@/components/ui/kbd';
 
@@ -13,6 +13,10 @@ interface Props {
   busy: boolean;
   ready: boolean;
   blocked: string | null;
+  /** Shown when this Studio takes uploads. */
+  onAttach?: (file: File) => void;
+  /** Upload progress, 0 to 100, while a video uploads. */
+  uploading?: number | null;
 }
 
 const BLOCKED: Record<string, string> = {
@@ -21,7 +25,8 @@ const BLOCKED: Record<string, string> = {
   LLM_NOT_CONFIGURED: 'No language model is set up yet.',
 };
 
-export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer({ value, onChange, onSend, onStop, busy, ready, blocked }, ref) {
+export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer({ value, onChange, onSend, onStop, busy, ready, blocked, onAttach, uploading }, ref) {
+  const file = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-1.5">
       {!ready && (
@@ -51,10 +56,31 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer
             }}
             disabled={!ready}
             maxLength={20000}
-            placeholder={ready ? 'Give me a video path and tell me what you want…' : 'Set up a language model first'}
+            placeholder={ready ? 'Upload a video and tell me what you want…' : 'Set up a language model first'}
             className="max-h-56 min-h-14 px-4 pt-3.5 text-[0.95rem]"
           />
           <InputGroupAddon align="block-end" className="px-3 pb-2.5">
+            {onAttach && (
+              <>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="video/*"
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onAttach(f);
+                    e.target.value = '';
+                  }}
+                />
+                <InputGroupButton type="button" variant="ghost" size="sm" disabled={!ready || uploading != null} onClick={() => file.current?.click()} className="gap-1.5" aria-label="Upload a video">
+                  <Paperclip className="size-3.5" />
+                  {uploading != null ? `Uploading ${Math.round(uploading)}%` : 'Video'}
+                </InputGroupButton>
+              </>
+            )}
             <span className="hidden items-center gap-1 text-xs text-muted-foreground sm:flex">
               <Kbd>Enter</Kbd> to send, <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> for a new line
             </span>

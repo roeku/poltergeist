@@ -309,7 +309,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 20.5, 20.6, 22.3, 16.9_
   - [x] 32.3 Job workflow tools (`async *task`, durable-sleep polling, progress yields, cancel) and `POST /api/jobs/callback`.
     - _Requirements: 26.2, 26.3, 26.5, 23.3_
-  - [ ] 32.4 Chat UI: cards by tool name, progress and job state after reload, Blob uploads in the composer, approvals, drafts, connections and clip routes against the hosted servers. Remove the stdio MCP_Router from the Studio.
+  - [x] 32.4 Chat UI: cards by tool name, progress and job state after reload, Blob uploads in the composer, approvals, drafts, connections and clip routes against the hosted servers. Remove the stdio MCP_Router from the Studio.
     - _Requirements: 21.1, 21.2, 23.2, 10_
   - [ ] 32.5 Skills (`hook-scoring`, `youtube-shorts-style`, `x-style`), `scripts/sync-skills.mjs`, `check_caption`, per-user preferences memory.
     - _Requirements: 27.4, 14.8_

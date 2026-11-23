@@ -22,14 +22,14 @@ export function studioChecks(s: StatusResponse | null): StudioCheck[] {
     { id: 'approval', ok: s.approvalKeyConfigured, title: 'Approval key', detail: s.approvalKeyConfigured ? 'Set. Only your click on Approve can sign an approval.' : 'Missing, so no draft can be approved. Restart the Studio after running this.', fix: s.approvalKeyConfigured ? undefined : 'npm run setup:env' },
     {
       id: 'servers',
-      ok: others.every((x) => x.state === 'up') ? true : others.some((x) => x.state === 'failed' || x.state === 'down') ? false : null,
+      ok: others.every((x) => x.state === 'up') ? true : others.some((x) => x.state === 'failed') ? false : null,
       title: 'Social and analytics servers',
       detail: others.map((x) => `${x.label}: ${x.state}`).join(' · '),
-      fix: others.some((x) => x.state === 'failed') ? 'npm run build:servers' : undefined,
+      fix: others.some((x) => x.state === 'failed') ? 'npm run dev:servers' : undefined,
     },
     {
       id: 'media',
-      ok: media ? (media.state === 'up' ? true : media.state === 'failed' || media.state === 'down' ? false : null) : false,
+      ok: media ? (media.state === 'up' ? true : media.state === 'failed' ? false : null) : false,
       title: 'Media server (transcribing and rendering)',
       detail: media?.state === 'up' ? 'Running' : media?.lastError ?? `State: ${media?.state ?? 'not configured'}`,
       fix: media?.state === 'failed' ? 'uv sync --project servers/mcp-media' : undefined,

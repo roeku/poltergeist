@@ -1,4 +1,4 @@
-import type { ServerStatus } from '@/lib/router/router';
+import type { ServerStatus } from '@/lib/hosted/status';
 import type { LlmPublicView } from '@/lib/agent/llm';
 
 export interface StatusResponse {

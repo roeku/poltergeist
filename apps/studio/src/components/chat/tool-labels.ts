@@ -12,6 +12,7 @@ const L = (icon: LucideIcon, running: string, done: string): ToolLabel => ({ ico
 /** Plain words for each tool, so the person reads what is happening instead of function names. */
 export const TOOL_LABELS: Record<string, ToolLabel> = {
   media_health: L(Stethoscope, 'Checking the studio’s instruments', 'Checked the studio’s instruments'),
+  ingest_upload: L(FileSearch, 'Fetching the upload', 'Fetched the upload'),
   inspect_video: L(FileSearch, 'Examining the video', 'Examined the video'),
   transcribe_video: L(AudioLines, 'Transcribing every word', 'Transcribed the video'),
   analyze_signals: L(Waves, 'Reading loudness, pace, cuts and faces', 'Read the signals'),

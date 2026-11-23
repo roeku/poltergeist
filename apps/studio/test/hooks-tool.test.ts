@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hooksForModel, proposeHooks, proposeHooksInput, proposeHooksTool } from '../src/lib/agent/hooks-tool.ts';
+import { hooksForModel, proposeHooks, proposeHooksInput } from '../src/lib/agent/hooks-tool.ts';
 import type { ToolOutcome } from '../src/lib/router/normalize.ts';
 
 const VIDEO = '0c55ed67f7fb8e64';
@@ -155,11 +155,9 @@ describe('the tool as the model sees it', () => {
 
   it('hides the chart data from the model but keeps it in the saved result', async () => {
     const { router } = stub();
-    const t = proposeHooksTool(router);
     const output = await proposeHooks(router, { ...base, hooks: [{ start_s: 5, end_s: 12, score: 70, rationale: 'x' }] });
     expect(JSON.stringify(output)).toContain('"signals":[{');
-    const forModel = await t.toModelOutput!({ toolCallId: 'x', input: { video_id: 'v', transcript_id: 't', hooks: [] }, output });
-    expect(forModel.type).toBe('json');
+    const forModel = hooksForModel(output);
     expect(JSON.stringify(forModel)).not.toContain('"values"');
     expect(JSON.stringify(forModel)).toContain('"openingLine"');
     expect(hooksForModel({ type: 'error' })).toEqual({ type: 'error' });

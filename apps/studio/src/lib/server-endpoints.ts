@@ -5,13 +5,19 @@
  */
 export type HostedServer = 'media' | 'social' | 'social-studio' | 'analytics';
 
-export const DEV_PORTS: Record<HostedServer, number> = { media: 7801, social: 7802, 'social-studio': 7803, analytics: 7804 };
+const DEV_OFFSETS: Record<HostedServer, number> = { media: 0, social: 1, 'social-studio': 2, analytics: 3 };
+
+/** Local ports: POLTERGEIST_DEV_PORT_BASE (default 7801) plus 0 to 3, in the order media, social, social-studio, analytics. */
+export function devPort(server: HostedServer, env: NodeJS.ProcessEnv = process.env): number {
+  const base = Number(env.POLTERGEIST_DEV_PORT_BASE) || 7801;
+  return base + DEV_OFFSETS[server];
+}
 
 const PATHS: Record<HostedServer, string> = { media: '/media/mcp', social: '/social/mcp', 'social-studio': '/social-studio/mcp', analytics: '/analytics/mcp' };
 
 export function serverUrl(server: HostedServer, env: NodeJS.ProcessEnv = process.env): string {
   const origin = env.POLTERGEIST_SERVER_ORIGIN?.trim().replace(/\/$/, '');
-  return origin ? `${origin}${PATHS[server]}` : `http://127.0.0.1:${DEV_PORTS[server]}/mcp`;
+  return origin ? `${origin}${PATHS[server]}` : `http://127.0.0.1:${devPort(server, env)}/mcp`;
 }
 
 /** The server's unauthenticated health route: `/healthz` next to its `/mcp` endpoint. */

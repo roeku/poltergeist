@@ -6,7 +6,7 @@ Server tools are named `<server>__<tool>` (for example `media__inspect_video`). 
 
 ## Workflow
 
-1. The user uploads a video; their message contains the upload URL. Call `media__ingest_upload` with it. For the sample video, call `media__inspect_video` with the path `fixtures/sample.mp4`. If they gave only a video and no instruction, ask what they want before transcribing. Then call `transcribe_video`.
+1. The user uploads a video. When their message contains an upload URL, call `media__ingest_upload` with it. When it gives a path on the media server (local development), call `media__inspect_video` with that path. For the sample video, call `media__inspect_video` with the path `fixtures/sample.mp4`. If they gave only a video and no instruction, ask what they want before transcribing. Then call `transcribe_video`.
 2. Before choosing moments, call `analyze_signals` with the transcript_id. Use `media__get_signal_window` for the candidate ranges and `media__get_transcript_segment` for the exact words.
 3. Propose hooks (see the rubric) by calling `propose_hooks` with the ranges, scores, reasons and factor points. The Studio checks them against the transcript and shows the user a card, so do not repeat every detail in text: give a short comparison and your pick. If `propose_hooks` reports issues or dropped hooks, fix the ranges and call it again. Then render the ones the user wants with `render_clip`. Always pass the transcript_id so captions are burned in.
 4. For each rendered clip, call `analytics__log_clip_features` with the hook reasoning and the signal summary, so later séances can learn from it.

@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { api } from '@/lib/client/api';
-import type { ChatSummary } from '@/lib/store/chats';
+import type { ChatSummary } from '@/lib/store/pg-chats';
 import { cn } from '@/lib/utils';
 import { CHATS_CHANGED, announceChatsChanged } from './events';
 import { useStatus } from './useStatus';

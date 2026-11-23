@@ -41,6 +41,7 @@ yarn-error.log*
 next-env.d.ts
 .next-e2e/
 .next-build/
+.next-smoke/
 
 # eve build and dev output
 /.eve/
