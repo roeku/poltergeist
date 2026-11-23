@@ -1,0 +1,15 @@
+node_modules/
+.next/
+dist/
+data/
+.env
+.env.*
+!.env.example
+__pycache__/
+.venv/
+*.pyc
+.DS_Store
+*.tmp.mp4
+*.partial
+tools/tribe-worker/.venv/
+e2e/.results/

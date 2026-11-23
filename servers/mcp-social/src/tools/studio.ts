@@ -1,0 +1,157 @@
+import type { McpServer } from '@modelcontextprotocol/server';
+import * as z from 'zod/v4';
+import { ToolError, defineTool } from '@poltergeist/shared';
+import { approveWithToken } from '../approval.ts';
+import { authBegin, authComplete, connectionRefresh, disconnect } from '../auth/oauth.ts';
+import type { AppContext } from '../context.ts';
+import { draftResult, platformSchema, toDraftOut } from './schemas.ts';
+
+/** Studio-role only. Never registered in the agent role. */
+import { appSource, clearApp, providerOf, saveApp, setSimulate, simulating, storedApp } from '../auth/setup.ts';
+import { redirectUri } from '../auth/oauth.ts';
+export function registerStudioTools(server: McpServer, ctx: AppContext): void {
+  defineTool(
+    server,
+    'approve_draft',
+    {
+      description: 'Approve a draft using a single-use approval token minted by the Studio after a user click.',
+      input: z.object({ token: z.string().min(20).max(2000) }).strict(),
+      output: draftResult,
+    },
+    async (a) => ({ type: 'draft' as const, draft: toDraftOut(ctx, approveWithToken(ctx.db, ctx.approvalKey, a.token, ctx.now())) }),
+  );
+
+  defineTool(
+    server,
+    'auth_begin',
+    {
+      description: 'Start the OAuth flow for a platform. Returns the authorization URL only. The PKCE verifier never leaves this server.',
+      input: z.object({ platform: platformSchema }).strict(),
+      output: z.object({ type: z.literal('auth_begin'), platform: platformSchema, authorize_url: z.string(), expires_at: z.string() }),
+    },
+    async (a) => {
+      const r = authBegin(ctx, a.platform);
+      return { type: 'auth_begin' as const, platform: a.platform, authorize_url: r.authorizeUrl, expires_at: new Date(r.expiresAt).toISOString() };
+    },
+  );
+
+  defineTool(
+    server,
+    'auth_complete',
+    {
+      description: 'Finish the OAuth flow with the state and code from the callback. Validates state, exchanges the code, stores encrypted tokens.',
+      input: z.object({ state: z.string().min(10).max(500), code: z.string().min(1).max(4000) }).strict(),
+      output: z.object({ type: z.literal('connection'), platform: platformSchema, handle: z.string(), state: z.literal('connected') }),
+    },
+    async (a, tool) => {
+      const r = await authComplete(ctx, a, tool.signal);
+      return { type: 'connection' as const, platform: r.platform, handle: r.handle, state: 'connected' as const };
+    },
+  );
+
+  defineTool(
+    server,
+    'disconnect',
+    {
+      description: 'Disconnect a platform: revoke tokens where supported and delete them locally.',
+      input: z.object({ platform: platformSchema }).strict(),
+      output: z.object({ type: z.literal('disconnected'), platform: platformSchema, revoked: z.boolean() }),
+    },
+    async (a, tool) => ({ type: 'disconnected' as const, platform: a.platform, revoked: (await disconnect(ctx, a.platform, tool.signal)).revoked }),
+  );
+
+  defineTool(
+    server,
+    'connection_refresh',
+    {
+      description: 'Refresh the access token so other servers can make read calls.',
+      input: z.object({ platform: platformSchema }).strict(),
+      output: z.object({ type: z.literal('refreshed'), platform: platformSchema }),
+    },
+    async (a, tool) => {
+      await connectionRefresh(ctx, a.platform, tool.signal);
+      return { type: 'refreshed' as const, platform: a.platform };
+    },
+  );
+
+  const setupOut = z.object({
+    platform: platformSchema,
+    /** False for X while live X posting is off. */
+    available: z.boolean(),
+    app: z.object({ source: z.enum(['env', 'saved', 'bundled', 'none']), client_id_hint: z.string().nullable(), has_secret: z.boolean() }),
+    account: z.object({ state: z.enum(['connected', 'NEEDS_REAUTH']).nullable(), handle: z.string().nullable() }),
+    simulate: z.boolean(),
+    forced_simulation: z.boolean(),
+    live: z.boolean(),
+    redirect_uri: z.string(),
+  });
+  const setupOf = (platform: 'x' | 'youtube'): z.infer<typeof setupOut> => {
+    const p = providerOf(ctx, platform);
+    const a = ctx.account(platform);
+    const source = appSource(ctx, platform);
+    return {
+      platform,
+      available: platform === 'youtube' || ctx.xLive,
+      app: { source, client_id_hint: p.clientId ? `…${p.clientId.slice(-6)}` : null, has_secret: Boolean(source === 'saved' ? storedApp(ctx, platform).clientSecret : p.clientSecret) },
+      account: { state: a?.state ?? null, handle: a?.handle ?? null },
+      simulate: simulating(ctx, platform),
+      forced_simulation: ctx.forcedSimulation,
+      live: !ctx.selectPublisher(platform).dryRun,
+      redirect_uri: redirectUri(ctx, platform),
+    };
+  };
+
+  defineTool(
+    server,
+    'setup_status',
+    {
+      description: 'How each platform is set up: whose app credentials apply (never the values), the connected account, and whether posts go out for real.',
+      input: z.object({}).strict(),
+      output: z.object({ type: z.literal('setup_status'), demo: z.boolean(), platforms: z.array(setupOut) }),
+    },
+    async () => ({ type: 'setup_status' as const, demo: ctx.demo, platforms: [setupOf('x'), setupOf('youtube')] }),
+  );
+
+  defineTool(
+    server,
+    'save_app_credentials',
+    {
+      description: 'Save the client id and secret of the person’s own developer app for a platform. The secret is stored encrypted and never returned.',
+      input: z.object({ platform: platformSchema, client_id: z.string().min(1).max(200), client_secret: z.string().min(1).max(500).optional() }).strict(),
+      output: setupOut.extend({ type: z.literal('platform_setup') }),
+    },
+    async (a) => {
+      if (appSource(ctx, a.platform) === 'env') throw new ToolError('INVALID_INPUT', 'This app is set by environment variables, which win over saved values. Remove them to manage it here.');
+      saveApp(ctx, a.platform, a.client_id, a.client_secret);
+      return { type: 'platform_setup' as const, ...setupOf(a.platform) };
+    },
+  );
+
+  defineTool(
+    server,
+    'clear_app_credentials',
+    {
+      description: 'Forget the saved app credentials for a platform. The platform goes back to simulation.',
+      input: z.object({ platform: platformSchema }).strict(),
+      output: setupOut.extend({ type: z.literal('platform_setup') }),
+    },
+    async (a) => {
+      clearApp(ctx, a.platform);
+      return { type: 'platform_setup' as const, ...setupOf(a.platform) };
+    },
+  );
+
+  defineTool(
+    server,
+    'set_simulation',
+    {
+      description: 'Choose whether a connected platform keeps simulating posts (true) or posts for real (false). Only the person can change this, from the Connections page.',
+      input: z.object({ platform: platformSchema, simulate: z.boolean() }).strict(),
+      output: setupOut.extend({ type: z.literal('platform_setup') }),
+    },
+    async (a) => {
+      setSimulate(ctx, a.platform, a.simulate);
+      return { type: 'platform_setup' as const, ...setupOf(a.platform) };
+    },
+  );
+}

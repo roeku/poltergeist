@@ -1,0 +1,111 @@
+import type { UIMessage } from 'ai';
+import * as z from 'zod/v4';
+
+export const SERVER_STATES = ['connecting', 'up', 'down', 'reconnecting', 'failed'] as const;
+export type ServerState = (typeof SERVER_STATES)[number];
+
+export const dataSchemas = {
+  toolProgress: z.object({
+    tool: z.string(),
+    progress: z.number(),
+    total: z.number().optional(),
+    message: z.string().optional(),
+  }),
+  hookCard: z.object({
+    videoId: z.string(),
+    transcriptId: z.string(),
+    analysisId: z.string().nullable(),
+    videoDurationS: z.number(),
+    targetDurationS: z.number().nullable(),
+    hooks: z.array(
+      z.object({
+        id: z.string(),
+        startS: z.number(),
+        endS: z.number(),
+        durationS: z.number(),
+        score: z.number(),
+        rationale: z.string(),
+        openingLine: z.string(),
+        factors: z.record(z.string(), z.number()),
+        issues: z.array(z.string()),
+        signals: z.array(z.object({ name: z.string(), stepS: z.number(), values: z.array(z.number().nullable()), z: z.number().nullable() })),
+      }),
+    ),
+    dropped: z.array(z.object({ startS: z.number(), endS: z.number(), score: z.number(), reason: z.string() })),
+    issues: z.array(z.string()),
+  }),
+  clipCard: z.object({
+    clipId: z.string(),
+    videoId: z.string(),
+    title: z.string().nullable(),
+    fileName: z.string().nullable(),
+    srtName: z.string().nullable(),
+    durationS: z.number(),
+    sizeBytes: z.number(),
+    startS: z.number(),
+    endS: z.number(),
+    reframeUsed: z.string(),
+    profile: z.string(),
+    notes: z.array(z.string()),
+    score: z.number().nullable(),
+  }),
+  draftCard: z.object({
+    draftId: z.string(),
+    platform: z.enum(['x', 'youtube']),
+    accountId: z.string(),
+    caption: z.string(),
+    hashtags: z.array(z.string()),
+    title: z.string().nullable(),
+    privacy: z.enum(['public', 'unlisted', 'private']),
+    state: z.enum(['PENDING_APPROVAL', 'APPROVED', 'PUBLISHED']),
+    rev: z.number(),
+    contentHash: z.string(),
+    clipId: z.string(),
+    clipFile: z.string().nullable(),
+    charCount: z.number(),
+    charLimit: z.number(),
+    simulated: z.boolean(),
+    warnings: z.array(z.string()),
+  }),
+  postCard: z.object({
+    draftId: z.string(),
+    platform: z.enum(['x', 'youtube']),
+    url: z.string(),
+    publishedAt: z.string(),
+    dryRun: z.boolean(),
+  }),
+  seanceCard: z.object({
+    seanceId: z.string(),
+    windowDays: z.number(),
+    rankBy: z.string(),
+    sampleSize: z.number(),
+    smallSample: z.boolean(),
+    synthetic: z.boolean(),
+    message: z.string().nullable(),
+    rows: z.array(
+      z.object({
+        rank: z.number(),
+        draftId: z.string(),
+        platform: z.string(),
+        label: z.string(),
+        value: z.number(),
+        perHour: z.number().nullable(),
+        engagementRate: z.number().nullable(),
+        synthetic: z.boolean(),
+      }),
+    ),
+    topFinding: z.string().nullable(),
+    findings: z.array(z.object({ text: z.string(), support: z.enum(['supported', 'speculation']) })),
+    recommendations: z.array(z.object({ text: z.string(), reason: z.string().nullable() })),
+    caveats: z.array(z.string()),
+  }),
+  serverStatus: z.object({
+    server: z.string(),
+    state: z.enum(SERVER_STATES),
+    attempt: z.number().optional(),
+    message: z.string().optional(),
+  }),
+};
+
+export type PoltergeistDataParts = { [K in keyof typeof dataSchemas]: z.infer<(typeof dataSchemas)[K]> };
+export type PoltergeistUIMessage = UIMessage<never, PoltergeistDataParts>;

@@ -1,0 +1,50 @@
+import { AudioLines, BookOpenText, Clapperboard, FileSearch, Film, Gauge, ListChecks, type LucideIcon, NotebookPen, PenLine, Radar, ScanSearch, Send, Sparkles, Stethoscope, TrendingUp, Waves } from 'lucide-react';
+
+export interface ToolLabel {
+  icon: LucideIcon;
+  /** While it runs, after it finishes. */
+  running: string;
+  done: string;
+}
+
+const L = (icon: LucideIcon, running: string, done: string): ToolLabel => ({ icon, running, done });
+
+/** Plain words for each tool, so the person reads what is happening instead of function names. */
+export const TOOL_LABELS: Record<string, ToolLabel> = {
+  media_health: L(Stethoscope, 'Checking the studio’s instruments', 'Checked the studio’s instruments'),
+  inspect_video: L(FileSearch, 'Examining the video', 'Examined the video'),
+  transcribe_video: L(AudioLines, 'Transcribing every word', 'Transcribed the video'),
+  analyze_signals: L(Waves, 'Reading loudness, pace, cuts and faces', 'Read the signals'),
+  get_signal_window: L(Radar, 'Studying a moment closely', 'Studied a moment'),
+  get_transcript_segment: L(BookOpenText, 'Reading the transcript', 'Read the transcript'),
+  propose_hooks: L(Sparkles, 'Checking hooks against the transcript', 'Checked the hooks'),
+  render_clip: L(Clapperboard, 'Rendering a vertical clip', 'Rendered a clip'),
+  connection_status: L(Radar, 'Checking connected accounts', 'Checked connected accounts'),
+  create_draft: L(PenLine, 'Writing a draft', 'Wrote a draft'),
+  update_draft: L(PenLine, 'Editing a draft', 'Edited a draft'),
+  get_draft: L(ScanSearch, 'Looking at a draft', 'Looked at a draft'),
+  list_drafts: L(ListChecks, 'Listing drafts', 'Listed drafts'),
+  publish_draft: L(Send, 'Publishing', 'Published'),
+  fetch_metrics: L(Gauge, 'Gathering the numbers', 'Gathered the numbers'),
+  get_post_timeseries: L(TrendingUp, 'Tracing a post over time', 'Traced a post over time'),
+  compare_posts: L(TrendingUp, 'Ranking the posts', 'Ranked the posts'),
+  log_clip_features: L(NotebookPen, 'Remembering what made this clip', 'Remembered this clip'),
+  save_seance: L(NotebookPen, 'Writing down the séance', 'Wrote down the séance'),
+  get_seance: L(BookOpenText, 'Reopening a séance', 'Reopened a séance'),
+  list_seances: L(ListChecks, 'Listing séances', 'Listed séances'),
+};
+export const labelFor = (tool: string): ToolLabel => TOOL_LABELS[tool] ?? L(Film, `Running ${tool}`, `Ran ${tool}`);
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const t = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** A short detail next to the title: the range rendered, the platform drafted for, the file looked at. */
+export function detailFor(tool: string, input: unknown): string | undefined {
+  if (!isObj(input)) return undefined;
+  if (typeof input.start_s === 'number' && typeof input.end_s === 'number') return `${t(input.start_s)}–${t(input.end_s)}`;
+  if (tool === 'inspect_video' && typeof input.path === 'string') return input.path.split('/').pop();
+  if (tool === 'create_draft' && typeof input.platform === 'string') return input.platform === 'x' ? 'for X' : 'for YouTube Shorts';
+  if (tool === 'transcribe_video' && typeof input.model_size === 'string') return `${input.model_size} model`;
+  if (tool === 'propose_hooks' && Array.isArray(input.hooks)) return `${input.hooks.length} candidate${input.hooks.length === 1 ? '' : 's'}`;
+  return undefined;
+}

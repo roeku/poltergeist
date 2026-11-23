@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FfmpegHealth(Out):
+    path: str | None
+    version: str | None
+    libass: bool
+    ffprobe: str | None
+
+
+class MediaHealth(Out):
+    type: Literal["media_health"] = "media_health"
+    ok: bool
+    problems: list[str]
+    ffmpeg: FfmpegHealth
+    whisper_installed: bool
+    face_model_present: bool
+    tribe_configured: bool
+    allowed_roots: list[str]
+    output_dir: str
+    cache_dir: str
+
+
+class VideoInfo(Out):
+    type: Literal["video_info"] = "video_info"
+    video_id: str
+    sha256: str
+    filename: str
+    duration_s: float
+    width: int
+    height: int
+    fps: float | None
+    video_codec: str | None
+    audio_codec: str | None
+    has_audio: bool
+    has_video: bool
+    size_bytes: int
+
+
+class Word(Out):
+    w: str
+    start: float
+    end: float
+    p: float | None = None
+
+
+class TranscriptInfo(Out):
+    type: Literal["transcript"] = "transcript"
+    transcript_id: str
+    video_id: str
+    language: str
+    duration_s: float
+    word_count: int
+    model_size: str
+    preview: str
+    preview_truncated: bool
+    cached: bool
+
+
+class TranscriptSegment(Out):
+    type: Literal["transcript_segment"] = "transcript_segment"
+    transcript_id: str
+    video_id: str
+    duration_s: float
+    start_s: float
+    end_s: float
+    text: str
+    words: list[Word]
+    truncated: bool
+
+
+class TrackOverview(Out):
+    name: str
+    unit: str
+    bucket_s: float
+    values: list[float | None]
+    mean: float | None
+    std: float | None
+    peak: float | None
+    peak_t_s: float | None
+
+
+class Unavailable(Out):
+    signal: str
+    reason: str
+    detail: str | None = None
+
+
+class SignalAnalysis(Out):
+    type: Literal["signal_analysis"] = "signal_analysis"
+    analysis_id: str
+    video_id: str
+    duration_s: float
+    interval_s: float
+    bins: int
+    tracks: list[TrackOverview]
+    unavailable_signals: list[Unavailable]
+    notes: list[str]
+    cached: bool
+
+
+class WindowTrack(Out):
+    mean: float | None
+    peak: float | None
+    slope_per_s: float | None
+    z: float | None
+    coverage: float
+    series: list[float | None]
+
+
+class SignalWindow(Out):
+    type: Literal["signal_window"] = "signal_window"
+    analysis_id: str
+    start_s: float
+    end_s: float
+    series_step_s: float
+    tracks: dict[str, WindowTrack]
+
+
+class ClipResult(Out):
+    type: Literal["clip"] = "clip"
+    clip_id: str
+    video_id: str
+    transcript_id: str | None
+    title: str | None
+    path: str
+    srt_path: str | None
+    duration_s: float
+    size_bytes: int
+    width: int
+    height: int
+    start_s: float
+    end_s: float
+    reframe_requested: str
+    reframe_used: str
+    caption_cues: int
+    profile: str
+    notes: list[str]
+    cached: bool

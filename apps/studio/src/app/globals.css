@@ -1,0 +1,261 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Poltergeist, a haunted studio.
+ * A near-black violet room lit by two lights: ectoplasm green (the studio's own light: primary actions, live things)
+ * and candle amber (something is waiting for you). Blood rose is for failures only.
+ * Contrast (WCAG AA): foreground on background about 15:1, muted-foreground about 7:1, primary-foreground on primary about 11:1,
+ * candle on background about 11:1.
+ */
+:root {
+  --radius: 0.75rem;
+
+  --background: oklch(0.135 0.014 295);
+  --foreground: oklch(0.95 0.012 300);
+  --card: oklch(0.17 0.018 295);
+  --card-foreground: oklch(0.95 0.012 300);
+  --popover: oklch(0.19 0.02 295);
+  --popover-foreground: oklch(0.95 0.012 300);
+  --primary: oklch(0.88 0.16 158);
+  --primary-foreground: oklch(0.2 0.05 162);
+  --secondary: oklch(0.225 0.022 295);
+  --secondary-foreground: oklch(0.95 0.012 300);
+  --muted: oklch(0.21 0.02 295);
+  --muted-foreground: oklch(0.73 0.028 298);
+  --accent: oklch(0.25 0.03 295);
+  --accent-foreground: oklch(0.97 0.01 300);
+  --destructive: oklch(0.72 0.17 15);
+  --border: oklch(0.95 0.03 300 / 9%);
+  --input: oklch(0.95 0.03 300 / 13%);
+  --ring: oklch(0.88 0.16 158 / 55%);
+
+  --candle: oklch(0.84 0.13 78);
+  --candle-foreground: oklch(0.22 0.05 70);
+  --spectre: oklch(0.7 0.15 300);
+
+  --chart-1: oklch(0.88 0.16 158);
+  --chart-2: oklch(0.7 0.15 300);
+  --chart-3: oklch(0.84 0.13 78);
+  --chart-4: oklch(0.72 0.17 15);
+  --chart-5: oklch(0.75 0.1 230);
+
+  --sidebar: oklch(0.115 0.014 295);
+  --sidebar-foreground: oklch(0.92 0.012 300);
+  --sidebar-primary: oklch(0.88 0.16 158);
+  --sidebar-primary-foreground: oklch(0.2 0.05 162);
+  --sidebar-accent: oklch(0.2 0.022 295);
+  --sidebar-accent-foreground: oklch(0.97 0.01 300);
+  --sidebar-border: oklch(0.95 0.03 300 / 7%);
+  --sidebar-ring: oklch(0.88 0.16 158 / 55%);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --font-heading: var(--font-display);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-candle: var(--candle);
+  --color-candle-foreground: var(--candle-foreground);
+  --color-spectre: var(--spectre);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --animate-haunt-in: haunt-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-candle: candle 2.6s ease-in-out infinite;
+  --animate-drift: drift 38s ease-in-out infinite alternate;
+  --animate-float: float 5s ease-in-out infinite;
+  --animate-flicker: flicker 7s steps(1, end) infinite;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: dark;
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: oklch(0.88 0.16 158 / 30%);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* The room: two slow fog banks, a vignette and a faint grain. All decoration, none of it takes the pointer or reaches a screen reader. */
+.haunted-room {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 50% 120%, oklch(0.07 0.01 295 / 90%) 0%, transparent 60%),
+    radial-gradient(140% 100% at 50% -20%, transparent 55%, oklch(0.07 0.01 295 / 85%) 100%);
+}
+.haunted-room::before,
+.haunted-room::after {
+  content: "";
+  position: absolute;
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.55;
+}
+.haunted-room::before {
+  top: -30vmax;
+  right: -20vmax;
+  background: radial-gradient(circle, oklch(0.32 0.11 300 / 70%) 0%, transparent 65%);
+}
+.haunted-room::after {
+  bottom: -35vmax;
+  left: -25vmax;
+  background: radial-gradient(circle, oklch(0.34 0.09 160 / 45%) 0%, transparent 65%);
+}
+.haunted-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Light from the studio's own lamp. */
+.glow-ecto {
+  box-shadow:
+    0 0 0 1px oklch(0.88 0.16 158 / 35%),
+    0 0 24px -4px oklch(0.88 0.16 158 / 35%),
+    inset 0 1px 0 oklch(1 0 0 / 6%);
+}
+/* Something waits for the person: a candle-lit edge that breathes. */
+.candle-lit {
+  border-color: oklch(0.84 0.13 78 / 55%);
+  box-shadow:
+    0 0 0 1px oklch(0.84 0.13 78 / 25%),
+    0 0 40px -12px oklch(0.84 0.13 78 / 55%);
+}
+.text-ecto-gradient {
+  background: linear-gradient(100deg, var(--foreground) 10%, var(--primary) 55%, var(--spectre) 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.surface {
+  background: linear-gradient(180deg, oklch(0.19 0.02 295 / 80%) 0%, oklch(0.16 0.018 295 / 80%) 100%);
+  backdrop-filter: blur(12px);
+}
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.95 0.03 300 / 14%) transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .haunted-room::before {
+    animation: var(--animate-drift);
+  }
+  .haunted-room::after {
+    animation: var(--animate-drift);
+    animation-delay: -19s;
+    animation-direction: alternate-reverse;
+  }
+  .candle-lit {
+    animation: var(--animate-candle);
+  }
+}
+
+@keyframes haunt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes candle {
+  0%, 100% {
+    box-shadow: 0 0 0 1px oklch(0.84 0.13 78 / 25%), 0 0 40px -12px oklch(0.84 0.13 78 / 55%);
+  }
+  50% {
+    box-shadow: 0 0 0 1px oklch(0.84 0.13 78 / 40%), 0 0 56px -10px oklch(0.84 0.13 78 / 75%);
+  }
+}
+@keyframes drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-8vmax, 6vmax, 0) scale(1.15);
+  }
+}
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes flicker {
+  0%, 92%, 96%, 100% {
+    opacity: 1;
+  }
+  93%, 95% {
+    opacity: 0.5;
+  }
+}

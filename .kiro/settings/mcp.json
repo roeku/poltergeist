@@ -1,0 +1,46 @@
+{
+  "mcpServers": {
+    "mcp-media": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        "servers/mcp-media",
+        "mcp-media"
+      ],
+      "env": {
+        "POLTERGEIST_DATA_DIR": "./data",
+        "POLTERGEIST_OUTPUT_DIR": "./data/clips"
+      }
+    },
+    "mcp-social": {
+      "command": "node",
+      "args": [
+        "servers/mcp-social/dist/index.js",
+        "--role=agent"
+      ],
+      "env": {
+        "POLTERGEIST_DATA_DIR": "./data",
+        "POLTERGEIST_OUTPUT_DIR": "./data/clips",
+        "POLTERGEIST_DEMO": "1"
+      },
+      "disabledTools": [
+        "approve_draft",
+        "auth_begin",
+        "auth_complete",
+        "disconnect",
+        "connection_refresh"
+      ]
+    },
+    "mcp-analytics": {
+      "command": "node",
+      "args": [
+        "servers/mcp-analytics/dist/index.js"
+      ],
+      "env": {
+        "POLTERGEIST_DATA_DIR": "./data",
+        "POLTERGEIST_DEMO": "1"
+      }
+    }
+  }
+}

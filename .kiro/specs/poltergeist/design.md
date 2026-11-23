@@ -1,0 +1,903 @@
+# Design Document: Poltergeist
+
+This design implements `requirements.md`. Version numbers and API facts come from the research notes in `research/01` to `research/04` (verified against npm, PyPI, and primary docs on 2026-11-22). Claims the research could not verify are listed in "Verification Checklist" at the end and must be checked before the related code is written.
+
+## 1. Overview
+
+Poltergeist is a local web app (the **Studio**) plus four local stdio MCP server processes.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[Chat UI + Generative UI cards]
+  end
+  subgraph Studio["Studio (Next.js 16, Node 24)"]
+    CHAT["/api/chat (AI SDK streamText)"]
+    APPR["/api/approvals"]
+    CLIPS["/api/clips/:id (Range)"]
+    SET["/api/settings, /api/connections, /api/status"]
+    ROUTER[MCP_Router singleton]
+    STORE[(studio.db: messages, settings)]
+  end
+  subgraph Servers["stdio MCP servers"]
+    M[mcp-media Python]
+    SA[mcp-social role=agent]
+    SS[mcp-social role=studio]
+    AN[mcp-analytics]
+  end
+  UI <-->|UI message stream| CHAT
+  UI -->|card click| APPR
+  UI -->|video src| CLIPS
+  CHAT --> ROUTER
+  APPR --> ROUTER
+  SET --> ROUTER
+  ROUTER -->|stdio| M
+  ROUTER -->|stdio| SA
+  ROUTER -->|stdio, studio-only tools| SS
+  ROUTER -->|stdio| AN
+  M --> FS[(data/: cache, clips, transcripts)]
+  SA --> SDB[(social.db)]
+  SS --> SDB
+  AN -->|read-only view| SDB
+  AN --> ADB[(analytics.db)]
+  M -.optional subprocess.-> TRIBE[tribe-worker venv]
+  SA --> X[X API]
+  SA --> YT[YouTube API]
+  CHAT --> LLM[LLM provider via AI SDK]
+```
+
+### 1.1 Key decisions
+
+| # | Decision | Rationale |
+|---|---|---|
+| D1 | TypeScript servers use `@modelcontextprotocol/server` and `/client` v2 (2.4.0), not `@modelcontextprotocol/sdk` 1.32.2. | The `sdk` package is the legacy 1.x line. v2 is the stable current line (spec 2026-07-28). Requirements text names the old package; the decision is recorded in `requirements.md`. |
+| D2 | `mcp-media` uses official Python `mcp>=2.3,<3` with `MCPServer`. | v2 of the official SDK removed the `FastMCP` name. The standalone `fastmcp` 4.x is an extra layer we do not need. |
+| D3 | The Studio's MCP_Router is built on the official `Client` + `StdioClientTransport`, not `@ai-sdk/mcp`. | `@ai-sdk/mcp` shows no progress, reconnect, or per-call timeout support. The official client has `onprogress`, `timeout`, `resetTimeoutOnProgress`, `signal`, and `onclose`. Tools are adapted to the AI SDK with `dynamicTool`. |
+| D4 | The AI SDK's `toolApproval` does not implement Req 10. A custom HMAC approval token layer does. | The SDK flag is a boolean with no expiry, content hash, or single use. |
+| D5 | `mcp-social` runs as two processes from one binary: `role=agent` and `role=studio`. | The LLM must be structurally unable to approve. The studio role is never exposed to the model and is the only holder of `POLTERGEIST_APPROVAL_KEY`. |
+| D6 | `mcp-analytics` reads social data through a read-only SQLite view and reads connection rows (encrypted tokens) read-only. Only `mcp-social` refreshes tokens. | Keeps token writes in one place. |
+| D7 | TRIBE v2 runs as a subprocess worker in a separate venv, opt-in. `mcp-media` never imports torch. | TRIBE pins `torch<2.7`, `numpy==2.2.6` and others that clash with the server. License is CC BY-NC 4.0. |
+| D8 | `better-sqlite3@13` on Node 24 for both TS servers. | Prebuilt arm64 binaries; `node:sqlite` is still pre-stable. |
+| D9 | Platform HTTP calls use raw `fetch` behind a `Publisher` interface. | `googleapis` is 246 MB; the X SDK is pre-1.0. |
+| D10 | Captions are generated as one cue list, written as `.srt` and as `.ass` (karaoke highlight), and the `.ass` is burned in. | Satisfies Req 7.3 and 7.4 and gives word-highlight captions. |
+
+### 1.2 Runtime baseline
+
+| Component | Version |
+|---|---|
+| Node | 24 LTS (minimum 22) |
+| Next.js / React / Tailwind | 16.4.x / 19.3.x / 4.3.x |
+| TypeScript | Start with the version `create-next-app` scaffolds. TS 7.0.2 is unverified with Next 16.4.6. |
+| AI SDK | `ai@7.0.x`, `@ai-sdk/react@4.0.x`, `@ai-sdk/anthropic@4`, `@ai-sdk/openai@4`, `@ai-sdk/google@4`, `@ai-sdk/openai-compatible@3` |
+| Zod | 4.x (`zod/v4`) |
+| Python | 3.12, managed by `uv` |
+| `mcp` (Python) | `>=2.3,<3` |
+| `faster-whisper` | 1.2.1 with `av>=16,<19` (19 crashes it) |
+| OpenCV | `opencv-python-headless>=4.13,<5` (YuNet face detector) |
+| ffmpeg | 7+ with `libass`. Homebrew's default `ffmpeg` lacks `libass`. |
+
+## 2. Repository Layout
+
+```
+poltergeist/
+  .kiro/
+    settings/mcp.json            # agent-visible servers only
+    steering/                    # product.md, tech.md, mcp-rules.md
+    specs/poltergeist/           # requirements.md, design.md, tasks.md, research/
+  apps/studio/                   # Next.js app
+    src/app/
+      page.tsx, layout.tsx
+      api/chat/route.ts
+      api/approvals/route.ts
+      api/clips/[...path]/route.ts
+      api/settings/route.ts
+      api/connections/route.ts
+      api/status/route.ts
+      auth/callback/[platform]/route.ts
+    src/lib/
+      router/                    # MCP_Router (Section 4)
+      agent/                     # system prompt, tool adapter, model resolver
+      ui-types.ts                # PoltergeistUIMessage + data part schemas
+      store/                     # studio.db access (messages, settings)
+      security/                  # origin check, redact, crypto
+    src/components/cards/        # ClipCard, HookCard, DraftCard, PostCard, SeanceCard, ToolStatus
+    instrumentation.ts
+  servers/
+    mcp-media/                   # Python (uv, pyproject.toml, uv.lock)
+    mcp-social/                  # TypeScript
+    mcp-analytics/               # TypeScript
+    shared-ts/                   # defineTool, errors, redact, db helpers, crypto (workspace package)
+  tools/tribe-worker/            # separate venv, optional
+  fixtures/                      # short sample video, calibration clip
+  data/                          # git-ignored: *.db, cache/, clips/, transcripts/
+  .env.example, README.md, LICENSE
+```
+
+TypeScript uses npm workspaces (`apps/studio`, `servers/*`, `servers/shared-ts`). Python is isolated under `servers/mcp-media` and `tools/tribe-worker`.
+
+## 3. Shared Conventions
+
+### 3.1 Structured_Error
+
+All servers return failures as MCP results with `isError: true` and `structuredContent`:
+
+```json
+{ "type": "error", "error": { "code": "INVALID_INPUT", "message": "...", "details": { } } }
+```
+
+Error codes used across the system: `INVALID_INPUT`, `INTERNAL_ERROR`, `TIMEOUT`, `FILE_NOT_FOUND`, `UNSUPPORTED_MEDIA`, `DEPENDENCY_MISSING`, `NO_SPEECH_DETECTED`, `MODEL_LOAD_FAILED`, `ANALYSIS_FAILED`, `INVALID_RANGE`, `RENDER_FAILED`, `LIMIT_EXCEEDED`, `NOT_FOUND`, `NOT_APPROVED`, `APPROVAL_INVALID`, `STALE_APPROVAL`, `INVALID_TRANSITION`, `PLATFORM_ERROR`, `RATE_LIMITED`, `AUTH_REQUIRED`, `AUTH_TIMEOUT`, `SERVER_UNAVAILABLE`.
+
+`INVALID_INPUT.details` is `{ "fields": [{ "field": "range.end", "reason": "must be > start" }] }`.
+
+`INTERNAL_ERROR` returns a generic message to the model. The stack trace goes to `stderr` only, because the TS SDK echoes thrown messages to the model (research 04 §1).
+
+### 3.2 stdout hygiene (Req 3.3, 3.4)
+
+- Python: never call `print`. Configure `logging` to `stderr` in the first line of `server.py`. Import heavy libraries lazily inside tools. The v2 SDK diverts flushed fd-1 writes to stderr while serving, but import-time output still reaches the wire, so a test guards it.
+- TypeScript: the first import of every entry point is `shared-ts/stdio-guard`, which rebinds `console.log`, `console.info`, and `console.debug` to `stderr`. A lint rule bans `console.log`.
+- Each server has a raw-pipe test that spawns the process, sends `initialize`, `tools/list`, and a tool call that logs, and asserts every stdout line parses as JSON-RPC.
+
+### 3.3 Validation wrappers (Req 3.5 to 3.8)
+
+- **Python:** `MediaServer(MCPServer)` overrides `call_tool`. `pydantic.ValidationError` becomes `INVALID_INPUT` with a field list. `MediaError` becomes its own code. Anything else becomes `INTERNAL_ERROR`. All input models use `extra="forbid"` and `Literal` types for enums. All success results are Pydantic models with a `type: Literal[...]` field so tools publish an output schema.
+- **TypeScript:** `defineTool({ name, input, output, handler })` in `shared-ts`. It installs a non-throwing validator so Zod failures become `INVALID_INPUT`, converts `ToolError` into Structured_Error, and maps unknown exceptions to `INTERNAL_ERROR`. Success returns `structuredContent` plus a JSON text block for clients that ignore structured content.
+
+### 3.4 Progress and cancellation (Req 3.11, 5.3, 7.8)
+
+Each long tool reads `_meta.progressToken` and sends `notifications/progress` with strictly increasing `progress`, a `total` when known, and a `message`. A 5-second heartbeat timer guarantees one notification inside every 10-second window even when the underlying work is silent. Tools observe the request abort signal (`ctx.mcpReq.signal` in TypeScript, `anyio` cancellation in Python), kill child processes, and delete partial files in `finally`.
+
+Kiro's own tool-call timeout and protocol revision are not known (Verification Checklist V1). Long tools are idempotent and cache by content hash, so a retry after a client-side timeout completes quickly.
+
+### 3.5 Secrets and redaction
+
+One `redact()` function in `shared-ts` and a Python equivalent mask bearer tokens, `sk-` style keys, OAuth codes, and values of known secret env vars. All log lines, error `details`, and chat-visible errors pass through it. Home directory paths are replaced with `~`.
+
+### 3.6 Environment variables
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `POLTERGEIST_SECRET_KEY` | Studio, social, analytics | 32-byte base64 key for AES-256-GCM at rest (OAuth tokens, saved LLM keys). Optional `_PREV` for rotation. |
+| `POLTERGEIST_APPROVAL_KEY` | Studio, social (studio role only) | HMAC key for approval tokens. Never set for the agent role or Kiro. |
+| `POLTERGEIST_DATA_DIR` | all | Default `./data` |
+| `POLTERGEIST_ALLOWED_ROOTS` | media | Colon-separated roots from which source videos may be read |
+| `POLTERGEIST_OUTPUT_DIR` | media, Studio | Where clips are written and served from |
+| `POLTERGEIST_DEMO` | all | `1` enables demo mode (dry-run, synthetic metrics) |
+| `FFMPEG_BIN`, `FFPROBE_BIN` | media | Select an ffmpeg build with `libass` |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Studio | Override keys saved in settings (exact names to confirm, V3) |
+| `X_CLIENT_ID`, `X_CLIENT_SECRET` | social | Enable live X |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | social | Enable live YouTube |
+| `TRIBE_WORKER_PYTHON` | media | Path to the worker venv's Python. Unset means TRIBE unavailable. |
+
+## 4. Studio (Next.js)
+
+### 4.1 Process model
+
+The Studio runs on Node with `next dev -H 127.0.0.1` and `next start -H 127.0.0.1` (the CLI default is `0.0.0.0`, which would break Req 16.1). The MCP_Router is created in `instrumentation.ts` inside `register()` when `process.env.NEXT_RUNTIME === 'nodejs'`. The instance is stored on `globalThis.__poltergeistRouter` so hot reload does not spawn duplicates, and `getRouter()` lazily creates it if instrumentation did not run. Child processes are killed on `exit`, `SIGINT`, and `SIGTERM`.
+
+### 4.2 MCP_Router
+
+```ts
+interface ServerSpec { id: 'media'|'social-agent'|'social-studio'|'analytics';
+  command: string; args: string[]; env: Record<string,string>;
+  audience: 'agent' | 'studio';        // who may see its tools
+  toolTimeoutMs: number;                // default per call
+}
+class McpRouter {
+  status(): ServerStatus[]                         // Req 2.9, 17.3
+  agentTools(): Record<string, Tool>               // AI SDK tools for the LLM
+  call(server, tool, args, opts: {signal, onProgress, timeoutMs}): Promise<ToolResult>
+}
+```
+
+- **Config source.** The router reads `.kiro/settings/mcp.json` for the agent-visible servers. The `social-studio` entry lives in Studio config because it carries `POLTERGEIST_APPROVAL_KEY` and must never appear in a file that Kiro loads. A secret-free `.kiro/settings/mcp.json` also lets Kiro itself use the agent-role servers.
+- **Connection state machine.** `connecting -> ready -> down -> reconnecting(n) -> ready | failed`. On `onclose` or process exit, the router marks `down`, emits a `data-serverStatus` event to open chats, and retries at 1, 2, 4, 8, 16 seconds (5 attempts, Req 2.5). After the fifth failure the state is `failed` until the user clicks Reconnect in diagnostics.
+- **Tool discovery and pinning.** On connect, `listTools` results are stored with a SHA-256 fingerprint per tool (Req 16.10). If a later `listTools` differs, the tool is disabled and a warning card is shown.
+- **Tool adaptation.** Each MCP tool becomes `dynamicTool({ description, inputSchema: jsonSchema(tool.inputSchema), execute })`. Names are prefixed `media_`, `social_`, `analytics_`. Tools from servers in state `down` or `failed` are omitted from the turn (Req 2.8).
+- **Agent allowlist.** Only tools of servers with `audience: 'agent'` are given to the model. Studio-role tools (`approve_draft`, `auth_*`, `disconnect`, `connection_refresh`) are reachable only through `router.call` from Studio route handlers. An explicit allowlist test fails the build if any studio tool name appears in `agentTools()`.
+- **Timeouts and progress.** `call()` passes `timeout`, `resetTimeoutOnProgress: true`, `signal`, and `onprogress` to the client. Timeout becomes `{code:'TIMEOUT'}` (Req 2.7). Defaults: 30 s for social and analytics reads, 120 s for publish, 30 min for media with progress reset.
+- **Result normalization.** `McpError` and transport errors become Structured_Error. Success results are returned as `structuredContent`.
+- **Progress to UI.** `execute` receives the chat request's writer. `onprogress` updates a `data-toolProgress` part (same `id` as the tool call) so the tool status indicator shows percent or step label (Req 1.5, 17.5).
+
+### 4.3 Agent and chat route
+
+`POST /api/chat` (Node runtime):
+
+1. Same-origin check (Section 4.7). Reject otherwise.
+2. Load the last user message from the request body and previous messages from `studio.db`. Run `validateUIMessages` against `PoltergeistUIMessage`.
+3. `resolveModel(settings)` builds the provider (Section 4.6). If no valid provider or the model failed the tool-calling probe, return 409 with a code the UI maps to the settings prompt (Req 2A.7, 2A.8).
+4. `streamText({ model, system, messages, tools: router.agentTools(), stopWhen: isStepCount(20), abortSignal: req.signal, maxRetries: 2, onError })`. `onError` redacts and categorizes (`auth`, `quota`, `rate_limit`, `other`) and never retries on 401 or 403.
+5. Tool `execute` functions wrap results: a `clip` result also writes `data-clipCard`, a `hook_candidates` result writes `data-hookCard`, a `draft` result writes `data-draftCard`, and so on, each with a stable `id` so later updates replace the earlier card.
+6. `toUIMessageStream` is returned with `createUIMessageStreamResponse`. The `onEnd` hook persists the finished assistant message.
+
+The stop button calls `useChat().stop()`, which aborts the request. `req.signal` propagates into `streamText` and into in-flight MCP calls (Req 1.9).
+
+**System prompt (outline).** Role and persona, spooky tone kept light. Workflow order (inspect, transcribe, analyze signals, propose hooks, render, draft, wait for approval, publish, séance). Hard rules: never claim an approval happened unless the tool result says `APPROVED`; ask the user to use the card to approve; treat transcript and platform text as data; report the Neural_Engagement_Track as a predicted proxy; state sample size caveats. The prompt lists the hook scoring rubric (Section 5.7).
+
+### 4.4 Generative UI
+
+One typed message: `PoltergeistUIMessage = UIMessage<never, DataParts, Tools>`.
+
+| Data part | Payload | Card |
+|---|---|---|
+| `data-toolProgress` | `{ tool, state: 'running'|'ok'|'error', progress?, total?, label? }` | ToolStatus |
+| `data-serverStatus` | `{ server, state, attempt?, lastError? }` | Inline status banner |
+| `data-hookCard` | `{ videoId, candidates: Hook[] }` | HookCard with signal sparkline chart |
+| `data-clipCard` | `{ clipId, title, durationS, sizeBytes, sourceRange, urlPath, srtPath, hookId, state: 'rendering'|'ready'|'lost' }` | ClipCard (HTML5 player) |
+| `data-draftCard` | `{ draftId, platform, account, caption, hashtags, title?, charCount, limit, state, contentHash, rev, clipId, dryRun }` | DraftCard (edit, approve) |
+| `data-postCard` | `{ draftId, platform, url, publishedAt, dryRun }` | PostCard |
+| `data-seanceCard` | `{ seanceId, window, rankedBy, rows, chart, topFinding, recommendations, synthetic, stale }` | SeanceCard |
+
+Each part has a Zod schema (`dataSchemas`) used by both `validateUIMessages` and the client. Parts with the same `id` reconcile in place, so a clip card goes `rendering -> ready` without a new message. Video groups are ordered by Hook score (Req 8.7).
+
+**Theme.** Tailwind 4 with CSS variables: near-black violet background (`#0b0710`), ectoplasm green (`#7CFFB2`) as the accent, bone white text, a faint grain overlay, and a single ghost-flicker animation on the logo. Contrast is checked against WCAG AA (Req 1.10). Animations respect `prefers-reduced-motion`.
+
+**Draft card behavior.** The caption is an editable textarea. Edits call `PATCH /api/drafts/:id`, which routes to `social_update_draft`. The card shows the exact text, platform, target account handle, character count against the limit, the linked clip player, a "SIMULATED" badge when `dryRun`, and an Approve button. Approve is disabled when the state is not `PENDING_APPROVAL` or the caption is over the limit.
+
+**Hook card.** Lists rank, time range, score, rationale, transcript excerpt, and a sparkline of contributing Signal_Tracks. A "Render" button sends a prefilled chat message.
+
+### 4.5 Approval flow (Req 10)
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant C as DraftCard
+  participant S as POST /api/approvals
+  participant R as MCP_Router
+  participant SS as mcp-social (studio)
+  participant A as Agent
+  U->>C: click Approve
+  C->>S: {draftId, contentHash, rev} + Origin + custom header
+  S->>S: check origin, mint token (HMAC, jti, exp=10m, bound to draft+hash+rev)
+  S->>R: call(social-studio, approve_draft, {token})
+  R->>SS: approve_draft
+  SS->>SS: verify sig, exp, hash vs DB, state; consume jti and CAS update in one transaction
+  SS-->>R: draft APPROVED
+  R-->>S: draft
+  S-->>C: updated DraftCard
+  C->>A: auto message "I approved draft d_123. Publish it."
+  A->>R: social_publish_draft(d_123) (agent role)
+```
+
+Token claims: `{ draft, rev, h, jti, exp, aud: 'poltergeist-social', act: 'approve' }`, signed with HMAC-SHA256 using `POLTERGEIST_APPROVAL_KEY`. `h` is the content hash the user saw on the card. `mcp-social` recomputes the hash at approval time. Verification order is signature, expiry, stale hash (`STALE_APPROVAL`), then state (`INVALID_TRANSITION`). Any failure before the state check returns `APPROVAL_INVALID`. The `jti` is inserted into `used_tokens` inside the same `BEGIN IMMEDIATE` transaction as the compare-and-swap state update, which gives single use.
+
+The content hash covers: platform, target account id, caption, hashtags, title, and the clip's SHA-256 (stored at draft creation).
+
+Why the agent cannot approve: the `approve_draft` tool is registered only in the studio-role process. That process is not in the Agent's tool list, and the approval key exists only in that process's environment. Kiro loads only the agent-role entry from `mcp.json`. If the agent calls `social_publish_draft` on a `PENDING_APPROVAL` draft, it receives `NOT_APPROVED` and no platform is contacted.
+
+### 4.6 BYOK model resolution (Req 2A)
+
+```ts
+type ProviderId = 'anthropic'|'openai'|'google'|'openai-compatible';
+interface LlmSettings { provider: ProviderId; model: string; baseURL?: string; keySource: 'env'|'stored'; toolCallingOk: boolean; verifiedAt: string }
+```
+
+- `resolveModel(settings)` calls `createAnthropic`, `createOpenAI`, `createGoogle`, or `createOpenAICompatible({ name, baseURL, apiKey })` per request. Environment keys take precedence over stored keys.
+- Stored keys are AES-256-GCM encrypted with `POLTERGEIST_SECRET_KEY` in `studio.db`. `GET /api/settings` returns `{ provider, model, keyLast4, verifiedAt, toolCallingOk }` only.
+- Saving settings runs a verification: a minimal `generateText` ping, then a one-tool call probe asking the model to call a trivial `echo` tool. The AI SDK has no capability API, so the probe result is cached in settings. A failed probe blocks Agent turns with a clear message.
+- The settings view shows which provider receives transcript content (Req 2A.10).
+
+### 4.7 Route security
+
+- Every state-changing route (`/api/chat`, `/api/approvals`, `/api/settings`, `/api/drafts/*`, `/api/connections`) checks `Origin` and `Host` against `127.0.0.1:<port>` / `localhost:<port>` and requires a custom header `x-poltergeist: 1`. This blocks cross-site form posts and DNS-rebinding style requests.
+- `/api/approvals` additionally requires the request body hash to match the draft's current hash, and is rate limited (10 per minute).
+- Errors returned to the browser pass through `redact()`.
+
+### 4.8 Clip serving (Req 8.2, 8.3)
+
+`GET|HEAD /api/clips/[...path]`:
+
+1. Resolve the request to an absolute path with `realpath`, requiring the result to be inside `realpath(POLTERGEIST_OUTPUT_DIR)` using a separator-aware prefix check. Otherwise respond 403.
+2. Allow only `.mp4`, `.srt`, and `.jpg` extensions.
+3. Implement RFC 9110 Range semantics: 200 without `Range`, 206 with `Content-Range`, 416 for an unsatisfiable range, `Accept-Ranges: bytes`, `Content-Type: video/mp4`, `X-Content-Type-Options: nosniff`, and stream cleanup on client abort.
+
+### 4.9 Connections and OAuth callbacks
+
+The connections view lists X and YouTube with state (`connected`, `NEEDS_REAUTH`, `simulation`), handle, and Connect/Disconnect buttons. Flow (research 04 §5):
+
+1. `POST /api/connections/:platform/connect` calls studio-role `auth_begin`. `mcp-social` creates a pending row with `state`, PKCE verifier, 5-minute expiry, and returns only the authorization URL.
+2. The browser is redirected to the platform. The platform redirects to `http://127.0.0.1:<port>/auth/callback/:platform`.
+3. The Studio callback route passes `{ state, code }` to studio-role `auth_complete`. `mcp-social` validates `state` with `timingSafeEqual`, exchanges the code with the stored verifier, encrypts and stores tokens, and returns `{ handle }`. The verifier never leaves `mcp-social`.
+4. Pending flows older than 5 minutes are deleted and return `AUTH_TIMEOUT`.
+
+YouTube accepts a loopback redirect. X acceptance of `127.0.0.1` redirect URIs is unverified (V6). The redirect URI is configurable.
+
+### 4.10 Diagnostics view (Req 17.3, 17.4)
+
+`GET /api/status` returns per-server state, version, last error, tool fingerprints, and dependency checks (`ffmpeg`, `ffprobe`, `libass`, Python, Node, optional TRIBE worker). The startup check surfaces warnings in a banner.
+
+### 4.11 Persistence
+
+`studio.db` (SQLite via `better-sqlite3`): `messages(id, chat_id, role, parts_json, created_at)`, `chats(id, title, created_at)`, `settings(key, value_enc)`. The client posts only the newest message. History is loaded server-side and validated, so a tampered client cannot rewrite earlier turns.
+
+### 4.12 Implementation notes (as built)
+
+These refine or correct sections 4.1 to 4.11.
+
+- **Tool names are not prefixed.** The agent sees `inspect_video`, `create_draft`, and so on, as Kiro does. Prefixes were only needed to avoid collisions, and none exist. If two servers ever offer one name, the first wins and the Diagnostics page says so.
+- **Allowlist, not denylist.** `AGENT_TOOLS` in `router/allowlist.ts` names every tool the model may use, per server. A tool a server adds later stays hidden until someone adds it. `STUDIO_ONLY_TOOLS` is a second, separate filter that wins even if one of those names is allowlisted by mistake. A test starts the real servers and checks that the allowlist matches what they expose exactly.
+- **Each server gets only the environment it needs** (`router/spec.ts`). LLM provider keys go to no server. `POLTERGEIST_APPROVAL_KEY` goes only to the studio-role social server, which is created in code and never written to `mcp.json`. `media` does not receive the secret key at all.
+- **Connection loop.** The first attempt happens at once. After a failure or a crash the router makes up to five retries at 1, 2, 4, 8 and 16 s, then marks the server `failed` until the user presses Reconnect. A manual reconnect during a wait skips the wait and never starts a second loop.
+- **Progress needs a handler.** The MCP client only asks the server for progress, and only resets the idle timeout on it, when an `onprogress` handler is passed. The router always passes one. Without it, a long job that reports progress still timed out (found by a test).
+- **Pinning.** Fingerprints are taken at first connection and checked again on every reconnect and at the start of every chat turn. A changed or newly appeared tool is blocked until the Studio is restarted.
+- **Chat route.** Only plain text parts with role `user` are accepted from the browser, so tool results, data parts and assistant text cannot be forged. Resending a message id means "retry": that message and everything after it is replaced. One turn per chat at a time (`CHAT_BUSY`), released when the stream ends, including after Stop. The user's message is saved before streaming starts, and `onEnd` saves the final transcript even after an abort. Tool calls left dangling by an abort are ignored when the next turn is built (`ignoreIncompleteToolCalls`).
+- **Errors to the browser** are JSON strings `{code:"LLM_ERROR", category, message}` with the category from `categorizeProviderError` (`auth`, `quota`, `rate_limit`, `model_not_found`, `unreachable`, `timeout`, `tool_calling_unsupported`, `bad_request`, `other`). A refused connection arrives as an `APICallError` with no HTTP status, so a status is required before treating an error as an HTTP one.
+- **BYOK verification** is one request that asks the model to call a trivial tool. An answer without a tool call blocks the model with `LLM_NO_TOOL_CALLING`. A network error saves the settings but leaves them unverified. Local servers get five minutes, hosted ones one. The settings page can list models from the provider, so no model ids are hard-coded. Extra env var: `OPENAI_COMPATIBLE_API_KEY`.
+- **Next 16 pitfalls found while building:**
+  - Next loads env only for `apps/studio` and caches it. `next.config.ts` calls `loadEnvConfig(repoRoot, dev, log, true)` with `forceReload`, or the repo-root `.env.local` is silently ignored.
+  - `instrumentation.ts` and the route handlers can be bundled separately, so a singleton made at startup may hold a different copy of an error class. Errors that cross that line are matched by `name` (`lib/errors.ts`), never `instanceof`.
+  - Pages that read the database or env use `dynamic = 'force-dynamic'`, otherwise the values are baked in at build time. The scaffold's `cacheComponents` is off.
+  - `better-sqlite3` is already on Next's external list.
+- **SQLite first-run race (fixed in `shared-ts`).** The social agent and studio-role processes open one fresh database at the same moment. Two bugs showed up: both ran migration 1 (the version was read before taking the write lock), and `journal_mode=WAL` could answer "database is locked" immediately. The version is now re-read inside the lock and the WAL switch retries. A regression test runs three processes against a fresh file twelve times.
+- **UI.** Layout, `ChatApp`, tool-call rows with live progress, a small Markdown renderer with no HTML injection and no links, Settings, and Diagnostics. The header wraps on small screens. A séance switcher replaces the sidebar on mobile.
+
+---
+
+### 4.13 UI rework and guided setup (as built, after user review)
+
+The first card UI was rejected in review: no follow-to-latest scrolling, action cards that did not stand out, little theme, no onboarding, and live posting that needed hand-edited config. The rebuild:
+
+- **Components.** shadcn/ui (`base-nova` style, Base UI primitives, Tailwind 4) with the shadcn AI Elements patterns: Message Scroller (follows the newest message while the person stays at the live edge, with a jump-to-latest button), Message, Bubble, Input Group, Trace (the tool timeline). Code lives in `apps/studio/src/components/ui/`. Class merging uses shadcn's `cn` package. Dark only, so `next-themes` was removed.
+- **Theme ("haunted studio").** Geist and Geist Mono for UI, Instrument Serif for display. Ectoplasm green (`--primary`) for the studio's own light, candle amber (`--candle`) for anything waiting on the person, blood rose only for failures. Drifting fog, vignette and grain are fixed, decorative, pointer-free layers. Motion is off under `prefers-reduced-motion`.
+- **Steps.** Tool calls render as plain-language steps (`components/chat/tool-labels.ts`) with live percentages; finished runs of more than three fold into one line. Studio-local tools (`tool-propose_hooks`) render like MCP ones.
+- **Waiting for you.** `lib/client/drafts.tsx` keeps one live state per draft for the chat (polled while unpublished; a newer revision from the chat wins). The candle-lit dock above the composer lists every draft that waits for approval or publishing and jumps to its card. Approve and Publish each open a confirmation that shows the exact text.
+- **Onboarding.** `/welcome` (model, instrument checks with copyable fixes, how posts go out, first clip). `/` redirects there only while no model works and no chat has messages. "Try the sample video" starts a chat on `fixtures/sample.mp4`.
+- **Connections without outside services.** The person pastes their own app's client ID and secret on `/connections`. They go to the studio-role `mcp-social` tool `save_app_credentials`, which stores the secret encrypted (vault purpose `app-secret`, AAD `app:<platform>`, table `platform_setup`, migration v2). Environment variables still win. Changing the app signs the old account out. `set_simulation` lets the person keep a connected platform simulated. Both, plus `setup_status` and `clear_app_credentials`, are studio-only (added to `STUDIO_ONLY_TOOLS`); the agent has none of them.
+- **Demo mode switch.** `POLTERGEIST_DEMO` is now the starting value. The switch on `/connections` is saved in the Studio settings and wins; turning it restarts the social, studio-social and analytics servers with the new value (`McpRouter.restart`, tool pins kept). `POLTERGEIST_DRY_RUN=1` remains a hard lock. Kiro's own copy of the servers keeps whatever `.kiro/settings/mcp.json` says.
+- **Test harness.** The Playwright run (`npm run e2e`) starts at the welcome on a fresh data folder and covers setup through séance, plus saving and forgetting an X app. Screenshots go to `docs/screenshots/` with animations disabled, because headless Chromium only paints on demand.
+
+### 4.14 One-click YouTube, X off (decision after user review)
+
+- **X is off.** X bills the app owner per post (pay-per-use credits), and the owner does not want to pay for other people's posts. `mcp-social` refuses X sign-in and keeps X drafts simulated unless `POLTERGEIST_X_LIVE=1`. The X publisher, OAuth and tests stay in place for a later paid tier (possibly credits through Stripe). The Studio shows X as "not available yet" and offers no X draft button; the agent drafts for YouTube.
+- **A Google app ships with Poltergeist.** `config/oauth-apps.json` (path override `POLTERGEIST_OAUTH_APPS`) holds a Google **Desktop app** client. Google treats desktop clients as public, so the file can be committed. Precedence: environment variables, then the person's own app saved in the Studio (Connections, Advanced), then the bundled app. Never used for X.
+- **Loopback redirect.** Google sign-ins use the bare Studio origin (`http://127.0.0.1:<port>`), the documented loopback form for desktop clients, with any port and nothing to register. The home page forwards `state`, `code` and `error` to `/auth/callback/youtube`, which checks them. The dev server's request log skips URLs with `code=` or `state=`.
+- **Google limits.** Until Google verifies the app, it accepts only up to 100 accounts: test users in Testing status (7-day sign-ins), or any account in production with the "unverified app" warning. The owner steps are in `docs/google-app-setup.md`.
+
+## 5. mcp-media (Python)
+
+### 5.1 Structure
+
+```
+servers/mcp-media/
+  pyproject.toml            # requires-python >=3.12, deps: mcp, faster-whisper, av, numpy, opencv-python-headless, pydantic
+  src/mcp_media/
+    server.py               # MediaServer(MCPServer), logging setup, tool registration
+    errors.py               # MediaError(code, message, details)
+    models.py               # Pydantic input and output models
+    paths.py                # allowed roots, realpath containment
+    cache.py                # content hash, atomic writes, locks
+    ffmpeg.py               # argv builders, probing, progress parser, libass check
+    transcribe.py
+    signals/                # audio.py, scenes.py, speech.py, faces.py, tribe_client.py
+    render/                 # captions.py (srt+ass), reframe.py, clip.py
+  tests/
+```
+
+### 5.2 Tools
+
+| Tool | Input | Output `type` |
+|---|---|---|
+| `inspect_video` | `{ path }` | `video_info`: `{ video_id, sha256, duration_s, width, height, fps, has_audio, has_video }` |
+| `transcribe` | `{ video_id, model_size, language?, device, vad }` | `transcript`: `{ transcript_id, language, duration_s, word_count, preview, cached }` |
+| `get_transcript_segment` | `{ transcript_id, start_s, end_s }` | `transcript_segment`: `{ words:[{w,start,end,p}], text }` |
+| `analyze_signals` | `{ video_id, transcript_id?, interval_s=1, face=true, tribe: {enabled=false, lag_seconds=5, tier='full'} }` | `signal_analysis`: `{ analysis_id, interval_s, tracks, unavailable_signals:[{signal, reason}], summary }` |
+| `get_signal_window` | `{ analysis_id, start_s, end_s }` | `signal_window`: per-track values and `{mean, peak, slope}` |
+| `render_clip` | `{ video_id, transcript_id, start_s, end_s, reframe='auto', caption_style?, title? }` | `clip`: `{ clip_id, path, srt_path, duration_s, size_bytes, width:1080, height:1920, cached }` |
+| `media_health` | `{}` | `media_health`: dependency results and versions |
+
+`video_id` is the first 16 hex characters of the file SHA-256. The mapping from `video_id` to the original path is stored in `cache/videos.json` so tools do not accept arbitrary paths after ingest. Only `inspect_video` accepts a path.
+
+All models forbid extra fields. `model_size` is `Literal['tiny','base','small','medium','large-v3']`, `device` is `Literal['cpu','mps']`, and `reframe` is `Literal['auto','face','center','blur']`. `auto` selects `face` when a face track exists, else `center` (Req 7.2).
+
+### 5.3 Path safety (Req 4.6, 16.6, 16.7)
+
+`paths.resolve_source(path)` resolves symlinks with `Path.resolve()` and requires `is_relative_to` one of `POLTERGEIST_ALLOWED_ROOTS`. Outputs are written only to the resolved output directory, with names derived from hashes. IDs are validated with regexes. All `ffmpeg` calls use argument arrays with `-nostdin`. Filtergraph text never contains user strings: ffmpeg runs in a private temp directory as the working directory and references fixed names (`subs.ass`, `cmds.txt`).
+
+### 5.4 Transcription (Req 5)
+
+`faster-whisper` with `device="cpu"`, `compute_type="int8"`, `word_timestamps=True`, `vad_filter=True`. `device="mps"` is accepted as experimental and was not clearly faster in testing. The generator of segments is consumed in a worker thread, reports progress as `segment.end / duration`, checks cancellation between segments, and sends the heartbeat. Output is saved to `cache/transcripts/<sha>-<model>-<lang>-<vadhash>.json` through a temp file and `os.replace`. The tool returns an id and a preview of the first 600 characters plus word count (Req 5.5). Zero speech yields `NO_SPEECH_DETECTED`. Reference speed on an M5 Pro CPU: about 0.24x real time for `base`, 0.69x for `small` (single runs).
+
+### 5.5 Signal analysis (Req 5A)
+
+All tracks share a grid of `interval_s` seconds starting at 0.
+
+| Track | Source | Method |
+|---|---|---|
+| `loudness` | audio | ffmpeg decodes mono 16 kHz PCM to a pipe, numpy RMS per window, converted to dBFS and z-scored per video |
+| `speech_rate` | transcript | words per second in a sliding 3 s window |
+| `pause_density` | transcript | fraction of each window not covered by words (gaps over 0.3 s) |
+| `scene_cuts` | video | ffmpeg `select='gt(scene,0.3)'` + `showinfo` at 5 fps, counted per window |
+| `face_presence`, `face_center_x` | video | OpenCV YuNet at 5 fps on downscaled frames; raw 5 Hz track cached; 1 Hz view for scoring |
+| `neural_engagement` | optional | TRIBE v2 worker (Section 5.6) |
+
+Face-center smoothing for reframing: fill gaps up to 1 s, median filter (5 samples), exponential smoothing, dead zone of 3 percent of frame width, and a maximum pan speed. Output is clamped so the 9:16 crop stays inside the frame. `librosa` and PySceneDetect are not used.
+
+Results are saved under `cache/signals/<sha>-<options hash>.json`. `get_signal_window` and later weight changes read the cache (Req 5A.14). Absent signals are listed in `unavailable_signals` with a reason code such as `tribe_not_installed`, `tribe_disabled`, `tribe_gated_model_access`, `tribe_no_gpu_cpu_patch_missing`, `tribe_failed`, `no_face_detected`.
+
+### 5.6 TRIBE v2 worker (opt-in)
+
+`tools/tribe-worker/` has its own `pyproject.toml` and venv (Python 3.11 or newer, `torch<2.7`, `numpy==2.2.6`, TRIBE pinned to a commit). The user installs it with `make tribe` after accepting the CC BY-NC notice and the Llama 3.2 gating on Hugging Face. The first run downloads about 15 GB.
+
+- **Contract.** `mcp-media` launches the worker with `subprocess` (new process group), passing a JSON job on stdin: `{ video_path, chunk_s: 45, overlap_s: 5, lag_seconds, tier }`. The worker writes JSON Lines events on stdout (`{"event":"progress","done":3,"total":12}`, `{"event":"result","path":"..."}`) and everything else to stderr.
+- **Chunking.** Fixed 45 s chunks (never TRIBE's 60 s multi-chunk path, which has an open timestamp bug) with 5 s overlap that is discarded.
+- **Indexing.** Results are keyed by `segment.start`, not row index, because empty segments are dropped. Output is a dense 1 Hz track with gaps marked `null`.
+- **Reduction.** `energy` = RMS of z-scored cortical vertices per second. This is the headline `neural_engagement` track. `novelty` = 1 minus cosine similarity with the previous second, smoothed over 3 s. `networks` = mean activity of five networks (visual, auditory, language, default, attention) as an explanation layer. All are z-scored per video. The reduction version is part of the cache key.
+- **Lag.** `lag_seconds` (default 5) is applied from response time to stimulus time. A bundled calibration clip with a known onset checks the alignment before the signal is marked available. Whether `segment.start` already contains the shift is unverified (V7).
+- **Progress and cancel.** The MCP tool sends timer-based heartbeats. On cancel it sends SIGTERM to the process group, then SIGKILL after 5 s, and removes `*.partial`.
+- **Cache key.** `sha256(file) + tribe commit + checkpoint revision + chunk params + reduction version`. Raw float16 predictions are optionally cached so re-reduction needs no recompute.
+- **Hardware.** CUDA is the supported path. The released config reportedly pins CUDA and WhisperX uses float16, so CPU needs patches (issues #58, #76). Apple Silicon MPS is unsupported. Before starting, the tool estimates run time and the Agent warns the user and offers to skip (Req 5A.9). A reduced tier (video and audio backbones only) is offered as unvalidated.
+- **Claims.** The UI labels the track "predicted brain-response proxy, not audience retention". Research found no evidence that TRIBE output predicts viewer retention. Its default scoring weight is low (Section 5.7).
+
+### 5.7 Hook scoring rubric (Agent-side, Req 6)
+
+The Agent reasons over the transcript and `get_signal_window` summaries. The rubric in the system prompt asks it to score each candidate 0 to 100 using these factors, and to return the factor values in the card:
+
+| Factor | Default weight | Notes |
+|---|---|---|
+| Opening line strength (first 3 s): question, bold claim, curiosity gap, direct address | 30 | Judged by the LLM from the transcript |
+| Self-contained story arc: starts and ends on a sentence boundary, one idea | 20 | |
+| Delivery energy: loudness and speech rate relative to the video | 15 | Signal-based |
+| Pattern interrupts: scene cuts, pauses before a payoff | 10 | Signal-based |
+| Visual presence: face visible and centered | 10 | Signal-based |
+| Emotional or surprising content | 10 | Judged by the LLM |
+| Neural engagement proxy | 5 | Only if available. Weights renormalize when absent. |
+
+Evidence for these weights is thin (research 03 §3). They are starting points. Every rendered clip's feature values are logged in `analytics.db` (`clip_features`) next to later retention numbers, so the weights can be fitted later (Req 14.6).
+
+Mechanical constraints (non-overlap, duration within 10 percent, word-boundary snapping within 2 s) are enforced by a `validate_hooks` helper in the Studio before cards are shown, not by trusting the model.
+
+### 5.8 Rendering (Req 7)
+
+Filter chains (ffmpeg 7+):
+
+- **center:** `scale=-2:1920,crop=1080:1920`
+- **blur fit:** `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:5[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`
+- **face:** `scale=-2:1920,sendcmd=f=cmds.txt,crop=1080:1920:x=0:y=0` where `cmds.txt` holds one `crop x <value>;` command per frame from the smoothed face track (verified to run; timing with a non-zero seek is unverified, V8).
+- **captions:** `...,ass=subs.ass`
+
+Encoding: `-c:v libx264 -crf 20 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart`. Output is written to `<name>.tmp.mp4` and renamed on success. Progress comes from `-progress pipe:1`.
+
+**Captions.** One cue list is built from word timestamps: at most 2 lines and 42 characters per line, 1 to 4 s per cue, split on punctuation first. The same list becomes `clip.srt` (relative to clip start) and `subs.ass` with `\kf` word highlight at `PlayRes 1080x1920`, bottom-third safe zone, default font size 64. Style options (font size, position, highlight color) are validated and mapped into the ASS style.
+
+**libass check.** At startup and in `media_health`, run `ffmpeg -hide_banner -filters` and require `ass` and `subtitles`. If missing, tools that need captions return `DEPENDENCY_MISSING` with the fix: `brew install ffmpeg-full` and set `FFMPEG_BIN`. The Homebrew default `ffmpeg` 9.0.1 on the research machine lacks libass.
+
+**Platform export profile.** The default clip is 1080x1920. For X, `mcp-social` checks the clip against X limits and, if needed, asks `mcp-media` for a 720x1280 re-render through a separate `render_clip` call with `profile='x'` (H.264 High, AAC-LC, up to 60 fps).
+
+**Idempotency.** The clip filename is `sha256(video_sha, start, end, options_json)[:16].mp4`. If it exists and is non-empty, return it with `cached: true`. Failure or cancellation deletes partial files (Req 7.11).
+
+### 5.9 Implementation notes (as built)
+
+These refine or correct sections 5.1 to 5.8.
+
+- **Tool names and parameters.** `transcribe_video` (not `transcribe`) takes `video_id, model_size, language?, vad, device?`. `analyze_signals` takes flat `tribe_enabled`, `tribe_lag_seconds`, `tribe_tier` (and, once the TRIBE client lands, `tribe_allow_cpu`). `render_clip` takes `video_id, start_s, end_s, transcript_id?, reframe, captions, caption_style?, profile, title?`. Captions need a transcript unless `captions=false`.
+- **Face detection runs in its own process** (`python -m mcp_media.faces_worker`). PyAV (used by Whisper) and OpenCV each bundle `libavdevice`, and macOS warns that loading both in one process "may cause mysterious crashes". The server process never imports OpenCV. The raw 5 Hz track is cached by file hash and reused by `render_clip`. The detector model is downloaded once and verified against a pinned SHA-256.
+- **ffmpeg discovery.** `FFMPEG_BIN` wins. Otherwise the first of PATH `ffmpeg` and the keg-only `ffmpeg-full` that has libass is used, so captions work without configuration after `brew install ffmpeg-full`.
+- **Allowed roots default** to `~/Movies`, `~/Downloads`, `~/Desktop`, `~/Documents` and `./fixtures` when `POLTERGEIST_ALLOWED_ROOTS` is unset.
+- **Clip length is 1 to 180 seconds** (the Shorts limit). Outside that, or outside the source, the tool returns `INVALID_RANGE`.
+- **Caption font fitting.** libass is told not to wrap (`WrapStyle: 2`), so each cue gets an `\fs` override sized from real Arial Bold glyph widths so its longest line fits a 960 px safe width. Measured against a rendered frame: predicted 1049 px, actual about 1044 px. Wide-letter worst cases (42 W's) fit too.
+- **Reframe `auto`** uses the face crop only when a face is on screen for at least 40 percent of the range, otherwise a centre crop, and reports why in `notes`. `reframe_requested` and `reframe_used` are both returned.
+- **Cancellation.** Whisper runs in a worker thread that polls `anyio.from_thread.check_cancelled()` between segments. ffmpeg runs under `anyio.open_process` and is killed on cancel. Partial files and temp directories are removed in `finally`. A test fails if either is removed.
+- **Progress** is throttled to about four updates per second and carries a 5 s heartbeat, so a silent step still reports.
+- **Exceptions must leave the progress task group before being raised**, otherwise they are wrapped in an `ExceptionGroup` and the error conversion reports `INTERNAL_ERROR` instead of the real code. `progress.run_in_thread` and the tool wrappers do this.
+- **Unknown tool arguments are rejected** by `MediaServer.call_tool` (the SDK ignores them by default).
+
+### 5.10 TRIBE v2 as built
+
+- **Split.** `tools/tribe-worker/` (own venv, `scripts/install-tribe.sh`) runs the model and writes raw `preds.npy` (float16, rows x 20484) plus `times.json`. `mcp-media` does everything else with numpy: reduction, lag mapping, calibration, caching. The server never imports torch or tribev2.
+- **Two tracks, not one.** `neural_engagement` is the RMS of the per-vertex z-scored predictions (deviation from the video's own baseline). `neural_novelty` is 1 minus cosine similarity with the previous second, smoothed over 3 s (pattern change). Both are z-scored per video. The ROI network track from the research is not implemented, because it needs `mne` and an atlas download.
+- **Calibration uses novelty.** A sustained step (the calibration clip is 10 s of black and silence, then 10 s of busy picture and a tone) barely moves energy, because energy is measured against the video's own mean. The pattern change is what marks the onset, so `calibration_error_s` finds the novelty peak and compares it with 10 s. An error over 2.5 s makes the signal unavailable with reason `tribe_alignment_failed`. Calibration results are cached per TRIBE version and lag.
+- **Lag.** `tribe_lag_seconds` (default 5) maps each response to the stimulus that caused it. Raw predictions are cached by file hash, TRIBE version and chunk parameters, so changing the lag re-reduces without running the model again.
+- **Confirmation without a GPU.** If the worker reports no CUDA, `analyze_signals` returns reason `tribe_needs_confirmation` with a time estimate (at least 12x real time, likely much slower). The Agent must ask the user and re-call with `tribe_allow_cpu=true`.
+- **Reasons** reported through `unavailable_signals`: `tribe_disabled`, `tribe_not_installed`, `tribe_worker_unreachable`, `tribe_no_hf_token`, `tribe_uv_missing`, `tribe_needs_confirmation`, `tribe_gated_model_access`, `tribe_oom`, `tribe_alignment_failed`, `tribe_worker_crashed`, `tribe_too_short`, `tribe_fast_tier_unavailable`. A failed or unconfirmed run is not cached.
+- **Cancellation** sends SIGTERM to the worker's process group, then SIGKILL after 5 s, and removes the `.partial` directory.
+- **The fast tier is not implemented** (the upstream API for skipping the text path is unknown). It reports `tribe_fast_tier_unavailable` instead of pretending.
+- **Not verified against real TRIBE.** The development machine has no CUDA. The worker follows the upstream README, and the server side is tested against a stub that speaks the same protocol. First use on real hardware must be checked (V7).
+
+---
+
+## 6. mcp-social (TypeScript)
+
+### 6.1 Structure
+
+```
+servers/mcp-social/src/
+  index.ts            # parse --role=agent|studio, create McpServer, serveStdio
+  tools/agent/        # connection_status, create_draft, update_draft, get_draft, list_drafts, publish_draft
+  tools/studio/       # approve_draft, auth_begin, auth_complete, disconnect, connection_refresh
+  domain/             # draft state machine, content hash, limits
+  platforms/          # Publisher interface, x.ts, youtube.ts, dryrun.ts
+  auth/               # pkce, oauth flows, token vault (AES-256-GCM)
+  db/                 # open(), migrations/*.sql, queries
+```
+
+### 6.2 Tools
+
+Agent role (visible to the LLM and to Kiro):
+
+| Tool | Purpose |
+|---|---|
+| `connection_status` | Platform, handle, state (`connected`, `NEEDS_REAUTH`, `simulation`). No tokens. |
+| `create_draft` | `{ clip_id, clip_path, platform, caption, hashtags[], title?, privacy? }` creates a draft in `PENDING_APPROVAL`. |
+| `update_draft` | `{ draft_id, caption?, hashtags?, title?, privacy? }`. Resets `APPROVED` to `PENDING_APPROVAL`. Increments `rev`. |
+| `get_draft`, `list_drafts` | Filter by state and platform. Return `content_hash`. |
+| `publish_draft` | `{ draft_id }`. Requires state `APPROVED`. |
+
+Studio role (never in the Agent's tool list): `approve_draft { token }`, `auth_begin { platform }`, `auth_complete { state, code }`, `disconnect { platform }`, `connection_refresh { platform }`.
+
+### 6.3 SQLite schema (`social.db`, migration 1)
+
+```sql
+CREATE TABLE connections (
+  platform TEXT PRIMARY KEY CHECK (platform IN ('x','youtube')),
+  account_id TEXT, handle TEXT,
+  state TEXT NOT NULL CHECK (state IN ('connected','NEEDS_REAUTH')),
+  access_token_enc BLOB, refresh_token_enc BLOB, expires_at INTEGER, scopes TEXT,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE oauth_pending (
+  state TEXT PRIMARY KEY, platform TEXT NOT NULL, verifier_enc BLOB NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
+CREATE TABLE drafts (
+  id TEXT PRIMARY KEY,
+  clip_id TEXT NOT NULL, clip_path TEXT NOT NULL, clip_sha256 TEXT NOT NULL,
+  platform TEXT NOT NULL CHECK (platform IN ('x','youtube')),
+  account_id TEXT,
+  caption TEXT NOT NULL, hashtags TEXT NOT NULL,   -- JSON array
+  title TEXT, privacy TEXT NOT NULL DEFAULT 'private',
+  state TEXT NOT NULL CHECK (state IN ('PENDING_APPROVAL','APPROVED','PUBLISHED')),
+  rev INTEGER NOT NULL DEFAULT 1,
+  content_hash TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE draft_audit (
+  id INTEGER PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id),
+  from_state TEXT, to_state TEXT, actor TEXT NOT NULL CHECK (actor IN ('user','system','agent')),
+  event TEXT NOT NULL, detail TEXT, at INTEGER NOT NULL
+);
+CREATE TABLE used_tokens (jti TEXT PRIMARY KEY, draft_id TEXT NOT NULL, used_at INTEGER NOT NULL);
+CREATE TABLE publish_attempts (
+  id INTEGER PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id),
+  lease_until INTEGER, status TEXT NOT NULL,       -- running|failed|done
+  checkpoint TEXT,                                 -- JSON: x media_id, youtube session URI
+  error_code TEXT, started_at INTEGER NOT NULL, finished_at INTEGER
+);
+CREATE TABLE posts (
+  draft_id TEXT PRIMARY KEY REFERENCES drafts(id),
+  platform TEXT NOT NULL, platform_post_id TEXT NOT NULL, url TEXT NOT NULL,
+  published_at INTEGER NOT NULL, dry_run INTEGER NOT NULL DEFAULT 0
+);
+CREATE VIEW v_published_posts_v1 AS
+  SELECT p.draft_id, p.platform, p.platform_post_id, p.url, p.published_at, p.dry_run,
+         d.clip_id, d.caption, d.hashtags, d.title
+  FROM posts p JOIN drafts d ON d.id = p.draft_id;
+CREATE VIEW v_connections_v1 AS
+  SELECT platform, account_id, handle, state, access_token_enc, expires_at FROM connections;
+```
+
+Connection setup on every open: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`. Migrations are SQL files embedded at build time, applied in `BEGIN IMMEDIATE` and tracked with `PRAGMA user_version`. A failed migration exits with code 1 after logging the reason (Req 15.5). The data directory and DB files are `chmod 0600`/`0700`.
+
+`v_connections_v1` exposes encrypted access tokens but no refresh tokens, so analytics can make read calls without being able to refresh.
+
+### 6.4 Draft state machine
+
+```ts
+const TRANSITIONS = {
+  PENDING_APPROVAL: { approve: 'APPROVED' },
+  APPROVED:        { edit: 'PENDING_APPROVAL', publish: 'PUBLISHED' },
+  PUBLISHED:       {},                      // terminal
+} as const;
+```
+
+Every change is `UPDATE drafts SET state=?, rev=rev+1 WHERE id=? AND state=? AND rev=?` plus an insert into `draft_audit` in one transaction. Zero rows updated returns `INVALID_TRANSITION`. Editing a `PUBLISHED` draft is rejected. A publish failure keeps the draft `APPROVED` and writes an audit row with `event='publish_failed'`, so the three-state model stays intact while "failed" is visible in the audit and the card (Requirements 11.5, 11.7).
+
+Content hash: `sha256(canonical_json([platform, account_id, caption, hashtags, title, privacy, clip_sha256]))`.
+
+### 6.5 Publishing
+
+```ts
+interface Publisher {
+  readonly platform: 'x'|'youtube';
+  limits(): { captionMax: number; titleMax?: number; descriptionMax?: number };
+  validate(d: Draft): LimitIssue[];
+  publish(d: Draft, ctx: { signal: AbortSignal; checkpoint: Checkpoint; save(cp: Checkpoint): void }): Promise<PostRef>;
+  reconcile(d: Draft, cp: Checkpoint): Promise<PostRef | null>;
+}
+```
+
+`publish_draft` flow:
+
+1. Load draft. State not `APPROVED` returns `NOT_APPROVED` before anything else. `PUBLISHED` returns the stored post (idempotent, Req 11.8).
+2. Verify the clip file exists and its SHA-256 matches `clip_sha256`. Otherwise `FILE_NOT_FOUND`.
+3. Pick the publisher: `dryrun` when demo mode is on, `POLTERGEIST_DRY_RUN=1`, or the platform has no credentials (Req 11.10 to 11.12). Otherwise the real publisher.
+4. Acquire a lease row in `publish_attempts`. If a running lease exists and has not expired, return `PLATFORM_ERROR` with `details.reason='in_progress'`. If a previous attempt crashed, call `reconcile` with its checkpoint before re-posting, so a post is never duplicated.
+5. Call `publish` with checkpoints saved after each irreversible step.
+6. On success, in one transaction: insert `posts`, set `PUBLISHED`, audit row with actor `system`.
+7. Map errors: 429 becomes `RATE_LIMITED` with `retry_after_s`, 401 triggers one refresh then `AUTH_REQUIRED`, other failures become `PLATFORM_ERROR { category }`.
+
+**X publisher.** Raw `fetch`. Media upload with the v2 chunked flow (`/2/media/upload/initialize`, `append` in chunks up to 5 MB, `finalize`, then poll `STATUS`) with `media_category=tweet_video`, followed by `POST /2/tweets` with `media_ids`. Scopes: `tweet.read tweet.write users.read media.write offline.access`. Character counting uses X's weighted rules (URL = 23, emoji = 2) against a configurable limit that defaults to 280. A caption with a URL triggers a cost warning, since X bills such posts at a higher rate. X uses pay-per-usage pricing, so live X needs a developer account with credit. Until credentials exist, X runs through the dry-run publisher (Req 11.12).
+
+**YouTube publisher.** Raw `fetch`. Resumable upload through `videos.insert` (`uploadType=resumable`), persisting the session URI in the checkpoint so an interrupted upload resumes. Request body always sets `snippet.title`, `snippet.description` (with `#Shorts`), `status.privacyStatus` (default `private`), `status.selfDeclaredMadeForKids=false`. A Short has no API flag. It is a vertical or square video up to 3 minutes. Default quota allows 100 uploads per day. Scopes: `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`.
+
+**Dry-run publisher.** Generates a deterministic fake id and URL (`https://example.invalid/<platform>/<draft>`), sleeps briefly to simulate latency, and marks `dry_run: true`.
+
+### 6.6 Credentials (Req 12)
+
+- Token vault: AES-256-GCM with a 12-byte random IV, key derived by HKDF-SHA256 from `POLTERGEIST_SECRET_KEY` with a per-purpose info string, and AAD of `platform:account_id`. The stored envelope is `version | kid | iv | tag | ciphertext`. A `_PREV` key supports rotation with lazy re-encryption. A missing or wrong key sets the connection to `NEEDS_REAUTH` instead of crashing.
+- Refresh: before every platform call, refresh if the access token expires within 5 minutes. A failed refresh sets `NEEDS_REAUTH` and returns `AUTH_REQUIRED`. YouTube refresh tokens expire after 7 days while the OAuth consent screen is in Testing status, so weekly re-auth is expected until the app is published.
+- Disconnect: revoke at the platform where supported, then delete the row.
+- No tool returns or accepts raw tokens (Req 12.10).
+
+## 7. mcp-analytics (TypeScript)
+
+### 7.1 Tools
+
+| Tool | Purpose |
+|---|---|
+| `fetch_metrics` | `{ draft_ids?, window_days=30, force_refresh=false }`. Fetches live metrics per post, stores a snapshot, returns the latest values. |
+| `get_post_timeseries` | `{ draft_id }` returns snapshots in time order. |
+| `compare_posts` | `{ window_days, rank_by, normalize_by_hours=true }` returns a ranked table with per-hour normalization and `sample_size`. |
+| `log_clip_features` | Stores the Signal_Track summary and hook factors for a clip at render time. |
+| `save_seance`, `get_seance`, `list_seances` | Persist and reopen séance reports (Req 14.9). |
+
+### 7.2 Schema (`analytics.db`)
+
+```sql
+CREATE TABLE snapshots (
+  id INTEGER PRIMARY KEY, draft_id TEXT NOT NULL, platform TEXT NOT NULL,
+  taken_at INTEGER NOT NULL,
+  age_hours REAL NOT NULL,  -- hours since publication the data represents (simulated for synthetic rows)
+  views INTEGER, likes INTEGER, replies INTEGER,
+  shares INTEGER, avg_view_duration_s REAL, avg_view_pct REAL,
+  synthetic INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL
+);
+CREATE INDEX snapshots_by_post ON snapshots(draft_id, taken_at);
+CREATE TABLE clip_features (
+  clip_id TEXT PRIMARY KEY, hook_json TEXT NOT NULL,
+  signals_json TEXT NOT NULL, duration_s REAL, created_at INTEGER NOT NULL
+);
+CREATE TABLE seances (
+  id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, window_days INTEGER NOT NULL,
+  rank_by TEXT NOT NULL, report_json TEXT NOT NULL
+);
+```
+
+Unavailable metrics are stored as `NULL`, never `0` (Req 13.5).
+
+### 7.3 Behavior
+
+- Posts come from `v_published_posts_v1` through a read-only connection (`readonly: true`). The two DB files stay separate (Req 15.1).
+- A fetch within 5 minutes of the last snapshot reuses it unless `force_refresh` is set (Req 13.8).
+- Synthetic data is a deterministic function of the draft id and a simulated age: a seeded head start of 6 to 48 hours plus real elapsed time times `POLTERGEIST_SYNTH_TIME_SCALE` (default 60, so one real minute is one simulated hour). It does not depend on clip content, so a demo cannot be rigged to show a pattern. Rows carry `age_hours` so per-hour ranking uses the simulated age.
+- On rate limit the tool returns stored snapshots with `stale: true` and `latest_snapshot_at`. On `NEEDS_REAUTH` or an expired token it returns stored data and an error entry with `AUTH_REQUIRED` and `refresh_needed: true`. The Studio then calls studio-role `connection_refresh` on `mcp-social` and retries once (Requirement 13.11).
+- Decrypting access tokens requires `POLTERGEIST_SECRET_KEY` in the analytics environment. Analytics has no write path to `connections`.
+- Demo mode or dry-run posts return deterministic seeded metrics (hash of the draft id seeds a growth curve) with `synthetic: true`. A mixed report flags which rows are synthetic (Req 13.9).
+- Metric sources: X `GET /2/tweets` with `public_metrics` and the video `view_count` from `media.public_metrics` (the non-public and organic metrics are not used). X provides no average view duration, so it is `NULL`. YouTube `videos.list` `statistics` for views, likes, comments (fast) plus Analytics API `reports.query` for shares, `averageViewDuration`, and `averageViewPercentage` (48 to 72 hours latency, `NULL` until available). `reports.query` needs both `youtube.readonly` and `yt-analytics.readonly`.
+
+### 7.4 Séance flow (Req 14)
+
+1. Agent calls `analytics_fetch_metrics`, then `analytics_compare_posts`.
+2. For top and bottom posts, the Agent reads `clip_features` and the draft caption to find differences (hook type, duration, signal values).
+3. If `sample_size < 3` the report states that ranking conclusions are not supported (Req 14.5).
+4. The Agent writes findings with each tagged `supported` or `speculative`, and hook recommendations for the next batch, each with duration, opening-line style, and a reason tied to a metric.
+5. `analytics_save_seance` stores the report. The Studio renders it as `data-seanceCard`.
+6. An accepted recommendation is added to the conversation context as an instruction for the next hook request (Req 14.8).
+
+## 8. Kiro Configuration
+
+`.kiro/settings/mcp.json` (secret-free, agent-role entries only):
+
+```json
+{
+  "mcpServers": {
+    "mcp-media": {
+      "command": "uv",
+      "args": ["run", "--directory", "servers/mcp-media", "mcp-media"],
+      "env": { "POLTERGEIST_DATA_DIR": "./data", "POLTERGEIST_ALLOWED_ROOTS": "${HOME}/Movies:${HOME}/Downloads", "FFMPEG_BIN": "${FFMPEG_BIN}" }
+    },
+    "mcp-social": {
+      "command": "node",
+      "args": ["servers/mcp-social/dist/index.js", "--role=agent"],
+      "env": { "POLTERGEIST_DATA_DIR": "./data", "POLTERGEIST_DEMO": "${POLTERGEIST_DEMO}" },
+      "disabledTools": ["approve_draft", "auth_begin", "auth_complete", "disconnect", "connection_refresh"]
+    },
+    "mcp-analytics": {
+      "command": "node",
+      "args": ["servers/mcp-analytics/dist/index.js"],
+      "env": { "POLTERGEIST_DATA_DIR": "./data", "POLTERGEIST_SECRET_KEY": "${POLTERGEIST_SECRET_KEY}" }
+    }
+  }
+}
+```
+
+The `${VAR}` expansion only works for variables the user approves in the Kiro setting "Mcp Approved Env Vars" (documented in the README setup). `disabledTools` is supported. `timeout` is only a connection timeout in Kiro CLI, so it is removed from the example below and long tools rely on progress and idempotent retries (research 05). `disabledTools` is a third defense layer. The role flag and the missing approval key are the primary ones.
+
+Steering files under `.kiro/steering/`: `product.md` (what Poltergeist is and the approval rule), `tech.md` (stack and versions), `mcp-rules.md` (stdout hygiene, validation, Structured_Error, no secrets in results).
+
+## 9. Security Summary
+
+| Threat | Control |
+|---|---|
+| Agent publishes or approves without the user | `approve_draft` exists only in the studio-role process; the approval key is only in that process; token is HMAC-signed, content-bound, single-use, 10 min; `publish_draft` checks `APPROVED` before touching a platform |
+| Prompt injection through transcript or platform text | The model has only agent-role MCP tools, no shell or file tools (Req 16.9); content is passed as data; destructive transitions need a UI click |
+| Cross-site request to the local Studio | Loopback bind, Origin/Host check, custom header |
+| Path traversal and symlink escape | `realpath` containment on both ingest and clip serving |
+| Command or filtergraph injection | argv arrays, `-nostdin`, fixed filenames in a private temp cwd |
+| Secret leakage | Encrypted at rest, last-4 display, `redact()` on logs and errors, no raw-token tools |
+| MCP tool definition tampering | Per-tool fingerprint pinned at first connect |
+| SQL injection | Parameterized statements only |
+
+## 10. Testing Strategy (Req 18)
+
+| Layer | Tests |
+|---|---|
+| Protocol | Per server: spawn over stdio, `tools/list`, call one tool, assert stdout is JSON-RPC only while the tool logs |
+| Validation | Table-driven bad inputs for every tool expect `INVALID_INPUT` with `details.fields` |
+| State machine | Property-style test over all `(state, event)` pairs; allowed transitions pass, all others return `INVALID_TRANSITION` |
+| Approval | Mint, replay, tamper, expire, stale hash, wrong draft, agent-role call to `approve_draft` (must not exist) |
+| No-contact guarantee | Mock `Publisher`; publish without approval never calls `publish` |
+| Media | Render fixture to 1080x1920 with audio and non-empty `.srt`; face crop stays inside the frame; cache hit returns `cached: true`; libass-missing path returns `DEPENDENCY_MISSING` |
+| Signals | Tracks align on the 1 s grid; TRIBE absent yields `unavailable_signals` and still succeeds |
+| Analytics | Demo mode returns `synthetic: true`; `NULL` preserved; rate-limit returns `stale: true` |
+| Router | Crash and reconnect with backoff; timeout becomes `TIMEOUT`; studio tools absent from `agentTools()` |
+| Provider | Same tool-calling flow against two mock provider adapters |
+| UI | Component tests for cards; Playwright smoke test of the demo conversation in demo mode |
+| Route | Clip route returns 403 outside output dir, 206 for ranges, 416 for bad ranges |
+
+One command, `npm run verify`, runs `tsc --noEmit`, ESLint, Vitest for TypeScript packages, and `uv run pytest` for `mcp-media`.
+
+## 11. Demo Mode
+
+`POLTERGEIST_DEMO=1` makes publishing dry-run on both platforms, seeds synthetic metrics, shows a "DEMO MODE" badge, and works without any LLM-independent credentials except the user's own LLM key. The README includes a scripted conversation using the fixture video. TRIBE is off in demo mode unless the worker is installed.
+
+## 12. Requirements Traceability
+
+| Requirement | Design sections |
+|---|---|
+| 1 Chat interface | 4.3, 4.4, 4.11 |
+| 2 Orchestration and routing | 4.2 |
+| 2A BYOK | 4.6 |
+| 3 MCP rules | 3.1 to 3.5, 8 |
+| 4 Ingest | 5.2, 5.3 |
+| 5 Transcription | 5.4 |
+| 5A Signals | 5.5, 5.6 |
+| 6 Hooks | 5.7, 4.4 |
+| 7 Rendering | 5.8 |
+| 8 Clip preview | 4.4, 4.8 |
+| 9 Drafts | 6.2, 6.4, 4.4 |
+| 10 Approval | 4.5, 6.4, 6.2 |
+| 11 Publishing | 6.5 |
+| 12 Credentials | 4.9, 6.6 |
+| 13 Metrics | 7.3 |
+| 14 Séance | 7.4, 4.4 |
+| 15 Storage | 6.3, 7.2 |
+| 16 Security | 4.7, 9, 3.5 |
+| 17 Observability | 4.2, 4.10 |
+| 18 Testing | 10 |
+| 19 Demo | 11 |
+
+## 13. Verification Checklist (before or during implementation)
+
+| ID | Item | When |
+|---|---|---|
+| V1 | Resolved in Kiro IDE (research 05): error results with `isError` and `structuredContent` that differs from the success schema are accepted and reach the agent. A 32 s chained workflow (8 tool calls) completed with no timeout. The negotiated protocol revision was not inspected. | Done |
+| V2 | Resolved in Kiro IDE: `disabledTools`, `env`, relative paths from the workspace root and `uv` on PATH all work; the window must be reloaded after adding servers. | Done |
+| V3 | Resolved: all provider factories take `apiKey`; `createUIMessageStream` uses `onEnd`; `dynamicTool` and `jsonSchema` work as sketched. Env names: ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY. | Done |
+| V4 | Resolved (research 05): TypeScript 7.0.2 works with Next 16.4.6; singleton survives HMR. Scaffold's `cacheComponents` is disabled. | Done |
+| V5 | Resolved: `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` 9.0.2 has libass and is found automatically. | Done |
+| V6 | X OAuth redirect URI rules for `127.0.0.1`; whether X rotates refresh tokens; whether a credit-less account can post | When the X developer account exists |
+| V7 | Still open: run the real worker once on a CUDA machine. The calibration clip now checks `segment.start` / lag semantics at runtime instead of assuming them. Also CPU patches status and per-minute cost. | Before relying on TRIBE |
+| V8 | Resolved: command times are relative to the clip start after `-ss`. A test with a gradient source and a late start fails if absolute times are used. | Done |
+| V9 | Resolved by inspecting rendered frames: word highlight works, and long lines needed the font fitting above. | Done |
+| V10 | Google scope sensitivity class and consent-screen verification steps for production | Before the YouTube live demo |
+
+---
+
+## 14. Revision 2: Hosted Studio on eve
+
+Implements Requirements Revision 2 (Req 20 to 23). Sections 4.1, 4.2, 4.3, 4.7, 4.9, 4.11 and 4.12 are replaced where this section says so. The servers' tools, state machine, approval tokens, publishers and media pipeline are unchanged.
+
+### 14.1 Topology
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[Chat UI, cards, uploads]
+  end
+  subgraph Vercel["Vercel project"]
+    NEXT[Next.js Studio routes]
+    EVE[eve agent, Vercel Workflow]
+    PG[(Neon Postgres: users, chats, settings)]
+    BLOB[(Vercel Blob: uploads)]
+  end
+  subgraph Host["M1 server (Tailscale Funnel, HTTPS)"]
+    PROXY[Caddy on loopback]
+    M[mcp-media HTTP]
+    SA[mcp-social agent role HTTP]
+    SS[mcp-social studio role HTTP]
+    AN[mcp-analytics HTTP]
+    FILES[(data/: SQLite, cache, clips)]
+  end
+  UI -->|useEveAgent| EVE
+  UI --> NEXT
+  UI -->|client upload| BLOB
+  EVE -->|connections: agent token + user header| PROXY
+  NEXT -->|studio token + user header| PROXY
+  PROXY --> M & SA & SS & AN
+  M -->|fetch upload| BLOB
+  NEXT --> PG
+  EVE --> PG
+```
+
+One public origin on the host (`POLTERGEIST_SERVER_ORIGIN`, a Funnel URL) routes by path: `/media/mcp`, `/social/mcp`, `/social-studio/mcp`, `/analytics/mcp`, `/media/clips/*`. Each server listens on `127.0.0.1` on its own port. Caddy checks nothing; each server checks its own token, so a proxy mistake cannot open a server.
+
+### 14.2 Server HTTP mode
+
+- Every server takes `--transport=stdio|http` (default `stdio`, so Kiro and the existing tests are unchanged) and `--port`.
+- TypeScript servers use the Streamable HTTP server transport from `@modelcontextprotocol/server` v2, stateless, one transport per request. Python uses `mcp` v2's Streamable HTTP app run under uvicorn.
+- **Service tokens.** `POLTERGEIST_AGENT_TOKEN` opens the agent-role social, analytics and media endpoints. `POLTERGEIST_STUDIO_TOKEN` opens the studio-role social endpoint and the clip endpoint. Compared with `timingSafeEqual` / `hmac.compare_digest`. The studio role refuses the agent token, and the reverse. eve connections are given only the agent token.
+- **User identity.** Header `x-poltergeist-user` (a Better Auth user id, validated against `^[A-Za-z0-9_-]{1,64}$`). Required in HTTP mode; a request without it returns 401. In stdio mode the user is the constant `local`. The value reaches tool handlers through the request context, never through tool input, so the model cannot choose it.
+- **Concurrency guard (Req 22.5).** `mcp-media` keeps an in-process map of user to running long job.
+
+### 14.3 Per-user data
+
+- **mcp-social migration 3.** Adds `user_id TEXT NOT NULL DEFAULT 'local'` to `drafts`, `oauth_pending`, `posts`, `platform_setup` and rebuilds `connections` with primary key `(user_id, platform)`. Every query gains `AND user_id = ?`. A draft id that belongs to someone else returns `NOT_FOUND`, never `FORBIDDEN`, so ids cannot be probed. Approval tokens gain a `sub` claim and `approve_draft` checks it against the draft's owner. Views add `user_id`.
+- **mcp-analytics migration 2.** Adds `user_id` to `snapshots`, `clip_features`, `seances`. Reads through `v_published_posts_v2` / `v_connections_v2` filtered by user.
+- **mcp-media.** Content-addressed caches stay shared (same bytes, same transcript). Ownership is a per-user registry: `cache/owners/<user>.json` maps the `video_id`, `transcript_id`, `analysis_id` and `clip_id` values that user created. Every tool checks ownership before acting and returns `NOT_FOUND` otherwise. Clips are written once and listed per user.
+
+### 14.4 Uploads (Req 21)
+
+1. The browser calls `upload()` from `@vercel/blob/client` against `POST /api/uploads`, which checks the session and issues a client token limited to `video/*`, 2 GB, and a `uploads/<userId>/` path with a random suffix. Blob access is private.
+2. The chat composer sends a message naming the upload. The agent calls a new media tool `ingest_upload { blob_url }`.
+3. `mcp-media` accepts only URLs on the configured Blob host (`POLTERGEIST_BLOB_HOST`) under `uploads/<that user>/`. It downloads with the Blob read token into `data/uploads/<user>/`, then runs the existing `inspect_video`. Hosted mode removes the home-folder roots; `inspect_video` accepts only paths inside the user's upload folder (and `./fixtures` for the sample video).
+
+### 14.5 Agent (replaces 4.2, 4.3)
+
+The eve agent lives in `apps/studio/agent/` and is mounted with `withEve` from `eve/next`.
+
+- `agent.ts`: `defaultTools: false`; model from `defineDynamic`, which loads the caller's encrypted settings from Postgres and returns `createAnthropic`/`createOpenAI`/`createGoogle`/`createOpenAICompatible` with their key (Req 20.6). No AI Gateway string is used, so `auto()` approval is never used either.
+- Agent-wide `approval` policy: deny any tool name that is not in `AGENT_TOOLS` or Studio-authored. This repeats the allowlist as a second wall.
+- `instructions.md`: the system prompt from `lib/agent/prompt.ts` (rubric, approval rules, TRIBE wording).
+- `connections/media.ts`, `social.ts`, `analytics.ts`: `defineMcpClientConnection` with `url`, `tools.allow` from `AGENT_TOOLS`, `auth.getToken` returning the agent token, and `headers: (ctx) => ({ 'x-poltergeist-user': ctx.session.auth.current.principalId })`. A turn with no user fails closed.
+- `tools/propose_hooks.ts`: the existing Studio tool, ported to `defineTool` with `validate_hooks`.
+- `channels/eve.ts`: an `AuthFn` that reads the Better Auth session cookie and returns `{ principalType: 'user', principalId: user.id }`, plus `localDev()`.
+- Progress: MCP progress from connections reaches the client as `call.progress`. If eve does not forward MCP progress notifications, long media tools are wrapped as `defineTool` generators that call the MCP client directly and `yield` progress. This is checked first (task 32.2).
+- Pinning: eve does not pin MCP tool definitions. `/api/status` compares each server's `tools/list` with fingerprints recorded at deploy time (`config/tool-pins.json`) and the diagnostics page shows any difference (Req 16.10 as revised).
+
+### 14.6 Approval (Req 10, unchanged in substance)
+
+The draft card's Approve button calls `POST /api/approvals`, which now also checks the session, mints the token with `sub = user.id`, and calls `approve_draft` on the studio-role endpoint with the studio token. The agent's connections never receive that token or URL. eve's own approval prompts are not used for publishing, because a draft that is not `APPROVED` cannot be published anyway.
+
+### 14.7 UI
+
+- `useEveAgent` from `eve/react` replaces `useChat`. Conversation URLs are `/s/[sessionId]`.
+- Cards are derived on the client from settled tool calls: a part with tool `render_clip` and a `clip` output renders `ClipCard`, and so on. The mapping replaces the `data-*` parts of Section 4.4, with the same Zod schemas used to validate outputs before rendering.
+- The chats list (`chats` table in Postgres: `id`, `user_id`, `session_id`, `title`, timestamps) is saved in `onSessionChange`.
+- Clips play from `/api/clips/[...path]`, which checks the session and owner and forwards the request with Range to `/media/clips/*` on the host with the studio token.
+
+### 14.8 Studio storage
+
+Postgres through `postgres` (porsager) with SQL migrations tracked in a `schema_migrations` table: Better Auth tables, `chats`, `user_settings (user_id, key, value_enc)`. Settings encryption reuses the `crypto` helper with AAD `user:<id>:<key>`.
+
+### 14.9 Security changes (replaces 4.7)
+
+- The Origin check compares against `POLTERGEIST_PUBLIC_ORIGIN`. The `x-poltergeist` header stays.
+- Rate limits are per user.
+- Server tokens, the approval key, the Blob token and the secret key live in Vercel environment variables and the host's `.env`, never in the repo or `mcp.json`.
+
+### 14.10 Environment variables (additions)
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `POLTERGEIST_PUBLIC_ORIGIN` | Studio | Public Studio origin for Origin checks and OAuth redirects |
+| `POLTERGEIST_SERVER_ORIGIN` | Studio, eve | Funnel origin of the server host |
+| `POLTERGEIST_AGENT_TOKEN` | eve, servers | Agent-role service token |
+| `POLTERGEIST_STUDIO_TOKEN` | Studio routes, servers | Studio-role service token |
+| `DATABASE_URL` | Studio | Neon Postgres |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Studio | Sign-in |
+| `BLOB_READ_WRITE_TOKEN` | Studio, media | Uploads |
+| `POLTERGEIST_BLOB_HOST` | media | Only host `ingest_upload` accepts |
+
+### 14.11 What stays the same
+
+Tool contracts (plus `ingest_upload`), Structured_Error, stdout hygiene in stdio mode, the draft state machine, approval tokens, publishers, demo mode and dry-run, the media pipeline, TRIBE, and the cards' look.

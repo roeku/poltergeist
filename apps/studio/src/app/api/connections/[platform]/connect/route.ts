@@ -1,0 +1,18 @@
+import { isTrustedAuthorizeUrl, platformInput } from '@/lib/connections-api';
+import { jsonError, jsonOk, route } from '@/lib/security/http';
+import { services } from '@/lib/services';
+
+/** Starts the sign-in. The social server keeps the PKCE verifier and the state. This route only hands the browser the platform's URL. */
+export function POST(req: Request, ctx: { params: Promise<{ platform: string }> }) {
+  return route(req, async () => {
+    const p = platformInput.safeParse((await ctx.params).platform);
+    if (!p.success) return jsonError(400, 'INVALID_INPUT', 'Unknown platform.');
+    const s = services();
+    await s.ready;
+    const r = await s.router.call('social-studio', 'auth_begin', { platform: p.data });
+    if (!r.ok) return jsonError(r.error.code === 'AUTH_REQUIRED' ? 409 : 502, r.error.code, r.error.message);
+    const url = String(r.data.authorize_url ?? '');
+    if (!isTrustedAuthorizeUrl(url)) return jsonError(502, 'BAD_RESPONSE', 'The sign-in address was not one we trust.');
+    return jsonOk({ authorizeUrl: url, expiresAt: r.data.expires_at });
+  });
+}

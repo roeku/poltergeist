@@ -1,0 +1,25 @@
+[project]
+name = "poltergeist-tribe-worker"
+version = "0.1.0"
+description = "Optional worker that runs Meta's TRIBE v2 on a video and writes raw per-second cortical predictions. CC BY-NC 4.0 applies to TRIBE v2."
+requires-python = ">=3.11"
+dependencies = [
+  # TRIBE v2 is not on PyPI. Pin a commit once you have verified one on your hardware (see README).
+  "tribev2 @ git+https://github.com/facebookresearch/tribev2.git",
+  "exca<=0.5.25",        # newer exca breaks neuralset 0.0.2 (tribev2 issues #65, #67)
+  "numpy==2.2.6",
+  "torch>=2.5.1,<2.7",
+]
+
+[project.scripts]
+poltergeist-tribe-worker = "poltergeist_tribe_worker.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/poltergeist_tribe_worker"]

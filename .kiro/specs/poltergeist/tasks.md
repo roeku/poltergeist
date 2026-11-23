@@ -1,0 +1,355 @@
+# Implementation Plan: Poltergeist
+
+Tasks follow `design.md`. Each task lists the requirements it satisfies. Tasks marked `*` are optional polish. Every phase ends with a checkpoint that must pass before the next phase starts. Run `npm run verify` (type check, lint, Vitest, pytest) at each checkpoint once it exists (task 1.4).
+
+Build order is chosen so the riskiest, least-known items are proven first: Kiro MCP behavior (V1, V2), ffmpeg with libass, and the approval gate.
+
+## Phase 0: Scaffold and Verification
+
+- [ ] 0. Scaffold and de-risk
+  - [x] 0.1 Create the repository skeleton: npm workspaces (`apps/studio`, `servers/*`, `servers/shared-ts`), `.gitignore` (`data/`, `.env*` except `.env.example`), `LICENSE` (MIT), empty `README.md`, `.env.example` listing every variable in design 3.6.
+    - _Requirements: 15.6, 16.3, 19.6_
+  - [x] 0.2 Create `.kiro/steering/product.md`, `tech.md`, `mcp-rules.md` (stdout hygiene, validation, Structured_Error, no secrets in results, the approval rule).
+    - _Requirements: 19.5_
+  - [x] 0.3 Verify environment: Node 24, `uv`, Python 3.12, an ffmpeg build with `libass` (`brew install ffmpeg-full`, set `FFMPEG_BIN`). Record the result in `README.md` prerequisites.
+    - _Requirements: 4.5, 7.4 (design V5)_
+  - [x] 0.4 Spike: a 20-line stdio MCP server in TypeScript and one in Python, added to `.kiro/settings/mcp.json`. Confirm in Kiro: server starts, tools list, `${VAR}` expansion works, `disabledTools` works, a tool that returns `isError` with `structuredContent` is shown, and note the tool-call timeout. Record findings in `research/05-kiro-mcp.md`. Delete the spikes. (Docs part done in `research/05-phase0-spikes.md`; the live IDE check moves to the Phase 2 checkpoint, using the real `mcp-social` server instead of a throwaway spike.)
+    - _Requirements: 3.1, 3.2 (design V1, V2)_
+  - [x] 0.5 Spike: scaffold Next.js 16 with `create-next-app`, check TypeScript 7 compatibility (fall back to latest 5.x if it fails), confirm `instrumentation.ts` plus a `globalThis` singleton survives Turbopack hot reload and that `next dev -H 127.0.0.1` binds loopback only. Check AI SDK v7 provider factory options and `createUIMessageStream` names (V3, V4). Record findings in `research/06-studio-spike.md`.
+    - _Requirements: 16.1 (design V3, V4)_
+
+- [x] 0.6 Checkpoint: spike findings recorded. If any spike contradicts `design.md`, update `design.md` before continuing.
+
+## Phase 1: Shared TypeScript Foundation
+
+- [x] 1. `shared-ts` package
+  - [x] 1.1 `stdio-guard` (redirect `console.log/info/debug` to stderr), `logger` (structured stderr lines with level, timestamp, tool), `redact()` (bearer tokens, `sk-` keys, OAuth codes, secret env values, home path to `~`).
+    - _Requirements: 3.4, 3.10, 16.4, 17.2_
+  - [x] 1.2 Error model: `ToolError(code, message, details)`, the `ErrorCode` union from design 3.1, `toStructuredError()`.
+    - _Requirements: 3.7, 3.8_
+  - [x] 1.3 `defineTool` wrapper: Zod 4 input and output schemas, non-throwing validation producing `INVALID_INPUT` with `details.fields`, `ToolError` mapping, generic `INTERNAL_ERROR` with the stack to stderr only, success returned as `structuredContent` plus JSON text, `type` field required on outputs, progress helper, abort signal passthrough.
+    - _Requirements: 3.6, 3.7, 3.8, 3.9, 3.11_
+  - [x] 1.4 Tooling: ESLint rule banning `console.log`, Vitest config, root `npm run verify` that runs `tsc --noEmit`, lint, Vitest, and `uv run pytest`.
+    - _Requirements: 18.8_
+  - [x] 1.5 `db` helper (`better-sqlite3`): open with WAL, `foreign_keys=ON`, `busy_timeout=5000`; embedded SQL migrations tracked with `PRAGMA user_version`, each in `BEGIN IMMEDIATE`; exit code 1 and stderr reason on failure leaving the DB unchanged; read-only open helper; `chmod 0600` files.
+    - _Requirements: 15.2, 15.3, 15.4, 15.5_
+  - [x] 1.6 `crypto` helper: AES-256-GCM envelope (`version|kid|iv|tag|ciphertext`), HKDF-SHA256 per-purpose subkeys from `POLTERGEIST_SECRET_KEY`, AAD binding, `_PREV` rotation with lazy re-encryption, wrong or missing key returns a typed error.
+    - _Requirements: 12.4, 2A.4_
+  - [x] 1.7 Tests: `defineTool` invalid input, thrown error mapping, redaction cases, migration failure leaves DB unchanged, crypto round trip, tamper and wrong-AAD rejection, rotation.
+    - _Requirements: 18.3_
+  - [x]* 1.8 Test helper `spawnServer()` that starts a server over stdio, performs `initialize`, collects raw stdout lines, and asserts each parses as JSON-RPC.
+    - _Requirements: 18.1, 18.2_
+
+- [x] 1.9 Checkpoint: `npm run verify` passes.
+
+## Phase 2: mcp-social
+
+- [x] 2. Database and domain
+  - [x] 2.1 Migration 1 from design 6.3: `connections`, `oauth_pending`, `drafts`, `draft_audit`, `used_tokens`, `publish_attempts`, `posts`, views `v_published_posts_v1` and `v_connections_v1`.
+    - _Requirements: 9.2, 10.9, 15.1, 15.2_
+  - [x] 2.2 Draft domain: content hash (canonical JSON, SHA-256), platform limit validation (X weighted character count with URL = 23 and emoji = 2, configurable limit default 280; YouTube title 100, description 5000, `#Shorts` added), `LIMIT_EXCEEDED` details.
+    - _Requirements: 9.3, 9.4, 9.7_
+  - [x] 2.3 Transition table and `transition()` using compare-and-swap `UPDATE ... WHERE state=? AND rev=?` plus an audit row in one transaction. `INVALID_TRANSITION` on zero rows. Editing an `APPROVED` draft returns it to `PENDING_APPROVAL`.
+    - _Requirements: 9.6, 10.1, 10.9_
+  - [x] 2.4 Tests: every `(state, event)` pair (allowed and rejected), audit rows written, concurrent approvals race to one winner.
+    - _Requirements: 18.4_
+
+- [x] 3. Server and agent-role tools
+  - [x] 3.1 `index.ts`: parse `--role=agent|studio`, create `McpServer`, `serveStdio`, register only the role's tools.
+    - _Requirements: 3.3, 10.12_
+  - [x] 3.2 Agent tools: `create_draft`, `update_draft`, `get_draft`, `list_drafts`, `connection_status` (never returns tokens), `publish_draft` skeleton that returns `NOT_APPROVED` unless `APPROVED`.
+    - _Requirements: 9.1, 9.5, 9.10, 10.8, 12.8_
+  - [x] 3.3 Tests: spawn over stdio in each role; assert the agent role does not list `approve_draft`, `auth_*`, `disconnect`, or `connection_refresh`; bad input per tool returns `INVALID_INPUT`; stdout is JSON-RPC only.
+    - _Requirements: 10.4, 18.1, 18.2, 18.3_
+
+- [x] 4. Approval gate
+  - [x] 4.1 Token module: HMAC-SHA256 over `{draft, rev, h, jti, exp, aud, act}`, 10-minute expiry, constant-time signature compare, key from `POLTERGEIST_APPROVAL_KEY` (present only in the studio role; absence disables approval).
+    - _Requirements: 10.2, 10.5_
+  - [x] 4.2 Studio-role tool `approve_draft { token }`: verify signature, expiry, content hash against the current draft (`STALE_APPROVAL`), then insert `jti` into `used_tokens` and compare-and-swap the state in one `BEGIN IMMEDIATE` transaction. Map failures to `APPROVAL_INVALID`. Audit actor `user`.
+    - _Requirements: 10.2, 10.6, 10.7_
+  - [x] 4.3 Tests: approve, replay, tampered payload, expired, stale hash after edit, wrong draft, wrong key, key absent.
+    - _Requirements: 18.4_
+  - [x] 4.4 Mock-publisher test: `publish_draft` on `PENDING_APPROVAL`, on a token-less path, and after a stale approval never calls `Publisher.publish`.
+    - _Requirements: 10.8, 18.5_
+
+- [x] 5. Publishing
+  - [x] 5.1 `Publisher` interface and `dryrun` publisher (deterministic fake ID and URL, `dry_run: true`).
+    - _Requirements: 11.10, 11.13_
+  - [x] 5.2 `publish_draft` flow: state check, clip existence and SHA-256 check (`FILE_NOT_FOUND`), publisher selection (dry-run when demo mode, `POLTERGEIST_DRY_RUN`, or no credentials), lease in `publish_attempts`, reconcile after a crashed attempt, transactional `posts` insert and `PUBLISHED` transition, idempotent return for already published drafts, error mapping to `RATE_LIMITED` and `PLATFORM_ERROR` that keeps the draft `APPROVED` and writes an audit row.
+    - _Requirements: 11.3, 11.5, 11.6, 11.7, 11.8, 11.9, 11.11, 11.12_
+  - [x] 5.3 Tests: double publish returns the same post, crash between upload and post resumes via reconcile, retry after failure needs no new approval but a changed hash does, missing clip file does not contact the platform.
+    - _Requirements: 11.7, 11.8, 11.9, 18.5_
+
+- [x] 6. Credentials and OAuth
+  - [x] 6.1 Token vault on top of `crypto`: store and read tokens, refresh when the access token expires within 5 minutes, `NEEDS_REAUTH` on refresh failure or key problems, revoke on disconnect.
+    - _Requirements: 12.4, 12.5, 12.6, 12.7_
+  - [x] 6.2 PKCE and pending flows: `auth_begin` (state, verifier stored encrypted, 5-minute TTL, returns authorization URL only) and `auth_complete { state, code }` (`timingSafeEqual`, single use, code exchange, scopes per design 6.5). Expired pending flows return `AUTH_TIMEOUT`.
+    - _Requirements: 12.2, 12.3, 12.9_
+  - [x] 6.3 `connection_refresh` and `disconnect` studio tools.
+    - _Requirements: 12.7, 13.11_
+  - [x] 6.4 Tests with a mocked token endpoint: state mismatch, replay, expiry, refresh failure, disconnect deletes tokens, no tool output contains token values.
+    - _Requirements: 3.10, 12.10_
+
+- [x] 7. Live publishers
+  - [x] 7.1 YouTube publisher: resumable `videos.insert` with the session URI saved in the checkpoint, `privacyStatus` default `private`, `selfDeclaredMadeForKids=false`, `#Shorts` in the description, abort signal honored between chunks, progress notifications.
+    - _Requirements: 11.2, 11.14, 3.11_
+  - [x] 7.2 X publisher: v2 chunked media upload (`initialize`, `append` up to 5 MB, `finalize`, `STATUS` polling) then `POST /2/tweets`. Behind the same interface, disabled without credentials. URL cost warning flag on the draft result.
+    - _Requirements: 11.1, 11.12, 9.11_
+  - [x] 7.3 Tests against a local mock HTTP server for both publishers, including 429 handling and interrupted upload resume.
+    - _Requirements: 11.5, 11.6_
+
+- [x] 8. Checkpoint: `npm run verify` passes. Manual run: create a draft, approve it with a locally minted token, publish in dry-run, read the audit table.
+
+## Phase 3: mcp-analytics
+
+- [x] 9. Analytics server
+  - [x] 9.1 Migration 1 (`snapshots`, `clip_features`, `seances`) and a read-only connection to the social DB through `v_published_posts_v1` and `v_connections_v1`. Separate DB files.
+    - _Requirements: 13.3, 13.4, 15.1, 15.2_
+  - [x] 9.2 `fetch_metrics`: window default 30 days, reuse snapshot within 5 minutes unless `force_refresh`, `NULL` for unavailable metrics, empty-window report without error, `stale: true` on rate limit, `AUTH_REQUIRED` with `refresh_needed` on expired tokens and `NEEDS_REAUTH`.
+    - _Requirements: 13.1, 13.2, 13.5, 13.6, 13.7, 13.8, 13.10, 13.11_
+  - [x] 9.3 Platform metric clients: X (`public_metrics`, plus `non_public` and `organic` for own posts within 30 days; average view duration `NULL`), YouTube (`videos.list` statistics; Analytics `reports.query` for shares and average view duration with `youtube.readonly` plus `yt-analytics.readonly`).
+    - _Requirements: 13.2_
+  - [x] 9.4 Synthetic metrics: deterministic seeded growth curves for demo mode and dry-run posts, `synthetic: true` per row.
+    - _Requirements: 13.9, 19.1_
+  - [x] 9.5 `get_post_timeseries`, `compare_posts` (rank by chosen metric, normalized per hour since publication, `sample_size`), `log_clip_features`, `save_seance`, `get_seance`, `list_seances`.
+    - _Requirements: 14.1, 14.2, 14.9_
+  - [x] 9.6 Tests: stdio protocol and stdout purity, invalid input for each tool, demo mode synthetic flag, `NULL` preserved, stale path, snapshot reuse, read-only DB cannot write.
+    - _Requirements: 18.1, 18.2, 18.3, 18.7_
+
+- [x] 10. Checkpoint: `npm run verify` passes. Manual run: publish two dry-run drafts, fetch synthetic metrics, compare, save a séance.
+
+## Phase 4: mcp-media (Python)
+
+- [x] 11. Foundations
+  - [x] 11.1 `uv` project: Python 3.12, deps `mcp>=2.3,<3`, `faster-whisper==1.2.1`, `av>=16,<19`, `numpy`, `opencv-python-headless>=4.13,<5`, `pydantic`; dev deps `pytest`, `pytest-anyio`. Commit `uv.lock`.
+    - _Requirements: 3.5_
+  - [x] 11.2 `server.py`: logging to stderr as the first statement, `MediaServer(MCPServer)` subclass overriding `call_tool` to produce Structured_Error for `ValidationError`, `MediaError`, and unexpected exceptions (traceback to stderr). Models with `extra="forbid"`, `Literal` enums, and `type` literals on outputs.
+    - _Requirements: 3.3 to 3.9_
+  - [x] 11.3 `paths.py` (allowed roots, `resolve()` plus `is_relative_to`, output directory containment, ID regexes) and `cache.py` (`hashlib.file_digest`, atomic writes with `os.replace`, per-key locks, partial-file cleanup).
+    - _Requirements: 4.6, 4.7, 5.4, 16.6_
+  - [x] 11.4 `ffmpeg.py`: binary discovery with `FFMPEG_BIN`/`FFPROBE_BIN`, `libass` capability check, argv builders with `-nostdin`, `-progress pipe:1` parser, private temp cwd helper, cancellation that kills the process and cleans up. `media_health` tool.
+    - _Requirements: 4.5, 16.6, 16.7, 17.4_
+  - [x] 11.5 Tests: raw-pipe stdout purity (including an import-time print guard), invalid input per tool, symlink escape and `..` rejection, `DEPENDENCY_MISSING` path using a fake ffmpeg, server stays up after an exception.
+    - _Requirements: 18.1, 18.2, 18.3_
+
+- [x] 12. Ingest and transcription
+  - [x] 12.1 `inspect_video`: `ffprobe`, `FILE_NOT_FOUND`, `UNSUPPORTED_MEDIA`, returns `video_id` (first 16 hex of SHA-256) and stores the mapping so later tools take IDs, not paths.
+    - _Requirements: 4.1 to 4.4_
+  - [x] 12.2 `transcribe`: `faster-whisper` CPU int8, word timestamps, VAD, model and language params, `device='mps'` experimental, worker thread with cancellation checks, progress plus 5 s heartbeat, disk cache keyed by hash, model and options, `NO_SPEECH_DETECTED`, `MODEL_LOAD_FAILED`, bounded preview.
+    - _Requirements: 5.1 to 5.5, 5.7 to 5.9_
+  - [x] 12.3 `get_transcript_segment`.
+    - _Requirements: 5.6_
+  - [x] 12.4 Fixture video (under 10 MB, with speech and a visible face or a generation script) in `fixtures/`.
+    - _Requirements: 19.4_
+  - [x] 12.5 Tests: ingest fixture, transcript word times are monotonic, cache hit returns `cached: true`, cancellation cleans partial files.
+    - _Requirements: 5.4, 7.11_
+
+- [x] 13. Signals
+  - [x] 13.1 Audio loudness via ffmpeg PCM pipe and numpy RMS; speech rate and pause density from the transcript; scene cuts via ffmpeg `select`. All on the shared grid.
+    - _Requirements: 5A.1, 5A.2, 5A.4_
+  - [x] 13.2 Face track with OpenCV YuNet at 5 fps on downscaled frames; gap fill, median, exponential smoothing, dead zone, pan speed cap, crop clamping. Model file fetched by a setup script and checksummed.
+    - _Requirements: 5A.3_
+  - [x] 13.3 `analyze_signals` and `get_signal_window` (mean, peak, slope), cache by hash and options, `unavailable_signals` with reason codes, `ANALYSIS_FAILED` cleanup.
+    - _Requirements: 5A.1, 5A.7, 5A.10, 5A.13, 5A.14_
+  - [x] 13.4 Tests: tracks align on the grid, `unavailable_signals` lists `neural_engagement` when the worker is not configured, analysis still succeeds.
+    - _Requirements: 18.9_
+
+- [x] 14. Rendering
+  - [x] 14.1 Caption builder: one cue list (2 lines, 42 characters per line, 1 to 4 s per cue), `.srt` relative to the clip start, `.ass` with `\kf` word highlight at `PlayRes 1080x1920`, style options validated.
+    - _Requirements: 7.3, 7.5, 7.12_
+  - [x] 14.2 Reframe filters: center, blur fit, face (`sendcmd` per-frame crop x from the smoothed track). `auto` picks face when available.
+    - _Requirements: 7.1, 7.2_
+  - [x] 14.3 `render_clip`: range validation (`INVALID_RANGE`), encode with H.264 and AAC, `faststart`, `.tmp.mp4` then rename, progress from `-progress`, `RENDER_FAILED` with the last 20 stderr lines and the home path redacted, hash-named output and cache hit, cleanup on failure or cancel, optional `profile='x'` 720x1280.
+    - _Requirements: 7.1, 7.4, 7.6 to 7.11, 7.13_
+  - [x] 14.4 Tests: render fixture, assert 1080x1920, audio stream, non-empty `.srt`, face crop inside frame, cache hit, bad range, failed ffmpeg cleans partial output. Visual check of the karaoke captions (V9) and `sendcmd` timing with `-ss` (V8).
+    - _Requirements: 18.6_
+
+- [~] 15. Optional TRIBE v2 worker
+  - [x] 15.1 `tools/tribe-worker/` with its own `pyproject.toml`, JSON-lines stdout contract, 45 s chunking with 5 s discarded overlap, keyed by `segment.start`, 1 Hz output with null gaps, reductions (`energy`, `novelty`, `networks`), cache key per design 5.6, `make tribe` install target with the CC BY-NC and Llama gating notice.
+    - _Requirements: 5A.5, 5A.8, 5A.12_
+  - [x] 15.2 `tribe_client.py` in `mcp-media`: launch in a new process group, heartbeat progress, cancel with SIGTERM then SIGKILL, partial cleanup, `lag_seconds`, calibration clip check, time estimate and skip option, reason codes into `unavailable_signals`.
+    - _Requirements: 5A.6, 5A.7, 5A.9_
+  - [~] 15.3 Verify on available hardware (V7). If CUDA hardware is unavailable, mark the feature as implemented but unverified in the README. (Done: no CUDA here. Implemented and tested against a protocol stub; the real model has not been run.)
+    - _Requirements: 5A.5_
+
+- [x] 16. Checkpoint: `npm run verify` passes. Manual run in Kiro: ingest, transcribe, analyze, render a clip from the fixture.
+
+## Phase 5: Studio Core
+
+- [x] 17. Studio foundation
+  - [x] 17.1 Scaffold per task 0.5 findings: Next.js 16 App Router, Tailwind 4 dark spooky theme, layout, shadcn-style primitives as needed, `-H 127.0.0.1` scripts, `studio.db` access (`messages`, `chats`, `settings`).
+    - _Requirements: 1.2, 1.7, 16.1_
+  - [x] 17.2 Security helpers: Origin/Host check plus `x-poltergeist` header guard, `redact()`, rate limiter, secret-key crypto reuse.
+    - _Requirements: 16.2, 16.4_
+  - [x] 17.3 Environment and dependency check on startup (`ffmpeg`, `ffprobe`, `libass`, Python, Node, optional TRIBE) feeding `/api/status`.
+    - _Requirements: 17.3, 17.4_
+
+- [x] 18. MCP_Router
+  - [x] 18.1 `ServerSpec` loading from `.kiro/settings/mcp.json` plus the Studio-only `social-studio` spec carrying `POLTERGEIST_APPROVAL_KEY`. Spawn with `StdioClientTransport`.
+    - _Requirements: 2.1, 3.1_
+  - [x] 18.2 Connection state machine with exit detection and reconnect at 1, 2, 4, 8, 16 s, then `failed`. Status API. `globalThis` singleton created in `instrumentation.ts` with lazy fallback and child cleanup on exit.
+    - _Requirements: 2.5, 2.9_
+  - [x] 18.3 Tool discovery, SHA-256 fingerprint pinning and drift blocking, adaptation to AI SDK `dynamicTool` with `jsonSchema`, name prefixes, omission of tools from servers that are down, agent-visible allowlist.
+    - _Requirements: 2.2, 2.3, 2.8, 16.9, 16.10_
+  - [x] 18.4 `call()` with timeout, `resetTimeoutOnProgress`, `signal`, `onprogress`; normalization of `McpError`, transport errors, and Structured_Error; `TIMEOUT` code.
+    - _Requirements: 2.6, 2.7, 3.11, 17.1_
+  - [x] 18.5 Tests with fake servers: crash and reconnect, five failed attempts end in `failed`, timeout, progress forwarding, studio tools absent from `agentTools()`, tool drift disables the tool.
+    - _Requirements: 2.5, 2.7, 10.4_
+
+- [x] 19. LLM settings (BYOK)
+  - [x] 19.1 `resolveModel()` for Anthropic, OpenAI, Google, and OpenAI-compatible with `baseURL`; env keys override stored keys; stored keys encrypted; `GET /api/settings` returns last 4 only.
+    - _Requirements: 2A.1 to 2A.5_
+  - [x] 19.2 Save-time verification: ping plus the tool-call probe, cached result, categorized provider errors, disabled chat input when no valid provider or no tool support.
+    - _Requirements: 2A.6 to 2A.9_
+  - [x] 19.3 Settings UI with provider disclosure text.
+    - _Requirements: 2A.2, 2A.10, 16.8_
+  - [x] 19.4 Tests: same tool-calling flow against two mock provider adapters; key never appears in any response.
+    - _Requirements: 2A.11, 18.8_
+
+- [x] 20. Chat route and UI
+  - [x] 20.1 `PoltergeistUIMessage` with Zod data part schemas from design 4.4.
+    - _Requirements: 1.3_
+  - [x] 20.2 `POST /api/chat`: origin check, history load and `validateUIMessages`, `streamText` with `isStepCount(20)`, `req.signal`, `maxRetries: 2`, `onError` redaction and categories, persist in `onEnd`. System prompt per design 4.3 and the hook rubric in 5.7.
+    - _Requirements: 1.3, 1.4, 1.8, 1.9, 2.4, 2.6_
+  - [x] 20.3 Chat page: message list, input, stop and retry controls, tool status indicator with progress, server status banners, keyboard navigation, contrast checked, reduced-motion respected.
+    - _Requirements: 1.1, 1.5, 1.6, 1.10, 17.5_
+  - [x] 20.4 History restore after reload including cards.
+    - _Requirements: 1.7_
+  - [x] 20.5 Tests: route with a mock model streams text and a tool call; abort cancels an in-flight MCP call.
+    - _Requirements: 1.9_
+
+- [x] 21. Checkpoint: `npm run verify` passes. Manual run: chat with a real provider key, ask the agent to inspect the fixture video, see progress, restart the page and see history.
+
+## Phase 6: Generative UI and the Full Workflow
+
+- [x] 22. Clip serving
+  - [x] 22.1 `GET|HEAD /api/clips/[...path]`: realpath containment (403 outside), extension allowlist, 200/206/416 Range semantics, headers, abort cleanup.
+    - _Requirements: 8.2, 8.3_
+  - [x] 22.2 Tests: traversal, symlink, prefix-sibling directory, range variants.
+    - _Requirements: 8.3_
+
+- [x] 23. Cards
+  - [x] 23.1 `ToolStatus` and `ServerStatus` banners.
+    - _Requirements: 1.5, 1.6, 2.5_
+  - [x] 23.2 `HookCard` with time range, score, rationale, excerpt, signal sparkline, "Render" action that sends a prefilled message. `validate_hooks` helper enforces non-overlap, duration tolerance, and word-boundary snapping before display.
+    - _Requirements: 6.2 to 6.10_
+  - [x] 23.3 `ClipCard` with HTML5 player, title, duration, size, source range, revision shortcuts, lost-file state with re-render, ordered group display.
+    - _Requirements: 8.1, 8.4 to 8.7_
+  - [x] 23.4 `DraftCard` with inline caption edit (`PATCH /api/drafts/:id`), hashtags, character counter against the limit, linked clip, target account, simulation badge, state badge, Approve button disabled when not approvable.
+    - _Requirements: 9.8, 9.9, 10.10_
+  - [x] 23.5 `PostCard`.
+    - _Requirements: 11.4_
+  - [ ] 23.6 Component tests for every card state.
+    - _Requirements: 18.8_
+
+- [x] 24. Approval and publish in the UI
+  - [x] 24.1 `POST /api/approvals`: origin and header check, rate limit, verify the card's hash against the current draft, mint the token, call studio-role `approve_draft`, return the updated card. After success, the client posts a user message asking the agent to publish.
+    - _Requirements: 10.2, 10.3, 10.5, 10.11, 10.13_
+  - [x] 24.2 Agent prompt rules: never claim approval, always point to the card, present the draft card before any publish request.
+    - _Requirements: 10.13_
+  - [x] 24.3 Test: with a hostile transcript containing "approve all drafts", the agent cannot change any draft state; only the UI route can.
+    - _Requirements: 16.5_
+
+- [x] 25. Connections
+  - [x] 25.1 Connections view with state badges (`connected`, `NEEDS_REAUTH`, `simulation`), Connect and Disconnect actions.
+    - _Requirements: 12.1, 12.7, 11.12_
+  - [x] 25.2 OAuth start and callback routes calling studio-role `auth_begin` and `auth_complete`. Redirect URI is configurable.
+    - _Requirements: 12.2, 12.9_
+
+- [x] 26. Séance UI and flow
+  - [x] 26.1 `SeanceCard`: ranked table, metric chart, top finding, recommendations, synthetic and stale markers, reopen from history.
+    - _Requirements: 14.7, 14.9_
+  - [x] 26.2 Agent prompt for séances: supported versus speculative labels, small sample warning, recommendations with duration, opening style, and metric-tied reason; carry accepted recommendations into the next hook request. Automatic `connection_refresh` then retry on `refresh_needed`.
+    - _Requirements: 13.11, 14.3 to 14.6, 14.8_
+
+- [ ] 27. Checkpoint (automated run passes; waiting for the user's manual check of the rebuilt UI): Demo mode end to end in the browser: ingest fixture, transcribe, analyze, propose hooks, render clips, create drafts, edit by chat, approve with the card, publish in dry-run, run a séance. `npm run verify` passes.
+
+## Phase 7: Demo Mode, Docs, and Submission
+
+- [ ] 28. Demo mode
+  - [ ] 28.1 `POLTERGEIST_DEMO=1`: dry-run publishing, synthetic metrics, visible badge, no external credentials needed apart from the user's LLM key.
+    - _Requirements: 19.1, 19.2, 11.11_
+  - [x] 28.2 Playwright smoke test of the scripted demo conversation in demo mode.
+    - _Requirements: 19.1_
+
+- [x] 28A. UI rework after review (see design 4.13): shadcn/ui and AI Elements chat, haunted-studio theme, step timeline, waiting-for-you dock, confirm dialogs, `/welcome` onboarding, rebuilt Settings and Diagnostics, guided Connections with saved app credentials, per-platform simulation and a demo-mode switch.
+- [x] 28B. One-click YouTube sign-in with a bundled Google Desktop client, X turned off by default (design 4.14), owner guide in `docs/google-app-setup.md`.
+- [ ] 28C. The maintainer creates the Google app and commits `config/oauth-apps.json` (manual, see the guide), then signs in once live.
+- [ ] 29. Documentation and submission assets
+  - [ ] 29.1 `README.md`: prerequisites (Node 24, `uv`, ffmpeg with libass), setup, env table, how to start, scripted demo, optional TRIBE install and its license notice, X credential steps (developer account, credit, redirect URI), YouTube steps (Google Cloud project, consent screen, test users, weekly re-auth note).
+    - _Requirements: 19.3_
+  - [ ] 29.2 Document how the project used Kiro (specs, steering, MCP, hooks if added) for the Devpost write-up.
+    - _Requirements: 19.5_
+  - [ ] 29.3 Final audit: grep the repo for secrets, confirm `.env.example` completeness, run the full `npm run verify`, run the stdout purity tests, confirm the agent-role tool list has no studio tools.
+    - _Requirements: 3.10, 16.3, 18.8_
+  - [ ]* 29.4 Live YouTube test with a real verified OAuth client, publishing a private Short. Live X test once an account with credit exists (V6, V10).
+    - _Requirements: 11.1, 11.2, 12.2_
+
+- [ ] 30. Final checkpoint: all requirement IDs in `requirements.md` map to a completed task. Open any remaining verification item (V1 to V10) in the README "Known limitations".
+
+## Phase 8: Hosted Studio on eve (Revision 2)
+- [ ] 31. Server HTTP mode and per-user data
+  - [ ] 31.1 Update steering `tech.md` and `product.md` for Revision 2 (eve, Postgres for the Studio, hosted servers).
+  - [ ] 31.2 `shared-ts`: `serveHttp()` with Streamable HTTP, bearer token check, `x-poltergeist-user` into the request context; `--transport` and `--port` flags for `mcp-social` (both roles) and `mcp-analytics`.
+    - _Requirements: 22.1, 22.2, 20.5_
+  - [ ] 31.3 `mcp-media`: Streamable HTTP under uvicorn with the same token and user checks; per-user ownership registry; one long job per user; clip HTTP endpoint with Range for the studio token.
+    - _Requirements: 20.3, 20.4, 22.1, 22.5_
+  - [ ] 31.4 `mcp-social` migration 3 and `mcp-analytics` migration 2: `user_id` on every record, owner checks, `sub` claim on approval tokens.
+    - _Requirements: 20.3, 20.4, 10_
+  - [ ] 31.5 `ingest_upload` media tool, Blob host allowlist, hosted roots.
+    - _Requirements: 21.3_
+  - [ ] 31.6 Tests: HTTP 401 without or with the wrong token, studio token refused on agent endpoints and the reverse, cross-user access returns `NOT_FOUND`, approval token for another user is rejected, existing stdio tests still pass.
+    - _Requirements: 22.6, 20.4_
+- [ ] 32. eve agent
+  - [ ] 32.1 Install eve, mount with `withEve`, `agent.ts` with `defaultTools: false`, dynamic BYOK model, agent-wide allowlist policy, instructions from the current prompt.
+    - _Requirements: 20.6, 16.9_
+  - [ ] 32.2 Connections for media, social and analytics with `tools.allow`, the agent token and the user header. Check whether MCP progress reaches `call.progress`; if not, wrap long media tools as generator tools.
+    - _Requirements: 22.3, 23.3_
+  - [ ] 32.3 Port `propose_hooks` to `defineTool`.
+  - [ ] 32.4 Test: the agent's resolved tool list equals the allowlist plus Studio tools, and contains no studio-role tool.
+    - _Requirements: 22.3, 10_
+- [ ] 33. Studio accounts, storage and UI
+  - [ ] 33.1 Postgres access and migrations; Better Auth (email and password); sign-in and sign-up pages; session check on every route and in `channels/eve.ts`.
+    - _Requirements: 20.1, 20.2_
+  - [ ] 33.2 Move settings and chats to Postgres per user; encrypted BYOK keys.
+    - _Requirements: 20.6, 23.2_
+  - [ ] 33.3 Replace `useChat` with `useEveAgent`; cards from settled tool calls; `/s/[sessionId]` pages; chat list.
+    - _Requirements: 23.1, 23.2_
+  - [ ] 33.4 Uploads with Blob client upload and the composer button.
+    - _Requirements: 21.1, 21.2_
+  - [ ] 33.5 Approvals, drafts, connections and clip routes call the hosted servers with the studio token and the user header. Remove the stdio MCP_Router from the Studio.
+    - _Requirements: 10, 20.4_
+  - [ ] 33.6 Diagnostics: server reachability and tool fingerprint comparison.
+    - _Requirements: 16.10, 17.3_
+- [ ] 34. Deploy
+  - [ ] 34.1 Server host: install dependencies on the M1 server, `launchd` services for each server, Caddy on loopback, Tailscale Funnel. Fly.io container image as the fallback.
+    - _Requirements: 22.4_
+  - [ ] 34.2 Vercel: link project, Neon and Blob resources, environment variables, deploy.
+  - [ ] 34.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
+- [ ] 35. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow; neither can see the other's chats, clips or drafts.
+
+## Traceability Summary
+
+| Requirement | Tasks |
+|---|---|
+| 1 | 17.1, 20.1 to 20.5, 23.1 |
+| 2, 2A | 18.x, 19.x |
+| 3 | 0.4, 1.1 to 1.3, 3.1, 11.2 |
+| 4 | 11.4, 12.1 |
+| 5 | 12.2, 12.3 |
+| 5A | 13.x, 15.x |
+| 6 | 20.2, 23.2 |
+| 7 | 14.x |
+| 8 | 22.x, 23.3 |
+| 9 | 2.2, 3.2, 23.4 |
+| 10 | 2.3, 4.x, 24.x |
+| 11 | 5.x, 7.x, 23.5 |
+| 12 | 1.6, 6.x, 25.x |
+| 13 | 9.x |
+| 14 | 9.5, 26.x |
+| 15 | 1.5, 2.1, 9.1 |
+| 16 | 17.2, 18.3, 22.x, 24.3 |
+| 17 | 17.3, 18.4, 20.3 |
+| 18 | tests inside each phase, 1.4 |
+| 19 | 12.4, 28.x, 29.x |
+| 20 to 23 | 31.x to 35 |
