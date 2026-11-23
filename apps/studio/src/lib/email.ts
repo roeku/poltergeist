@@ -21,7 +21,7 @@ export function verificationRequired(): boolean {
 }
 
 function fromAddress(): string {
-  return process.env.RESEND_FROM?.trim() || 'Poltergeist <noreply@poltergeist.mainichi.digital>';
+  return process.env.RESEND_FROM?.trim() || 'Poltergeist <noreply@mainichi.digital>';
 }
 
 const resend: EmailTransport = async (email) => {

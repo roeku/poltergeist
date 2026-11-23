@@ -539,5 +539,5 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 22. **Research:** `research/06-vercel-heygen-review.md`.
 23. **Scope (owner, 2026-11-23):** implement every task in Phases 8 and 9; the deadline does not cut scope.
 24. **Domain:** `poltergeist.mainichi.digital`.
-25. **Email:** Resend sends verification and password-reset emails.
+25. **Email:** Resend sends verification and password-reset emails from `noreply@mainichi.digital`.
 26. **Server host storage:** the owner may attach external storage to the M1. `POLTERGEIST_DATA_DIR` points at it; uploads and caches have size caps and cleanup (task 35.1).
