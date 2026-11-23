@@ -88,4 +88,17 @@ describe('approval tokens', () => {
     expect(code(() => approveWithToken(f.ctx.db, APPROVAL_KEY, second))).toBe('INVALID_TRANSITION');
     expect(f.ctx.db.prepare('SELECT COUNT(*) AS n FROM used_tokens').get()).toEqual({ n: 1 });
   });
+  it('binds the token to the approving user', async () => {
+    const f = await makeFixture();
+    const d = await f.newDraft();
+    const forBob = mintApprovalToken(APPROVAL_KEY, { draft: d.id, rev: d.rev, h: d.content_hash, sub: 'bob' }).token;
+    // A token minted for bob is refused when the request runs as another user, and is not consumed.
+    expect(code(() => approveWithToken(f.ctx.db, APPROVAL_KEY, forBob, Date.now(), 'local'))).toBe('APPROVAL_INVALID');
+    expect(code(() => approveWithToken(f.ctx.db, APPROVAL_KEY, forBob, Date.now(), 'alice'))).toBe('APPROVAL_INVALID');
+    expect(f.ctx.db.prepare('SELECT COUNT(*) AS n FROM used_tokens').get()).toEqual({ n: 0 });
+    expect(approveWithToken(f.ctx.db, APPROVAL_KEY, forBob, Date.now(), 'bob').state).toBe('APPROVED');
+  });
+  it('refuses to mint a token for an invalid user id', () => {
+    expect(() => mintApprovalToken(APPROVAL_KEY, { draft: 'd', rev: 1, h: 'x', sub: '../bob' })).toThrow();
+  });
 });

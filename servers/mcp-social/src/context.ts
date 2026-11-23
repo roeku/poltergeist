@@ -15,6 +15,8 @@ export type Role = 'agent' | 'studio';
 export interface AppContext {
   db: Db;
   role: Role;
+  /** The user this context serves: the signed-in Studio user in HTTP mode, 'local' over stdio. */
+  userId: string;
   limits: LimitConfig;
   /** Present only in the studio-role process. */
   approvalKey?: string;
@@ -56,6 +58,7 @@ export function buildContext(
   const ctx: AppContext = {
     db,
     role,
+    userId: env.POLTERGEIST_USER_ID ?? 'local',
     limits: limitsFromEnv(env),
     approvalKey: role === 'studio' ? env.POLTERGEIST_APPROVAL_KEY : undefined,
     outputDir: env.POLTERGEIST_OUTPUT_DIR ?? join(dataDir, 'clips'),

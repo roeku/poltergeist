@@ -4,11 +4,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mintApprovalToken } from '@poltergeist/shared';
 import { tmpDir } from './helpers.ts';
 
 const SOCIAL = new URL('../src/index.ts', import.meta.url).pathname;
 const ANALYTICS = new URL('../../mcp-analytics/src/index.ts', import.meta.url).pathname;
 const AGENT_TOKEN = randomBytes(32).toString('hex');
+const APPROVAL_KEY = randomBytes(32).toString('base64');
 const STUDIO_TOKEN = randomBytes(32).toString('hex');
 const dataDir = tmpDir();
 const base = 20000 + Math.floor(Math.random() * 20000);
@@ -19,7 +21,7 @@ const env = {
   POLTERGEIST_DEMO: '1',
   POLTERGEIST_AGENT_TOKEN: AGENT_TOKEN,
   POLTERGEIST_STUDIO_TOKEN: STUDIO_TOKEN,
-  POLTERGEIST_APPROVAL_KEY: randomBytes(32).toString('base64'),
+  POLTERGEIST_APPROVAL_KEY: APPROVAL_KEY,
 };
 const children: ChildProcess[] = [];
 
@@ -134,6 +136,27 @@ describe('Streamable HTTP mode', () => {
     expect((cross as { isError?: boolean }).isError).toBe(true);
     await alice.close();
     await bob.close();
+  });
+
+  it('approves only with a token minted for the same user', async () => {
+    const alice = await connect(ports.agent, AGENT_TOKEN, 'alice');
+    const d = sc(await alice.callTool({
+      name: 'create_draft',
+      arguments: { clip_id: 'c2', clip_path: clipFor('alice'), platform: 'youtube', caption: 'approve me', hashtags: [], title: 'T' },
+    })).draft;
+    await alice.close();
+    const mint = (sub: string) => mintApprovalToken(APPROVAL_KEY, { draft: d.id, rev: d.rev, h: d.content_hash, sub }).token;
+    const asBob = await connect(ports.studio, STUDIO_TOKEN, 'bob');
+    const r1 = await asBob.callTool({ name: 'approve_draft', arguments: { token: mint('alice') } });
+    expect((r1 as { isError?: boolean }).isError).toBe(true);
+    expect(sc(r1).error.code).toBe('APPROVAL_INVALID');
+    await asBob.close();
+    const asAlice = await connect(ports.studio, STUDIO_TOKEN, 'alice');
+    const r2 = await asAlice.callTool({ name: 'approve_draft', arguments: { token: mint('local') } });
+    expect(sc(r2).error.code).toBe('APPROVAL_INVALID');
+    const r3 = await asAlice.callTool({ name: 'approve_draft', arguments: { token: mint('alice') } });
+    expect(sc(r3).draft.state).toBe('APPROVED');
+    await asAlice.close();
   });
 
   it('serves analytics per user', async () => {

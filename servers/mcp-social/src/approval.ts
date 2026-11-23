@@ -2,14 +2,14 @@ import { ApprovalTokenError, ToolError, verifyApprovalToken, type Db } from '@po
 import { requireDraft, transition, type DraftRow } from './domain/drafts.ts';
 
 /**
- * Verification order: signature, expiry, replay, stale content, then state.
+ * Verification order: signature, expiry, approving user, replay, stale content, then state.
  * The jti is consumed in the same transaction as the state change.
  */
-export function approveWithToken(db: Db, key: string | undefined, token: string, now = Date.now()): DraftRow {
+export function approveWithToken(db: Db, key: string | undefined, token: string, now = Date.now(), user = 'local'): DraftRow {
   if (!key) throw new ToolError('APPROVAL_INVALID', 'Approvals are not enabled in this process');
   let claims;
   try {
-    claims = verifyApprovalToken(key, token, now);
+    claims = verifyApprovalToken(key, token, now, user);
   } catch (e) {
     if (e instanceof ApprovalTokenError) throw new ToolError('APPROVAL_INVALID', `Approval token rejected (${e.reason})`);
     throw e;

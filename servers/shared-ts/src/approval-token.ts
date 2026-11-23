@@ -8,13 +8,17 @@ export interface ApprovalClaims {
   rev: number;
   /** Content hash the user saw on the card. */
   h: string;
+  /** The user who approved. The server checks it against the user the request runs as. */
+  sub: string;
   jti: string;
   exp: number; // epoch ms
   aud: string;
   act: 'approve';
 }
 
-export type TokenFailure = 'malformed' | 'signature' | 'expired' | 'audience';
+export type TokenFailure = 'malformed' | 'signature' | 'expired' | 'audience' | 'user';
+
+const SUB_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export class ApprovalTokenError extends Error {
   readonly reason: TokenFailure;
   constructor(reason: TokenFailure) {
@@ -39,11 +43,16 @@ export function parseApprovalKey(key: string | undefined): string {
 
 export function mintApprovalToken(
   key: string,
-  input: { draft: string; rev: number; h: string },
+  input: { draft: string; rev: number; h: string; sub?: string },
   now = Date.now(),
 ): { token: string; claims: ApprovalClaims } {
+  const sub = input.sub ?? 'local';
+  if (!SUB_RE.test(sub)) throw new Error('invalid approval subject');
   const claims: ApprovalClaims = {
-    ...input,
+    draft: input.draft,
+    rev: input.rev,
+    h: input.h,
+    sub,
     jti: randomBytes(16).toString('hex'),
     exp: now + APPROVAL_TTL_MS,
     aud: APPROVAL_AUD,
@@ -53,7 +62,7 @@ export function mintApprovalToken(
   return { token: `${payload}.${b64u(sign(key, payload))}`, claims };
 }
 
-export function verifyApprovalToken(key: string, token: string, now = Date.now()): ApprovalClaims {
+export function verifyApprovalToken(key: string, token: string, now = Date.now(), expectedSub?: string): ApprovalClaims {
   const parts = token.split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) throw new ApprovalTokenError('malformed');
   const [payload, sig] = parts as [string, string];
@@ -68,5 +77,7 @@ export function verifyApprovalToken(key: string, token: string, now = Date.now()
   }
   if (claims.aud !== APPROVAL_AUD || claims.act !== 'approve') throw new ApprovalTokenError('audience');
   if (typeof claims.exp !== 'number' || claims.exp <= now) throw new ApprovalTokenError('expired');
+  if (typeof claims.sub !== 'string' || !SUB_RE.test(claims.sub)) throw new ApprovalTokenError('malformed');
+  if (expectedSub !== undefined && claims.sub !== expectedSub) throw new ApprovalTokenError('user');
   return claims;
 }

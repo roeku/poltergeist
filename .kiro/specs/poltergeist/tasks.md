@@ -288,7 +288,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [ ] 30. Final checkpoint: all requirement IDs in `requirements.md` map to a completed task. Open any remaining verification item (V1 to V10) in the README "Known limitations".
 
 ## Phase 8: Hosted Studio on eve (Revision 2, design 14)
-- [ ] 31. Hosted servers and jobs
+- [x] 31. Hosted servers and jobs
   - [x] 31.1 Steering updated for Revision 2 (`product.md`, `tech.md`, `mcp-rules.md`) and research 06 recorded.
   - [x] 31.2 `shared-ts` `serveHttp()` (Streamable HTTP, Host and Origin checks, bearer token, user header) and one data folder per user for `mcp-social` (both roles) and `mcp-analytics`. HTTP tests: tokens, roles, isolation.
     - _Requirements: 22.1, 22.2, 22.6, 20.3 to 20.5_
@@ -296,9 +296,9 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 21.3, 22.1, 22.2, 24.1, 24.4_
   - [x] 31.4 Job runner in `mcp-media`: `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`; signed progress callbacks; one running job per user and a host cap; partial-file cleanup on cancel.
     - _Requirements: 26.1, 26.4, 26.6, 26.7, 22.5_
-  - [ ] 31.5 Approval tokens gain a `sub` claim checked against the requesting user.
+  - [x] 31.5 Approval tokens gain a `sub` claim checked against the requesting user.
     - _Requirements: 10, 20.4_
-  - [ ] 31.6 Tests: media over HTTP (tokens, isolation, Blob allowlist), job lifecycle and cancel, callback signature, stdio tests still pass.
+  - [x] 31.6 Tests: media over HTTP (tokens, isolation, Blob allowlist), job lifecycle and cancel, callback signature, stdio tests still pass.
     - _Requirements: 22.6, 26_
 - [ ] 32. Studio on eve
   - [ ] 32.1 Port the `eve-chat-template` layout: root `vercel.ts`, `apps/studio` as the web service, `agent/`, Better Auth with email and password, Drizzle migrations on Neon (`chat`, `chat_event`, `user_settings`, `clip_specs`, `jobs`), session check on every route and in `agent/channels/eve.ts`.

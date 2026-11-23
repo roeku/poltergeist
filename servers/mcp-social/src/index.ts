@@ -42,7 +42,7 @@ if (transport === 'stdio') {
     allowedHosts: (process.env.POLTERGEIST_ALLOWED_HOSTS ?? '').split(',').filter(Boolean),
     build: (user) => {
       // Clips live in the user's own folder, so a shared output dir must not leak in.
-      const env: NodeJS.ProcessEnv = { ...process.env, POLTERGEIST_DATA_DIR: userDataDir(dataDir, user) };
+      const env: NodeJS.ProcessEnv = { ...process.env, POLTERGEIST_DATA_DIR: userDataDir(dataDir, user), POLTERGEIST_USER_ID: user };
       delete env.POLTERGEIST_OUTPUT_DIR;
       return createSocialServer(buildContext(dbs.get(user), role, env));
     },

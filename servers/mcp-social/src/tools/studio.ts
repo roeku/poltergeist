@@ -18,7 +18,7 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
       input: z.object({ token: z.string().min(20).max(2000) }).strict(),
       output: draftResult,
     },
-    async (a) => ({ type: 'draft' as const, draft: toDraftOut(ctx, approveWithToken(ctx.db, ctx.approvalKey, a.token, ctx.now())) }),
+    async (a) => ({ type: 'draft' as const, draft: toDraftOut(ctx, approveWithToken(ctx.db, ctx.approvalKey, a.token, ctx.now(), ctx.userId)) }),
   );
 
   defineTool(
