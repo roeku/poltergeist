@@ -868,8 +868,8 @@ flowchart LR
 
 eve does not forward MCP progress, and a Function lasts about 30 minutes, so long work is a job.
 
-- **Server side.** `mcp-media` adds `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`. The render worker offers `start_render`, `get_job`, `cancel_job`. A start tool returns `{ type: 'job', job_id }` at once. Jobs run in a per-host queue with one running job per user (Req 22.5) and a host-wide cap. The existing synchronous tools stay for stdio and Kiro.
-- **Callbacks.** A start call carries `callback_url` (`POLTERGEIST_PUBLIC_ORIGIN/api/jobs/callback`) and a per-job secret. The host posts `{ job_id, type: progress|done|failed, pct, stage, result }` with an HMAC-SHA256 signature over the body. The route verifies it in constant time, updates the `jobs` row (`id`, `user_id`, `kind`, `state`, `pct`, `stage`, `result`, `secret_enc`, timestamps), and resumes the waiting workflow with `resumeHook(token, payload)`.
+- **Server side.** `mcp-media` adds `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`. The render worker offers `start_render`, `get_job`, `cancel_job`. A start tool returns `{ type: 'job', job_id }` at once. Jobs run in the hosted server's task group with one queued or running job per user (`RATE_LIMITED` otherwise, Req 22.5) and a host-wide cap (`POLTERGEIST_MAX_JOBS`, default 2; extra jobs wait as `queued`). Job records are saved in the user's `jobs/` folder; a job that was active when the server stopped reports `failed` with `JOB_INTERRUPTED`. Over stdio the start tools return `DEPENDENCY_MISSING`, and the existing synchronous tools stay for Kiro (as built, task 31.4). These tools are not given to the model; only authored agent tools call them (`STUDIO_ROUTE_TOOLS`).
+- **Callbacks.** A start call carries `callback_url` (`POLTERGEIST_PUBLIC_ORIGIN/api/jobs/callback`). The host allows only https URLs on `POLTERGEIST_CALLBACK_HOSTS` (loopback http in development) and never follows redirects. It posts the job record plus `event` (`running`, `progress`, `done`, `failed`, `cancelled`), an increasing `seq` and `sent_at`, signed as `x-poltergeist-signature: sha256=<HMAC-SHA256(body)>` under a per-job key `HMAC-SHA256(POLTERGEIST_CALLBACK_KEY, "poltergeist-job:" + job_id)`. Both sides hold the shared key, so no secret travels as a tool argument. Progress is sent at most every 2 s; final events are retried up to 4 times. The route verifies it in constant time, updates the `jobs` row (`id`, `user_id`, `kind`, `state`, `pct`, `stage`, `result`, `secret_enc`, timestamps), and resumes the waiting workflow with `resumeHook(token, payload)`.
 - **Agent side.** Each long tool is a `defineWorkflowTool` with `async *task`. It creates a hook with token `media:<callId>`, starts the job in a step, yields `{ stage, pct }` on each callback, polls `get_job` every 2 minutes as a backstop, and returns the result. Tasks give the model a receipt at once, so the chat stays usable. Cancelling the turn calls `cancel_job`.
 - **UI.** Tool cards show progress from the snapshot. After a reload they read the `jobs` row.
 
@@ -959,6 +959,10 @@ Drizzle with Neon: Better Auth tables, `chat`, `chat_event`, `user_settings (use
 | `BLOB_READ_WRITE_TOKEN` | Studio, media | Uploads and memory |
 | `POLTERGEIST_BLOB_HOST` | media | Only host `ingest_upload` accepts |
 | `HYPERFRAMES_VERSION` | render worker | Pinned CLI version |
+| `POLTERGEIST_CALLBACK_KEY` | Studio, media, render worker | Shared key for per-job callback signatures |
+| `POLTERGEIST_CALLBACK_HOSTS` | media, render worker | Hosts job callbacks may go to |
+| `POLTERGEIST_MAX_JOBS` | media, render worker | Host-wide running job cap (default 2) |
+| `POLTERGEIST_MODELS_DIR` | media | Shared Whisper and YuNet models (default `<data>/cache`) |
 
 ### 14.16 Verification checklist (additions)
 

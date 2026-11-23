@@ -166,3 +166,22 @@ class Frame(Out):
     height: int
     source_width: int
     source_height: int
+
+
+class JobError(Out):
+    code: str
+    message: str
+    details: dict = {}
+
+
+class Job(Out):
+    type: Literal["job"] = "job"
+    job_id: str
+    kind: Literal["transcription", "signal_analysis"]
+    state: Literal["queued", "running", "done", "failed", "cancelled"]
+    pct: float
+    stage: str | None
+    created_at: float
+    updated_at: float
+    result: dict | None
+    error: JobError | None

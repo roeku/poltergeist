@@ -294,7 +294,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 22.1, 22.2, 22.6, 20.3 to 20.5_
   - [x] 31.3 `mcp-media` HTTP mode under uvicorn with the same checks and per-user folders. New short tools: `ingest_upload` (Blob host allowlist), `get_waveform_peaks`, `extract_frame`. Hosted roots only.
     - _Requirements: 21.3, 22.1, 22.2, 24.1, 24.4_
-  - [ ] 31.4 Job runner in `mcp-media`: `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`; signed progress callbacks; one running job per user and a host cap; partial-file cleanup on cancel.
+  - [x] 31.4 Job runner in `mcp-media`: `start_transcription`, `start_signal_analysis`, `get_job`, `cancel_job`; signed progress callbacks; one running job per user and a host cap; partial-file cleanup on cancel.
     - _Requirements: 26.1, 26.4, 26.6, 26.7, 22.5_
   - [ ] 31.5 Approval tokens gain a `sub` claim checked against the requesting user.
     - _Requirements: 10, 20.4_

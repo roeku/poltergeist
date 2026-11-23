@@ -15,11 +15,11 @@ export const AGENT_TOOLS = {
 export const STUDIO_ONLY_TOOLS: ReadonlySet<string> = new Set(['approve_draft', 'auth_begin', 'auth_complete', 'disconnect', 'connection_refresh', 'setup_status', 'save_app_credentials', 'clear_app_credentials', 'set_simulation']);
 
 /**
- * Tools an agent-role server exposes that only Studio routes call (they feed the visual editors).
- * They are deliberately kept from the model. Every tool a server exposes must be in AGENT_TOOLS or here (Req 27.1).
+ * Tools an agent-role server exposes that only Studio code calls: routes that feed the visual editors, and the authored
+ * agent tools that start and wait on jobs. They are deliberately kept from the model. Every tool a server exposes must be in AGENT_TOOLS or here (Req 27.1).
  */
 export const STUDIO_ROUTE_TOOLS = {
-  media: ['get_waveform_peaks', 'extract_frame'],
+  media: ['get_waveform_peaks', 'extract_frame', 'start_transcription', 'start_signal_analysis', 'get_job', 'cancel_job'],
   social: [],
   analytics: [],
 } as const satisfies Record<keyof typeof AGENT_TOOLS, readonly string[]>;

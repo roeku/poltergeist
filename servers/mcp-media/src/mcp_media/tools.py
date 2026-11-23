@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from importlib.util import find_spec
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
 import anyio
@@ -8,13 +9,14 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from mcp_media import extras, ingest, transcribe
+from mcp_media import extras, ingest, jobs, transcribe
 from mcp_media.cache import read_json
 from mcp_media.errors import MediaError
 from mcp_media.models import (
     ClipResult,
     FfmpegHealth,
     Frame,
+    Job,
     MediaHealth,
     SignalAnalysis,
     SignalWindow,
@@ -36,6 +38,9 @@ from mcp_media.signals import analyze as sig
 
 if TYPE_CHECKING:
     from mcp_media.server import Deps, MediaServer
+
+
+CallbackUrl = Annotated[str | None, Field(max_length=2048, description="Studio URL that receives signed job updates")]
 
 
 def register_tools(server: MediaServer, deps: Deps) -> None:
@@ -90,20 +95,15 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         video = deps.registry.get(valid_video_id(video_id))
         return Frame(**await extras.extract_frame(s, tc, video, t_s, width))
 
-    @server.tool(description="Transcribe a video's speech with word-level timestamps (faster-whisper, runs locally). Results are cached by file content, model size, language and VAD, so repeat calls are instant. Returns an id and a short preview; use get_transcript_segment for the words in a time range.")
-    async def transcribe_video(
-        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
-        ctx: Context,
-        model_size: Literal[transcribe.WHISPER_SIZES] = "base",  # type: ignore[valid-type]
-        language: Annotated[str | None, Field(pattern=r"^[a-z]{2,3}$", description="ISO code such as 'en'. Omit to auto-detect.")] = None,
-        vad: bool = True,
-        device: Literal["cpu", "mps", "cuda"] | None = None,
-    ) -> TranscriptInfo:
+    def check_transcribe_input(video_id: str, device: str | None) -> tuple[dict, str]:
         video = deps.registry.get(valid_video_id(video_id))
         dev = device or s.whisper_device
         if dev not in ("cpu", "mps", "cuda"):
             raise MediaError("INVALID_INPUT", "Invalid POLTERGEIST_WHISPER_DEVICE", {"fields": [{"field": "device", "reason": "must be cpu, mps or cuda"}]})
-        progress = Progress(ctx, "transcribing")
+        return video, dev
+
+    async def transcribe_core(progress: Progress, video_id: str, model_size: str, language: str | None, vad: bool, device: str | None) -> TranscriptInfo:
+        video, dev = check_transcribe_input(video_id, device)
 
         def report(fraction: float, message: str | None) -> None:
             anyio.from_thread.run(progress.report, fraction, message)
@@ -114,6 +114,17 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             transcript_id=rec["transcript_id"], video_id=rec["video_id"], language=rec["language"], duration_s=rec["duration_s"],
             word_count=len(rec["words"]), model_size=rec["model_size"], preview=text, preview_truncated=truncated, cached=rec["cached"],
         )
+
+    @server.tool(description="Transcribe a video's speech with word-level timestamps (faster-whisper, runs locally). Results are cached by file content, model size, language and VAD, so repeat calls are instant. Returns an id and a short preview; use get_transcript_segment for the words in a time range.")
+    async def transcribe_video(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        ctx: Context,
+        model_size: Literal[transcribe.WHISPER_SIZES] = "base",  # type: ignore[valid-type]
+        language: Annotated[str | None, Field(pattern=r"^[a-z]{2,3}$", description="ISO code such as 'en'. Omit to auto-detect.")] = None,
+        vad: bool = True,
+        device: Literal["cpu", "mps", "cuda"] | None = None,
+    ) -> TranscriptInfo:
+        return await transcribe_core(Progress(ctx, "transcribing"), video_id, model_size, language, vad, device)
 
     @server.tool(description="Return the transcript words that overlap a time range (seconds from the start of the source video). At most 2000 words per call.")
     def get_transcript_segment(
@@ -132,29 +143,17 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             words=[Word(**w) for w in inside], truncated=truncated,
         )
 
-    @server.tool(description=(
-        "Compute time-aligned signals for a video on a shared grid: loudness (dBFS), scene cuts, face presence and horizontal face position, "
-        "and, when transcript_id is given, speech rate and pause density. Neural engagement (TRIBE v2) is opt-in and is a predicted brain-response proxy, not measured retention. "
-        "Returns a bounded overview per track; use get_signal_window for a specific time range. Results are cached."
-    ))
-    async def analyze_signals(
-        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
-        ctx: Context,
-        transcript_id: Annotated[str | None, Field(pattern=r"^tr_[0-9a-f]{16}$")] = None,
-        interval_s: Annotated[float, Field(ge=0.5, le=10)] = 1.0,
-        face: bool = True,
-        tribe_enabled: bool = False,
-        tribe_lag_seconds: Annotated[float, Field(ge=0, le=15)] = 5.0,
-        tribe_tier: Literal["full", "fast"] = "full",
-        tribe_allow_cpu: bool = False,
-    ) -> SignalAnalysis:
+    def check_analysis_input(video_id: str, transcript_id: str | None) -> tuple[dict, dict | None]:
         video = deps.registry.get(valid_video_id(video_id))
         transcript = None
         if transcript_id:
             transcript = transcribe.load_transcript(s, transcript_id)
             if transcript["video_id"] != video["video_id"]:
                 raise MediaError("INVALID_INPUT", "That transcript belongs to a different video", {"fields": [{"field": "transcript_id", "reason": "different video"}]})
-        progress = Progress(ctx, "analyzing signals")
+        return video, transcript
+
+    async def analyze_core(progress: Progress, video_id: str, transcript_id: str | None, interval_s: float, face: bool, tribe_enabled: bool, tribe_lag_seconds: float, tribe_tier: str, tribe_allow_cpu: bool) -> SignalAnalysis:
+        video, transcript = check_analysis_input(video_id, transcript_id)
         tribe = {"enabled": True, "lag_seconds": tribe_lag_seconds, "tier": tribe_tier, "allow_cpu": tribe_allow_cpu} if tribe_enabled else None
         async with anyio.create_task_group() as tg:
             tg.start_soon(progress.heartbeat)
@@ -173,6 +172,70 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             tracks=[TrackOverview(**t) for t in sig.overview(rec)], unavailable_signals=[Unavailable(**u) for u in rec["unavailable_signals"]],
             notes=rec["notes"], cached=rec["cached"],
         )
+
+    @server.tool(description=(
+        "Compute time-aligned signals for a video on a shared grid: loudness (dBFS), scene cuts, face presence and horizontal face position, "
+        "and, when transcript_id is given, speech rate and pause density. Neural engagement (TRIBE v2) is opt-in and is a predicted brain-response proxy, not measured retention. "
+        "Returns a bounded overview per track; use get_signal_window for a specific time range. Results are cached."
+    ))
+    async def analyze_signals(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        ctx: Context,
+        transcript_id: Annotated[str | None, Field(pattern=r"^tr_[0-9a-f]{16}$")] = None,
+        interval_s: Annotated[float, Field(ge=0.5, le=10)] = 1.0,
+        face: bool = True,
+        tribe_enabled: bool = False,
+        tribe_lag_seconds: Annotated[float, Field(ge=0, le=15)] = 5.0,
+        tribe_tier: Literal["full", "fast"] = "full",
+        tribe_allow_cpu: bool = False,
+    ) -> SignalAnalysis:
+        return await analyze_core(Progress(ctx, "analyzing signals"), video_id, transcript_id, interval_s, face, tribe_enabled, tribe_lag_seconds, tribe_tier, tribe_allow_cpu)
+
+    def job_scope() -> tuple[str, Path]:
+        return s.user_id or "local", s.data_dir / "jobs"
+
+    @server.tool(description="Start transcription as a background job (hosted server). Returns a job id at once; poll get_job or wait for the callback. Same options as transcribe_video.")
+    async def start_transcription(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        model_size: Literal[transcribe.WHISPER_SIZES] = "base",  # type: ignore[valid-type]
+        language: Annotated[str | None, Field(pattern=r"^[a-z]{2,3}$")] = None,
+        vad: bool = True,
+        device: Literal["cpu", "mps", "cuda"] | None = None,
+        callback_url: CallbackUrl = None,
+    ) -> Job:
+        m = jobs.manager()
+        check_transcribe_input(video_id, device)  # bad input fails now, not inside the job
+        user, folder = job_scope()
+        return Job(**await m.start(user=user, folder=folder, kind="transcription", label="transcribing", callback_url=callback_url,
+                                   runner=lambda p: transcribe_core(p, video_id, model_size, language, vad, device)))
+
+    @server.tool(description="Start signal analysis as a background job (hosted server). Returns a job id at once. Same options as analyze_signals.")
+    async def start_signal_analysis(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        transcript_id: Annotated[str | None, Field(pattern=r"^tr_[0-9a-f]{16}$")] = None,
+        interval_s: Annotated[float, Field(ge=0.5, le=10)] = 1.0,
+        face: bool = True,
+        tribe_enabled: bool = False,
+        tribe_lag_seconds: Annotated[float, Field(ge=0, le=15)] = 5.0,
+        tribe_tier: Literal["full", "fast"] = "full",
+        tribe_allow_cpu: bool = False,
+        callback_url: CallbackUrl = None,
+    ) -> Job:
+        m = jobs.manager()
+        check_analysis_input(video_id, transcript_id)
+        user, folder = job_scope()
+        return Job(**await m.start(user=user, folder=folder, kind="signal_analysis", label="analyzing signals", callback_url=callback_url,
+                                   runner=lambda p: analyze_core(p, video_id, transcript_id, interval_s, face, tribe_enabled, tribe_lag_seconds, tribe_tier, tribe_allow_cpu)))
+
+    @server.tool(description="State, progress and, when done, the result of a background job.")
+    def get_job(job_id: Annotated[str, Field(pattern=r"^job_[0-9a-f]{16}$")]) -> Job:
+        user, folder = job_scope()
+        return Job(**jobs.manager().get(folder, user, job_id))
+
+    @server.tool(description="Cancel a running or queued background job. Partial files are removed.")
+    def cancel_job(job_id: Annotated[str, Field(pattern=r"^job_[0-9a-f]{16}$")]) -> Job:
+        user, folder = job_scope()
+        return Job(**jobs.manager().cancel(folder, user, job_id))
 
     @server.tool(description="Signal values and statistics (mean, peak, slope per second, z-score versus the whole video) for a time range, plus a short series per track for charting. Uses the cached analysis, so changing how you weight signals needs no recomputation.")
     def get_signal_window(

@@ -152,8 +152,16 @@ class HostedMedia:
         await app(scope, receive, send)
 
     async def _lifespan(self, receive: Receive, send: Send) -> None:
+        from mcp_media import jobs
+
         async with anyio.create_task_group() as tg:
             self.tg = tg
+            jobs.install(jobs.JobManager(
+                tg,
+                host_cap=int(self.env.get("POLTERGEIST_MAX_JOBS") or 2),
+                callback_key=self.env.get("POLTERGEIST_CALLBACK_KEY") or None,
+                callback_hosts={h.strip() for h in (self.env.get("POLTERGEIST_CALLBACK_HOSTS") or "").split(",")},
+            ))
             while True:
                 msg = await receive()
                 if msg["type"] == "lifespan.startup":
@@ -161,6 +169,7 @@ class HostedMedia:
                 elif msg["type"] == "lifespan.shutdown":
                     for entry in self.users.values():
                         entry.stop.set()
+                    jobs.install(None)
                     tg.cancel_scope.cancel()
                     await send({"type": "lifespan.shutdown.complete"})
                     return
