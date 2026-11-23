@@ -10,9 +10,11 @@
     "./crypto": "./src/crypto.ts",
     "./db": "./src/db.ts",
     "./approval-token": "./src/approval-token.ts",
-    "./errors": "./src/errors.ts"
+    "./errors": "./src/errors.ts",
+    "./http": "./src/http.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "better-sqlite3": "^13.0.0",
     "zod": "^4.6.7"
