@@ -303,6 +303,8 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [ ] 32. Studio on eve
   - [x] 32.1 Port the `eve-chat-template` layout (as built: Next.js hosts the agent in `apps/studio/agent/` with `withEve`), `agent/`, Better Auth with email and password, Drizzle migrations on Neon (`chat`, `chat_event`, `user_settings`, `clip_specs`, `jobs`), session check on every route and in `agent/channels/eve.ts`.
     - _Requirements: 20.1, 20.2, 23.1, 23.2_
+  - [x] 32.1a Email verification and password reset through Resend (Better Auth `sendVerificationEmail`, `sendResetPassword`), verify and reset pages, unverified accounts blocked.
+    - _Requirements: 20.7_
   - [ ] 32.2 Internal API for agent code (`/api/internal/*`, bearer token), `agent.ts` (dynamic BYOK model, `defaultTools: false`, agent-wide approval policy), connections with `tools.allow` and the user header, `instructions.md`, `propose_hooks` port.
     - _Requirements: 20.5, 20.6, 22.3, 16.9_
   - [ ] 32.3 Job workflow tools (`async *task`, hook plus poll backstop, progress yields, cancel) and `POST /api/jobs/callback`. Check V11 and V15 first.
@@ -337,9 +339,9 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [ ] 34.6 Component tests for each editor and a Playwright flow: drag a range, apply, the agent re-renders the new revision.
     - _Requirements: 24, 18.8_
 - [ ] 35. Deploy
-  - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env`.
+  - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env`, data folder on attached storage, per-user upload and cache caps with cleanup of old uploads and caches.
     - _Requirements: 22.4_
-  - [ ] 35.2 Vercel (team `mainichi`): link the project, Neon and Blob resources, environment variables, deploy.
+  - [ ] 35.2 Vercel (team `mainichi`): root directory, environment variables, functions in `sin1`, domain `poltergeist.mainichi.digital`, deploy.
   - [ ] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
 - [ ] 36. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow, including one visual edit and a styled render; neither can see the other's chats, clips or drafts.
 

@@ -1,13 +1,16 @@
 /**
- * Sign-in (design 14.1, Req 20.1). Better Auth with email and password, stored in the Studio's Postgres.
- * Users need no Vercel account, so Sign in with Vercel is not used.
+ * Sign-in (design 14.1, Req 20.1, 20.7). Better Auth with email and password, stored in the Studio's Postgres.
+ * Users need no Vercel account, so Sign in with Vercel is not used. New accounts confirm their email before they can sign
+ * in (production always, development when Resend is configured), and forgotten passwords are reset by email.
  */
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
+import { after } from 'next/server';
 import { db } from './db/client.ts';
 import { schema } from './db/schema.ts';
+import { resetEmail, sendEmail, verificationEmail, verificationRequired } from './email.ts';
 
 function publicOrigin(): string {
   const raw = process.env.BETTER_AUTH_URL || process.env.POLTERGEIST_PUBLIC_ORIGIN || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '');
@@ -22,17 +25,45 @@ export function authConfigured(): boolean {
   return (process.env.BETTER_AUTH_SECRET?.length ?? 0) >= 32 && Boolean(process.env.DATABASE_URL?.trim());
 }
 
-export const auth = betterAuth({
-  baseURL: publicOrigin(),
-  trustedOrigins: [publicOrigin(), 'http://127.0.0.1:3000', 'http://localhost:3000'],
-  // An unconfigured instance never issues sessions: viewer.ts treats it as signed out (or local development).
-  secret: process.env.BETTER_AUTH_SECRET || 'unconfigured-poltergeist-secret-do-not-use-in-production',
-  database: drizzleAdapter(db, { provider: 'pg', schema }),
-  emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
-  rateLimit: { enabled: true, window: 60, max: 20 },
-  advanced: {
-    // UUIDs fit the user-id pattern the MCP servers accept (^[A-Za-z0-9_-]{1,64}$).
-    database: { generateId: () => randomUUID() },
-  },
-  plugins: [nextCookies()],
-});
+/** Keeps a serverless function alive until the email is handed over, without making the response wait. */
+function inBackground(p: Promise<void>): void {
+  try {
+    after(p);
+  } catch {
+    void p; // outside a request (tests, scripts)
+  }
+}
+
+export function createAuth(opts: { requireVerification: boolean }) {
+  return betterAuth({
+    baseURL: publicOrigin(),
+    trustedOrigins: [publicOrigin(), 'http://127.0.0.1:3000', 'http://localhost:3000'],
+    // An unconfigured instance never issues sessions: viewer.ts treats it as signed out (or local development).
+    secret: process.env.BETTER_AUTH_SECRET || 'unconfigured-poltergeist-secret-do-not-use-in-production',
+    database: drizzleAdapter(db, { provider: 'pg', schema }),
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 12,
+      maxPasswordLength: 128,
+      requireEmailVerification: opts.requireVerification,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => inBackground(sendEmail(resetEmail(user.email, url))),
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: opts.requireVerification,
+      autoSignInAfterVerification: true,
+      expiresIn: 24 * 60 * 60,
+      sendVerificationEmail: async ({ user, url }) => inBackground(sendEmail(verificationEmail(user.email, url))),
+    },
+    rateLimit: { enabled: true, window: 60, max: 20 },
+    advanced: {
+      // UUIDs fit the user-id pattern the MCP servers accept (^[A-Za-z0-9_-]{1,64}$).
+      database: { generateId: () => randomUUID() },
+    },
+    plugins: [nextCookies()],
+  });
+}
+
+export const auth = createAuth({ requireVerification: verificationRequired() });

@@ -1,21 +1,21 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { createAuthClient } from 'better-auth/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-
-const authClient = createAuthClient();
+import { authClient } from '@/lib/auth-client';
 
 type Mode = 'sign-in' | 'sign-up';
 
-export function SignInForm() {
+export function SignInForm({ verified }: { verified?: boolean }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('sign-in');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   async function submit(form: FormData) {
     setBusy(true);
@@ -25,19 +25,48 @@ export function SignInForm() {
     const name = String(form.get('name') ?? '').trim() || email.split('@')[0] || 'Creator';
     const result =
       mode === 'sign-in'
-        ? await authClient.signIn.email({ email, password })
-        : await authClient.signUp.email({ email, password, name });
+        ? await authClient.signIn.email({ email, password, callbackURL: '/' })
+        : await authClient.signUp.email({ email, password, name, callbackURL: '/' });
     setBusy(false);
     if (result.error) {
+      if (result.error.status === 403) {
+        // Not verified yet. Better Auth has sent a fresh link.
+        setSentTo(email);
+        return;
+      }
       setError(result.error.message ?? 'That did not work. Check the details and try again.');
+      return;
+    }
+    // Sign-up without a session means the account must be confirmed by email first.
+    if (mode === 'sign-up' && !(result.data as { token?: string | null } | null)?.token) {
+      setSentTo(email);
       return;
     }
     router.replace('/');
     router.refresh();
   }
 
+  if (sentTo) {
+    return (
+      <div role="status" className="space-y-3 rounded-xl border border-border/60 bg-card/60 p-6 text-sm backdrop-blur">
+        <p className="text-foreground">Check your inbox.</p>
+        <p className="text-muted-foreground">
+          We sent a confirmation link to <span className="text-foreground">{sentTo}</span>. Open it to finish signing in. The link works for 24 hours.
+        </p>
+        <button type="button" className="text-muted-foreground underline-offset-4 hover:underline" onClick={() => setSentTo(null)}>
+          Back to sign in
+        </button>
+      </div>
+    );
+  }
+
   return (
     <form action={submit} className="space-y-4 rounded-xl border border-border/60 bg-card/60 p-6 backdrop-blur" aria-label={mode === 'sign-in' ? 'Sign in' : 'Create an account'}>
+      {verified && (
+        <p role="status" className="text-sm text-primary">
+          Email confirmed. Sign in to continue.
+        </p>
+      )}
       {mode === 'sign-up' && (
         <div className="space-y-1.5">
           <Label htmlFor="name">Name</Label>
@@ -49,7 +78,14 @@ export function SignInForm() {
         <Input id="email" name="email" type="email" autoComplete="email" required maxLength={254} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-baseline justify-between">
+          <Label htmlFor="password">Password</Label>
+          {mode === 'sign-in' && (
+            <Link href="/forgot-password" className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+              Forgot it?
+            </Link>
+          )}
+        </div>
         <Input id="password" name="password" type="password" autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} required minLength={12} maxLength={128} />
         {mode === 'sign-up' && <p className="text-xs text-muted-foreground">At least 12 characters.</p>}
       </div>

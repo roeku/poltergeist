@@ -13,6 +13,8 @@ const { getDb, resetDbForTests } = await import('../src/lib/db/client.ts');
 const { getViewer, LOCAL_VIEWER } = await import('../src/lib/viewer.ts');
 const { route } = await import('../src/lib/security/http.ts');
 const { sql } = await import('drizzle-orm');
+const { createAuth } = await import('../src/lib/auth.ts');
+const { setEmailTransportForTests } = await import('../src/lib/email.ts');
 
 function configure(on: boolean) {
   vi.stubEnv('BETTER_AUTH_SECRET', on ? SECRET : '');
@@ -143,5 +145,84 @@ describe('local mode and failing closed', () => {
     const cookie = await signUp('dave@example.com');
     const res = await route(new Request('http://127.0.0.1:3000/api/settings', { headers: { host: '127.0.0.1:3000', cookie } }), ({ viewer }) => Response.json({ email: viewer.email }));
     expect(await res.json()).toEqual({ email: 'dave@example.com' });
+  });
+});
+
+describe('email verification and password reset (Req 20.7)', () => {
+  const mail: { to: string; subject: string; text: string }[] = [];
+  const strict = createAuth({ requireVerification: true });
+  const post = (path: string, body: unknown) =>
+    strict.handler(
+      new Request(`http://127.0.0.1:3000/api/auth/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:3000', ...client() },
+        body: JSON.stringify(body),
+      }),
+    );
+  const linkIn = (text: string) => /https?:\/\/\S+/.exec(text)![0];
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+
+  beforeAll(() => setEmailTransportForTests(async (e) => void mail.push(e)));
+  afterAll(() => setEmailTransportForTests(undefined));
+
+  it('sends a confirmation link on sign-up and refuses sign-in until it is opened', async () => {
+    configure(true);
+    const up = await post('sign-up/email', { email: 'erin@example.com', password: 'a-long-enough-password', name: 'Erin' });
+    expect(up.status).toBe(200);
+    expect(up.headers.get('set-cookie') ?? '').not.toContain('better-auth.session_token=');
+    await settle();
+    const confirm = mail.find((m) => m.to === 'erin@example.com' && m.subject.includes('Confirm'))!;
+    expect(confirm).toBeTruthy();
+    expect(linkIn(confirm.text)).toContain('/api/auth/verify-email?token=');
+
+    const early = await post('sign-in/email', { email: 'erin@example.com', password: 'a-long-enough-password' });
+    expect(early.status).toBe(403);
+
+    const verify = await strict.handler(new Request(linkIn(confirm.text), { headers: client() }));
+    expect([200, 302]).toContain(verify.status);
+    const cookie = (verify.headers.get('set-cookie') ?? '').split(';')[0]!;
+    expect(cookie).toContain('better-auth.session_token=');
+    vi.stubEnv('RESEND_API_KEY', 're_test_only');
+    expect(await getViewer(new Headers({ cookie }))).toMatchObject({ email: 'erin@example.com', mode: 'session' });
+
+    const later = await post('sign-in/email', { email: 'erin@example.com', password: 'a-long-enough-password' });
+    expect(later.status).toBe(200);
+  });
+
+  it('does not admit an unverified session when verification is required', async () => {
+    configure(true);
+    const cookie = await signUp('frank@example.com'); // the lenient instance issues a session at once
+    expect(await getViewer(new Headers({ cookie }))).not.toBeNull();
+    vi.stubEnv('RESEND_API_KEY', 're_test_only');
+    expect(await getViewer(new Headers({ cookie }))).toBeNull();
+  });
+
+  it('resets a forgotten password by email, once', async () => {
+    configure(true);
+    await signUp('gina@example.com');
+    const before = mail.length;
+    const ask = await post('request-password-reset', { email: 'gina@example.com', redirectTo: '/reset-password' });
+    expect(ask.status).toBe(200);
+    // Unknown addresses get the same answer, and no email.
+    const unknown = await post('request-password-reset', { email: 'nobody@example.com', redirectTo: '/reset-password' });
+    expect(unknown.status).toBe(200);
+    await settle();
+    const sent = mail.slice(before);
+    expect(sent.map((m) => m.to)).toEqual(['gina@example.com']);
+    const token = /reset-password\/([^?\s]+)/.exec(linkIn(sent[0]!.text))![1]!;
+
+    expect((await post('reset-password', { newPassword: 'a-brand-new-password', token })).status).toBe(200);
+    expect((await post('reset-password', { newPassword: 'another-new-password!', token })).status).toBe(400);
+    // Gina never confirmed her email, so check the password itself through the lenient instance.
+    const signIn = (password: string) =>
+      auth.handler(
+        new Request('http://127.0.0.1:3000/api/auth/sign-in/email', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:3000', ...client() },
+          body: JSON.stringify({ email: 'gina@example.com', password }),
+        }),
+      );
+    expect((await signIn('a-long-enough-password')).status).toBe(401);
+    expect((await signIn('a-brand-new-password')).status).toBe(200);
   });
 });

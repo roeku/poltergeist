@@ -7,6 +7,7 @@
  */
 import { auth, authConfigured } from './auth.ts';
 import { getDb } from './db/client.ts';
+import { verificationRequired } from './email.ts';
 
 export interface Viewer {
   id: string;
@@ -28,6 +29,7 @@ export async function getViewer(headers: Headers): Promise<Viewer | null> {
   if (authConfigured()) {
     await getDb(); // PGlite migrations must be done before Better Auth reads the session
     const s = await auth.api.getSession({ headers });
+    if (s?.user && verificationRequired() && !s.user.emailVerified) return null;
     if (s?.user && USER_ID_RE.test(s.user.id)) return { id: s.user.id, email: s.user.email, name: s.user.name, mode: 'session' };
     return null;
   }

@@ -456,6 +456,9 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 5. THE servers SHALL take the user identity only from a header set by Studio code and authenticated by a service token. Model output SHALL NOT be able to set or change it.
 6. Each user SHALL supply their own LLM key (bring-your-own-key, Requirement 2A). Keys SHALL be stored encrypted per user and SHALL never reach the browser, the model, the MCP servers, or logs.
 
+7. Sign-up SHALL require a verified email address before the account can use the Studio, and a user SHALL be able to reset a forgotten password by email.
+8. THE Studio SHALL be served at `https://poltergeist.mainichi.digital`.
+
 ### Requirement 21: Uploads
 
 1. THE Studio SHALL let a signed-in user upload a video file directly from the browser to the Studio's object storage, without passing the file body through a Studio function.
@@ -534,3 +537,7 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 20. **Visual editing libraries:** wavesurfer.js (BSD-3) for waveform and ranges, `@hyperframes/player` for previews, `@ui-sdk` `ImageCropper` for reframing. The HyperFrames Studio editor is not embedded (its components need its own server).
 21. **Not adopted:** TransVLM (CUDA only), HeyGen API features (paid account), Vercel AI Gateway and eve decision models (bring-your-own-key), Slack channels.
 22. **Research:** `research/06-vercel-heygen-review.md`.
+23. **Scope (owner, 2026-11-23):** implement every task in Phases 8 and 9; the deadline does not cut scope.
+24. **Domain:** `poltergeist.mainichi.digital`.
+25. **Email:** Resend sends verification and password-reset emails.
+26. **Server host storage:** the owner may attach external storage to the M1. `POLTERGEIST_DATA_DIR` points at it; uploads and caches have size caps and cleanup (task 35.1).
