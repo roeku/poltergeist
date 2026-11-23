@@ -1,7 +1,8 @@
 'use client';
 
-import { Settings2, TriangleAlert } from 'lucide-react';
+import { MessageSquarePlus, Settings2, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEveAgent } from 'eve/react';
 import { Button } from '@/components/ui/button';
@@ -14,7 +15,7 @@ import {
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller';
 import { DraftsProvider } from '@/lib/client/drafts';
-import { adaptMessages, useCards, type EveMessageLike } from '@/lib/client/eve-adapter';
+import { adaptMessages, sessionGone, useCards, type EveMessageLike } from '@/lib/client/eve-adapter';
 import { uploadMessage, uploadVideo } from '@/lib/client/upload';
 import type { UploadMode } from '@/lib/uploads';
 import { toast } from 'sonner';
@@ -26,6 +27,8 @@ import { EmptyState, type Starter } from './EmptyState';
 import { MessageView } from './MessageView';
 
 const HEADERS = { 'content-type': 'application/json', 'x-poltergeist': '1' };
+/** A message carried into a new chat when the old chat's session can no longer take it. */
+const pendingKey = (chatId: string) => `poltergeist:pending:${chatId}`;
 
 function startersFor(hasSample: boolean): Starter[] {
   return [
@@ -123,19 +126,31 @@ export function ChatApp({
   const { messages, progress } = useMemo(() => adaptMessages(eveMessages, cards), [eveMessages, cards]);
   const resuming = agent.status === 'resuming';
   const busy = agent.status === 'busy';
-  const errorMessage = agent.error ? (agent.error as Error).message || 'Something went wrong.' : null;
+  // A restored chat whose session cannot take messages any more (see sessionGone). The text is kept for a new chat.
+  const [stale, setStale] = useState<string | null>(null);
+  const sentOnce = useRef(false);
+  const router = useRouter();
+  const errorMessage = stale ? null : agent.error ? (agent.error as Error).message || 'Something went wrong.' : null;
 
   const send = useCallback(
     (text: string) => {
       const t = text.trim();
       if (!t || resuming || !llmReady) return;
-      void agent.send(t);
+      agent.send(t).then(
+        () => {
+          sentOnce.current = true;
+        },
+        (e: unknown) => {
+          if (initialSession && !sentOnce.current && sessionGone(e)) setStale(t);
+          else toast.error(e instanceof Error && e.message ? e.message : 'The message was not sent.');
+        },
+      );
       if (!titled.current) {
         titled.current = true;
         void fetch(`/api/chats/${chatId}`, { method: 'PATCH', headers: HEADERS, body: JSON.stringify({ title: t.slice(0, 80) }) }).then(() => announceChatsChanged());
       }
     },
-    [agent, resuming, llmReady, chatId],
+    [agent, resuming, llmReady, chatId, initialSession],
   );
 
   const attach = useCallback(
@@ -184,6 +199,28 @@ export function ChatApp({
     return () => window.clearTimeout(t);
   }, [autoStart, hasSample, llmReady, initialEvents.length, send, chatId]);
 
+  const continueInNewChat = useCallback(async () => {
+    if (!stale) return;
+    const res = await fetch('/api/chats', { method: 'POST', headers: HEADERS, body: '{}' });
+    const body = (await res.json().catch(() => null)) as { id?: string } | null;
+    if (!res.ok || !body?.id) {
+      toast.error('A new séance could not be started.');
+      return;
+    }
+    sessionStorage.setItem(pendingKey(body.id), stale);
+    announceChatsChanged();
+    router.push(`/?c=${body.id}`);
+  }, [stale, router]);
+  // Arriving from a chat that could not continue: send the carried message once.
+  const carried = useRef(false);
+  useEffect(() => {
+    if (carried.current || !llmReady || initialEvents.length > 0) return;
+    const text = sessionStorage.getItem(pendingKey(chatId));
+    if (!text) return;
+    carried.current = true;
+    sessionStorage.removeItem(pendingKey(chatId));
+    send(text);
+  }, [chatId, llmReady, initialEvents.length, send]);
   const actions = useMemo(() => ({ busy: resuming || !llmReady, send, prefill }), [resuming, llmReady, send, prefill]);
   const last = messages.at(-1);
 
@@ -214,6 +251,21 @@ export function ChatApp({
                           </span>
                           <span className="shimmer">Summoning an answer…</span>
                         </p>
+                      </MessageScrollerItem>
+                    )}
+                    {stale && (
+                      <MessageScrollerItem messageId="stale">
+                        <div className="rounded-xl border border-candle/40 bg-candle/8 p-4 text-sm sm:ml-11" role="alert">
+                          <p className="flex items-start gap-2">
+                            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-candle" aria-hidden="true" />
+                            This séance can&apos;t take new messages: its session ended, or the Studio was restarted since it began. Its cards stay here to read. Continue in a new séance and your message goes with it.
+                          </p>
+                          <div className="mt-3">
+                            <Button size="sm" onClick={() => void continueInNewChat()} className="gap-1.5">
+                              <MessageSquarePlus /> Continue in a new séance
+                            </Button>
+                          </div>
+                        </div>
                       </MessageScrollerItem>
                     )}
                     {errorMessage && (

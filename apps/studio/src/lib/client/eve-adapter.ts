@@ -120,3 +120,16 @@ export function useCards(messages: EveMessageLike[]): Map<string, CardPart[]> {
   }, [finished, cards]);
   return cards;
 }
+
+/**
+ * Whether a failed send means the saved session can no longer take messages: it ended, expired or was stranded by an
+ * eve upgrade, or (local development) it belonged to an earlier `npm run dev` process, which eve answers with a bare 500.
+ * Auth, rate-limit and other 4xx failures are not: they are shown as they are.
+ */
+export function sessionGone(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { name?: string; code?: string; status?: number; retryable?: boolean };
+  if (e.code === 'session_not_active' && e.retryable !== true) return true;
+  if (e.code === 'session_stranded' || e.code === 'session_expired') return true;
+  return e.name === 'ClientError' && e.code === 'http_error' && typeof e.status === 'number' && e.status >= 500;
+}
