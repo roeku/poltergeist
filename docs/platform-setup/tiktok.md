@@ -66,31 +66,32 @@ Each command asks you to paste the value.
 
 Open the app's **Sandbox** tab → **Create sandbox** → **Target users** → add your own TikTok accounts (up to 10). Until the review passes, only these accounts can connect, and their posts are private. That's enough to test the whole flow.
 
-## 7. Submit for review (after the Studio is live)
+## 7. Submit for review (only after the TikTok integration is built and tested in the sandbox)
 
-In **App review**, TikTok asks how each product and scope is used, and for a demo video. Paste these answers.
+The form needs a demo video of the real flow, so it can't be submitted until Poltergeist can connect to TikTok and post. Until then, save the app without submitting and use the sandbox (section 6).
 
-**How the app works (overview)**
+**"Explain how each product and scope works"** (934 of 1,000 characters; paste as is):
 
-> Poltergeist is a web studio for creators and media teams. A user uploads their own footage, the Poltergeist agent finds the strongest moments and renders vertical videos with captions, and drafts the post text. Each draft is shown on a card with the video, caption and target account. Nothing is posted until a person presses Approve on that card. The user can then publish to their connected TikTok account.
+```
+Poltergeist is a web studio where creators turn their own footage into short videos and post them to accounts they connect.
 
-**Login Kit / `user.info.basic`**
+Login Kit + user.info.basic: on the Connections page the user taps "Connect TikTok" and signs in. We store the tokens encrypted and show the account's display name and avatar, so the user sees which account a draft will post to. We read nothing else.
 
-> Used when the user connects their TikTok account in Poltergeist's Connections page. We show the account's display name and avatar so the user can see which account a draft will be posted to. We do not read followers, videos or messages.
+Content Posting API + video.publish: after Poltergeist renders a video, it shows a draft card with the video, caption and account. We call Query Creator Info to show the creator's nickname, privacy options and interaction settings; the user picks a privacy level and presses Approve. Only then do we upload the MP4 (FILE_UPLOAD) and publish it with that caption.
 
-**Content Posting API / `video.upload`, `video.publish`**
+video.upload: instead of posting, the user can choose "Send to TikTok inbox"; the video goes to their TikTok drafts to finish in the app.
 
-> After the user approves a draft in Poltergeist, we call Query Creator Info to show the account's allowed privacy levels and interaction settings on the approval card, and the user picks them. We then upload the rendered MP4 with FILE_UPLOAD and publish it with the caption the user approved. The user sees a confirmation that the content may take a few minutes to appear on their profile. Unapproved drafts are never sent to TikTok.
+Nothing is sent to TikTok without the user's approval.
+```
 
-**Demo video** (record a screen capture, about 2 minutes, MP4):
+**Demo video:** one MP4 screen recording, about 2 minutes, recorded in the sandbox:
 
-1. Open `https://poltergeist.mainichi.digital`, sign in, open **Connections**, connect TikTok. Show the TikTok consent screen with the three scopes, then the connected account in Poltergeist.
+1. Open `https://poltergeist.mainichi.digital`, sign in, open **Connections**, press **Connect TikTok**. Show TikTok's consent screen listing the three scopes, then the connected account (name and avatar) in Poltergeist.
 2. In a séance, upload a video, ask for one clip, and show the rendered clip card.
-3. Ask for a TikTok draft. Show the draft card: caption, account, privacy level choice, and the Approve button.
+3. Ask for a TikTok draft. Show the draft card: caption, account nickname, privacy level choice and the Approve button.
 4. Press **Approve**, then **Publish**. Show the confirmation, then the post on the TikTok profile (private while in sandbox).
-5. Open **Connections** and show **Disconnect**.
-
-Poltergeist doesn't connect to TikTok yet: the TikTok publisher and the Connections button are still to be built. Record this video after they are; I will tell you when.
+5. Back on the draft card, use **Send to TikTok inbox** on another clip, and show it in TikTok's inbox.
+6. Open **Connections** and show **Disconnect**.
 
 ## What TikTok will check (from their Content Posting API rules)
 
