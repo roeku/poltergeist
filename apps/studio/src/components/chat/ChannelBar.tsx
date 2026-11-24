@@ -3,7 +3,7 @@ import { Tv } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/client/api';
-import { announceChatsChanged, CHANNELS_CHANGED } from '../shell/events';
+import { announceChatsChanged, CHANNELS_CHANGED, CHAT_CHANNEL_CHANGED } from '../shell/events';
 /** Which channel this séance belongs to; editors can move it (Req 28.5). */
 export function ChannelBar({ chatId, channelId, canEdit }: { chatId: string; channelId: string | null; canEdit: boolean }) {
   const [channels, setChannels] = useState<{ id: string; name: string }[] | null>(null);
@@ -24,6 +24,7 @@ export function ChannelBar({ chatId, channelId, canEdit }: { chatId: string; cha
     try {
       await api(`/api/chats/${chatId}`, { method: 'PATCH', json: { channelId: next || null } });
       announceChatsChanged();
+      window.dispatchEvent(new CustomEvent(CHAT_CHANNEL_CHANGED, { detail: { chatId, channelId: next || null } }));
     } catch (e) {
       setValue(before);
       toast.error(e instanceof Error ? e.message : 'Could not move the séance.');

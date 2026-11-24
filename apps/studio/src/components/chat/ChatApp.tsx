@@ -20,7 +20,7 @@ import { uploadMessage, uploadVideo } from '@/lib/client/upload';
 import type { UploadMode } from '@/lib/uploads';
 import { toast } from 'sonner';
 import { ChatActionsContext } from '../cards/ChatActions';
-import { announceChatsChanged } from '../shell/events';
+import { announceChatsChanged, CHAT_CHANNEL_CHANGED } from '../shell/events';
 import { ActionDock } from './ActionDock';
 import { Composer } from './Composer';
 import { EmptyState, type Starter } from './EmptyState';
@@ -92,6 +92,7 @@ export function ChatApp({
   autoStart,
   uploadMode,
   userId,
+  channelId,
 }: {
   chatId: string;
   initialEvents: unknown[];
@@ -102,6 +103,8 @@ export function ChatApp({
   autoStart?: boolean;
   uploadMode: UploadMode;
   userId: string;
+  /** The séance's channel; sent with every agent request so the agent reads the right style guide (Req 28.6). */
+  channelId: string | null;
 }) {
   const [input, setInput] = useState('');
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -110,7 +113,17 @@ export function ChatApp({
   const titled = useRef(initialEvents.length > 0);
   const [uploading, setUploading] = useState<number | null>(null);
 
+  const channel = useRef(channelId);
+  useEffect(() => {
+    const moved = (e: Event) => {
+      const d = (e as CustomEvent<{ chatId: string; channelId: string | null }>).detail;
+      if (d?.chatId === chatId) channel.current = d.channelId;
+    };
+    window.addEventListener(CHAT_CHANNEL_CHANGED, moved);
+    return () => window.removeEventListener(CHAT_CHANNEL_CHANGED, moved);
+  }, [chatId]);
   const agent = useEveAgent({
+    headers: (): Record<string, string> => (channel.current ? { 'x-poltergeist-channel': channel.current } : {}),
     initialEvents: initialEvents as never,
     initialSession: initialSession ?? undefined,
     resume: initialSession !== null,

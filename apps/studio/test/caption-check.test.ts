@@ -69,3 +69,11 @@ describe('scripts/sync-skills.mjs', () => {
     expect(execFileSync(process.execPath, ['scripts/sync-skills.mjs', '--check'], { cwd: new URL('../../..', import.meta.url), encoding: 'utf8' })).toMatch(/up to date/);
   });
 });
+describe('channel banned words', () => {
+  it('are refused on every platform and field, whole-word', () => {
+    const c = checkCaption('youtube', { caption: 'An INSANE twist.', title: 'Case closed', hashtags: ['mystery'] }, ['insane', 'case closed']);
+    expect(c.ok).toBe(false);
+    expect(c.issues.filter((i) => i.code === 'BANNED_WORD').map((i) => i.field).sort()).toEqual(['caption', 'title']);
+    expect(checkCaption(undefined, { caption: 'Insanely good' }, ['insane']).ok).toBe(true);
+  });
+});

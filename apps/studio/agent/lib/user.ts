@@ -42,3 +42,8 @@ export function currentWorkspace(ctx: SessionLike): string {
 export function scopeHeaders(ctx: SessionLike): Record<string, string> {
   return { 'x-poltergeist-workspace': currentWorkspace(ctx), 'x-poltergeist-user': currentUser(ctx) };
 }
+/** The séance's channel, which the channel's auth confirmed belongs to this turn's workspace, or null (unsorted). */
+export function currentChannel(ctx: SessionLike): string | null {
+  const c = ctx.session.auth.current?.attributes?.channelId;
+  return typeof c === 'string' && /^ch_[0-9a-f]{20}$/.test(c) ? c : null;
+}

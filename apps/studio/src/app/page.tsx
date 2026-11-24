@@ -55,6 +55,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       autoStart={q.try === 'sample'}
       uploadMode={uploadMode()}
       userId={viewer.workspace.id}
+      channelId={chat?.channelId ?? null}
     />
     </>
   );

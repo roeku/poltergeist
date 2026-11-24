@@ -9,7 +9,8 @@ import * as z from 'zod/v4';
 import { checkCaption } from '../../src/lib/captions/check.ts';
 import { judgeCaption, type JudgeResult } from '../../src/lib/captions/judge.ts';
 import { modelFor } from '../lib/model.ts';
-import { currentUser } from '../lib/user.ts';
+import { channelInfo } from '../lib/channel.ts';
+import { currentChannel, currentUser, currentWorkspace } from '../lib/user.ts';
 export default defineTool({
   description:
     'Check a post before you save it as a draft: length limits, hashtag count, banned words, links, and claims of measured retention. ' +
@@ -24,7 +25,8 @@ export default defineTool({
   }),
   label: { start: ({ platform }) => `Checking the ${platform === 'x' ? 'X post' : 'YouTube copy'}` },
   async execute({ platform, caption, title, hashtags, judge }, ctx) {
-    const result = checkCaption(platform, { caption, title, hashtags });
+    const channel = await channelInfo({ workspace: currentWorkspace(ctx), user: currentUser(ctx) }, currentChannel(ctx));
+    const result = checkCaption(platform, { caption, title, hashtags }, channel?.bannedWords ?? []);
     let review: JudgeResult = { judged: false, reason: judge ? 'Skipped because the rule checks found errors.' : 'Not requested.' };
     if (judge && result.ok) {
       try {

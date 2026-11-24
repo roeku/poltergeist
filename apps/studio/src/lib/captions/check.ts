@@ -69,7 +69,10 @@ const isPlatform = (p: unknown): p is CaptionPlatform => typeof p === 'string' &
  * Check a post. Fields left undefined are not checked, so a partial update can be checked on what it changes.
  * With no platform (an update that does not name one), only the platform-independent checks run.
  */
-export function checkCaption(platformIn: unknown, input: CaptionInput): CaptionCheck {
+/**
+ * `channelBanned` adds the séance channel's own banned words (Req 28.6); they apply on every platform.
+ */
+export function checkCaption(platformIn: unknown, input: CaptionInput, channelBanned: readonly string[] = []): CaptionCheck {
   const platform = isPlatform(platformIn) ? platformIn : null;
   const issues: CaptionIssue[] = [];
   const add = (code: CaptionIssueCode, severity: CaptionIssue['severity'], field: CaptionField, message: string) => issues.push({ code, severity, field, message });
@@ -90,6 +93,11 @@ export function checkCaption(platformIn: unknown, input: CaptionInput): CaptionC
     for (const c of RETENTION_CLAIMS) {
       if (c.re.test(text)) add('RETENTION_CLAIM', 'error', field, `The ${field} claims ${c.what}. Hook scores and the predicted-response signal are estimates, not measured audience behaviour. Remove the claim.`);
     }
+  }
+
+  const channelMatchers = channelBanned.filter((w) => w.trim()).map((w) => ({ word: w.trim(), re: bannedMatcher(w.trim()) }));
+  for (const { field, text } of texts) {
+    for (const m of channelMatchers) if (m.re.test(text)) add('BANNED_WORD', 'error', field, `Avoid "${m.word}": this channel's style guide bans it.`);
   }
 
   let length: CaptionCheck['length'] = null;

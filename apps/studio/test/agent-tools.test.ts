@@ -5,7 +5,7 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_TOOL_NAMES, AUTHORED_TOOLS, MEMORY_SLOTS, toolAllowed } from '../agent/lib/allowed.ts';
-import { currentUser, currentWorkspace, scopeHeaders } from '../agent/lib/user.ts';
+import { currentChannel, currentUser, currentWorkspace, scopeHeaders } from '../agent/lib/user.ts';
 import { AGENT_TOOLS, connectionTools, LONG_TOOLS, STUDIO_ONLY_TOOLS } from '../src/lib/router/allowlist.ts';
 
 describe('agent tool surface', () => {
@@ -70,5 +70,13 @@ describe('the workspace a turn runs in (Req 28.4)', () => {
     expect(() => currentWorkspace(ctx(p('u1', '../x')))).toThrow(/no workspace/);
     expect(() => currentWorkspace(ctx(p('u1', 'ws_b'), p('u1', 'ws_a')))).toThrow(/WORKSPACE_MISMATCH/);
     expect(currentWorkspace(ctx(p('u2', 'ws_a'), p('u1', 'ws_a')))).toBe('ws_a'); // a teammate continuing in the same workspace
+  });
+});
+describe('the channel a turn runs in (Req 28.6)', () => {
+  const ctx = (attributes: Record<string, unknown>) => ({ session: { auth: { current: { principalType: 'user', principalId: 'u1', attributes } } } }) as Parameters<typeof currentChannel>[0];
+  it('comes only from the auth attributes, and must look like a channel id', () => {
+    expect(currentChannel(ctx({ workspaceId: 'ws_a', channelId: 'ch_0123456789abcdef0123' }))).toBe('ch_0123456789abcdef0123');
+    expect(currentChannel(ctx({ workspaceId: 'ws_a' }))).toBeNull();
+    expect(currentChannel(ctx({ workspaceId: 'ws_a', channelId: '../x' }))).toBeNull();
   });
 });

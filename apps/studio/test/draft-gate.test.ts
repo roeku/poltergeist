@@ -25,6 +25,10 @@ describe('draft gate', () => {
     expect(denied?.reason).toMatch(/link in bio/);
     expect(await draftGate('social__create_draft', { platform: 'youtube', caption: 'Fine copy' }, unreadable)).toMatchObject({ type: 'denied', reason: /needs a title/ });
   });
+  it("refuses the séance channel's banned words too", async () => {
+    expect(await draftGate('social__create_draft', good, unreadable)).toBeUndefined();
+    expect(await draftGate('social__create_draft', good, unreadable, undefined, ['first second'])).toMatchObject({ type: 'denied', reason: /channel's style guide/ });
+  });
   it('checks an update merged with the saved draft, on its platform', async () => {
     const x = saved({ platform: 'x', caption: 'short', hashtags: ['a', 'b'], title: null });
     expect(await draftGate('social__update_draft', { draft_id: 'd', caption: 'y'.repeat(275) }, x)).toMatchObject({ type: 'denied', reason: /weighted characters/ });

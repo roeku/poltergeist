@@ -17,7 +17,8 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : und
 const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 
-export async function draftGate(toolName: string, toolInput: Record<string, unknown> | undefined, readDraft: DraftReader, signal?: AbortSignal): Promise<GateDecision> {
+/** `channelBanned` is the séance channel's banned words (Req 28.6), on top of the platform's. */
+export async function draftGate(toolName: string, toolInput: Record<string, unknown> | undefined, readDraft: DraftReader, signal?: AbortSignal, channelBanned: readonly string[] = []): Promise<GateDecision> {
   if (!DRAFT_TOOLS.has(toolName)) return undefined;
   const input = toolInput ?? {};
   let platform: unknown = input.platform;
@@ -37,6 +38,6 @@ export async function draftGate(toolName: string, toolInput: Record<string, unkn
       };
     }
   }
-  const result = checkCaption(platform, post);
+  const result = checkCaption(platform, post, channelBanned);
   return result.ok ? undefined : { type: 'denied', reason: captionRefusal(result) };
 }

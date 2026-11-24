@@ -5,3 +5,5 @@ export const announceChatsChanged = () => window.dispatchEvent(new Event(CHATS_C
 export const WORKSPACES_CHANGED = 'poltergeist:workspaces-changed';
 /** Tells the sidebar that channels were added, renamed or removed. */
 export const CHANNELS_CHANGED = 'poltergeist:channels-changed';
+/** A séance moved to another channel; detail is { chatId, channelId }. */
+export const CHAT_CHANNEL_CHANGED = 'poltergeist:chat-channel-changed';
