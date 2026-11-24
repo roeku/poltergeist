@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises';
+import { accountFor, type Account } from '../auth/accounts.ts';
 import { getAccessToken } from '../auth/tokens.ts';
 import type { AppContext } from '../context.ts';
 import type { DraftRow } from '../domain/drafts.ts';
@@ -18,6 +19,12 @@ export class XPublisher implements Publisher {
     this.pollMs = pollMs;
   }
 
+  /** The account the draft posts as. A draft records the platform's account id. */
+  private accountOf(d: DraftRow): Account {
+    const a = accountFor(this.ctx, d.platform, d.account_id);
+    if (!a) throw new PublishFailure('auth', 'account_missing', 'The account this draft posts to is no longer connected. Reconnect it, or change the draft.');
+    return a;
+  }
   private url(path: string) {
     return `${this.ctx.endpoints.xApi}${path}`;
   }
@@ -28,14 +35,14 @@ export class XPublisher implements Publisher {
   }
 
   private ref(d: DraftRow, id: string): PostRef {
-    const handle = this.ctx.account('x')?.handle?.replace(/^@/, '');
+    const handle = accountFor(this.ctx, 'x', d.account_id)?.handle?.replace(/^@/, '');
     return { platformPostId: id, url: `https://x.com/${handle ?? 'i'}/status/${id}`, dryRun: false };
   }
 
   async publish(d: DraftRow, c: PublishCtx): Promise<PostRef> {
     const cp = { ...c.checkpoint } as Record<string, unknown>;
     if (typeof cp.post_id === 'string') return this.ref(d, cp.post_id);
-    const token = await getAccessToken(this.ctx, 'x', c.signal);
+    const token = await getAccessToken(this.ctx, this.accountOf(d).id, c.signal);
 
     let mediaId = typeof cp.media_id === 'string' && cp.media_ready === true ? cp.media_id : undefined;
     if (!mediaId) {
@@ -108,7 +115,7 @@ export class XPublisher implements Publisher {
   async reconcile(d: DraftRow, cp: Record<string, unknown>): Promise<PostRef | null> {
     if (typeof cp.post_id === 'string') return this.ref(d, cp.post_id);
     if (typeof cp.posting_started_at !== 'number') return null;
-    const token = await getAccessToken(this.ctx, 'x');
+    const token = await getAccessToken(this.ctx, this.accountOf(d).id);
     const res = await this.call(`/2/users/${encodeURIComponent(d.account_id)}/tweets?max_results=10&tweet.fields=created_at`, token, { method: 'GET', signal: AbortSignal.timeout(30_000) });
     const tweets = ((await res.json()) as { data?: { id: string; text: string; created_at: string }[] }).data ?? [];
     const want = composeXText(d.caption, d.hashtags);

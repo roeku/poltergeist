@@ -145,6 +145,22 @@ describe('live YouTube metrics', () => {
     expect(h.api.count('/v2/reports')).toBe(1); // none for the fresh post
   });
 
+  it('reads each post with the token of the account it was published as (Req 29.1)', async () => {
+    h = await harness();
+    h.social.connect('youtube', { accountId: 'UCone', token: 'tok_one' });
+    h.social.connect('youtube', { accountId: 'UCtwo', token: 'tok_two' });
+    h.social.addPost({ platform: 'youtube', publishedAt: T0 - 2 * HOUR, postId: 'vA', accountId: 'UCone' });
+    h.social.addPost({ platform: 'youtube', publishedAt: T0 - 2 * HOUR, postId: 'vB', accountId: 'UCtwo' });
+    h.api.videos.vA = { viewCount: '1', likeCount: '0', commentCount: '0' };
+    h.api.videos.vB = { viewCount: '2', likeCount: '0', commentCount: '0' };
+    const r = await fetchMetrics(h.ctx, input(), sig);
+    expect(r.errors).toEqual([]);
+    const byToken = (t: string) => h.api.requests.filter((q) => q.url.includes('/youtube/v3/videos') && q.authorization === `Bearer ${t}`).map((q) => q.url);
+    expect(byToken('tok_one').join()).toContain('vA');
+    expect(byToken('tok_one').join()).not.toContain('vB');
+    expect(byToken('tok_two').join()).toContain('vB');
+  });
+
   it('keeps Data API numbers when the Analytics API is unavailable', async () => {
     h = await harness();
     h.social.connect('youtube');

@@ -50,90 +50,87 @@ export class TokenEndpointError extends Error {
 }
 
 interface Row {
-  account_id: string;
+  id: string;
+  platform: Platform;
+  external_id: string;
   state: 'connected' | 'NEEDS_REAUTH';
   access_token_enc: Buffer | null;
   refresh_token_enc: Buffer | null;
   expires_at: number | null;
 }
-
-const readRow = (ctx: AppContext, platform: Platform) =>
-  ctx.db.prepare('SELECT account_id, state, access_token_enc, refresh_token_enc, expires_at FROM connections WHERE platform=?').get(platform) as Row | undefined;
-
-export function markNeedsReauth(ctx: AppContext, platform: Platform): void {
-  ctx.db.prepare("UPDATE connections SET state='NEEDS_REAUTH', updated_at=? WHERE platform=?").run(ctx.now(), platform);
+const readRow = (ctx: AppContext, accountId: string) =>
+  ctx.db.prepare('SELECT id, platform, external_id, state, access_token_enc, refresh_token_enc, expires_at FROM accounts WHERE id=?').get(accountId) as Row | undefined;
+export function markNeedsReauth(ctx: AppContext, accountId: string): void {
+  ctx.db.prepare("UPDATE accounts SET state='NEEDS_REAUTH', updated_at=? WHERE id=?").run(ctx.now(), accountId);
 }
-
 const inflight = new Map<string, Promise<string>>();
-
-/** Returns a valid access token, refreshing it first when it expires within 5 minutes. Never returned through any tool. */
-export async function getAccessToken(ctx: AppContext, platform: Platform, signal?: AbortSignal, force = false): Promise<string> {
-  const key = `${ctx.db.name}:${platform}`;
+/** Returns a valid access token for one account, refreshing it first when it expires within 5 minutes. Never returned through any tool. */
+export async function getAccessToken(ctx: AppContext, accountId: string, signal?: AbortSignal, force = false): Promise<string> {
+  const key = `${ctx.db.name}:${accountId}`;
   const existing = inflight.get(key);
   if (existing) return existing;
-  const p = doGetAccessToken(ctx, platform, signal, force).finally(() => inflight.delete(key));
+  const p = doGetAccessToken(ctx, accountId, signal, force).finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
 }
-
-async function doGetAccessToken(ctx: AppContext, platform: Platform, signal: AbortSignal | undefined, force: boolean): Promise<string> {
-  const row = readRow(ctx, platform);
-  if (!row || row.state !== 'connected' || !row.access_token_enc) throw new ToolError('AUTH_REQUIRED', `${platform} is not connected`, { platform });
+async function doGetAccessToken(ctx: AppContext, accountId: string, signal: AbortSignal | undefined, force: boolean): Promise<string> {
+  const row = readRow(ctx, accountId);
+  if (!row || row.state !== 'connected' || !row.access_token_enc) throw new ToolError('AUTH_REQUIRED', 'That account is not connected', { account_id: accountId });
+  const platform = row.platform;
   const vault = getVault(ctx);
   let access: string;
   try {
-    access = vault.decrypt(row.access_token_enc, PURPOSE, aad(platform, row.account_id));
+    access = vault.decrypt(row.access_token_enc, PURPOSE, aad(platform, row.external_id));
   } catch {
-    markNeedsReauth(ctx, platform);
-    throw new ToolError('AUTH_REQUIRED', `Stored ${platform} credentials cannot be read. Reconnect the account.`, { platform });
+    markNeedsReauth(ctx, accountId);
+    throw new ToolError('AUTH_REQUIRED', `Stored ${platform} credentials cannot be read. Reconnect the account.`, { platform, account_id: accountId });
   }
   const expiring = row.expires_at !== null && row.expires_at - ctx.now() < REFRESH_WINDOW_MS;
   if (!expiring && !force) return access;
-
   const provider = providerOf(ctx, platform);
   if (!row.refresh_token_enc || !provider.clientId) {
     if (!expiring) return access;
-    markNeedsReauth(ctx, platform);
-    throw new ToolError('AUTH_REQUIRED', `${platform} session expired. Reconnect the account.`, { platform });
+    markNeedsReauth(ctx, accountId);
+    throw new ToolError('AUTH_REQUIRED', `${platform} session expired. Reconnect the account.`, { platform, account_id: accountId });
   }
   try {
-    const refresh = vault.decrypt(row.refresh_token_enc, PURPOSE, aad(platform, row.account_id));
+    const refresh = vault.decrypt(row.refresh_token_enc, PURPOSE, aad(platform, row.external_id));
     const t = await tokenRequest(ctx, provider, { grant_type: 'refresh_token', refresh_token: refresh }, signal);
-    storeTokens(ctx, platform, row.account_id, t, refresh);
+    storeTokens(ctx, accountId, t, refresh);
     return t.access_token;
   } catch (e) {
     // Another process may have refreshed already (refresh tokens can rotate).
-    const again = readRow(ctx, platform);
+    const again = readRow(ctx, accountId);
     if (again?.access_token_enc && again.expires_at && again.expires_at - ctx.now() >= REFRESH_WINDOW_MS && again.state === 'connected') {
-      return vault.decrypt(again.access_token_enc, PURPOSE, aad(platform, again.account_id));
+      return vault.decrypt(again.access_token_enc, PURPOSE, aad(platform, again.external_id));
     }
     if (signal?.aborted) throw e;
-    markNeedsReauth(ctx, platform);
-    throw new ToolError('AUTH_REQUIRED', `Refreshing ${platform} credentials failed. Reconnect the account.`, { platform });
+    markNeedsReauth(ctx, accountId);
+    throw new ToolError('AUTH_REQUIRED', `Refreshing ${platform} credentials failed. Reconnect the account.`, { platform, account_id: accountId });
   }
 }
-
-export function storeTokens(ctx: AppContext, platform: Platform, accountId: string, t: TokenResponse, previousRefresh?: string): void {
+export function storeTokens(ctx: AppContext, accountId: string, t: TokenResponse, previousRefresh?: string): void {
+  const row = readRow(ctx, accountId);
+  if (!row) throw new ToolError('NOT_FOUND', 'Unknown account', { account_id: accountId });
   const vault = getVault(ctx);
-  const a = aad(platform, accountId);
+  const a = aad(row.platform, row.external_id);
   const refresh = t.refresh_token ?? previousRefresh;
   ctx.db
-    .prepare("UPDATE connections SET access_token_enc=?, refresh_token_enc=?, expires_at=?, scopes=COALESCE(?, scopes), state='connected', updated_at=? WHERE platform=?")
+    .prepare("UPDATE accounts SET access_token_enc=?, refresh_token_enc=?, expires_at=?, scopes=COALESCE(?, scopes), state='connected', updated_at=? WHERE id=?")
     .run(
       vault.encrypt(t.access_token, PURPOSE, a),
       refresh ? vault.encrypt(refresh, PURPOSE, a) : null,
       t.expires_in ? ctx.now() + t.expires_in * 1000 : null,
       t.scope ?? null,
       ctx.now(),
-      platform,
+      accountId,
     );
 }
-
-export function readRefreshToken(ctx: AppContext, platform: Platform): string | undefined {
-  const row = readRow(ctx, platform);
+export function readRefreshToken(ctx: AppContext, accountId: string): string | undefined {
+  const row = readRow(ctx, accountId);
   if (!row?.refresh_token_enc) return undefined;
   try {
-    return getVault(ctx).decrypt(row.refresh_token_enc, PURPOSE, aad(platform, row.account_id));
+    return getVault(ctx).decrypt(row.refresh_token_enc, PURPOSE, aad(row.platform, row.external_id));
   } catch {
     return undefined;
   }

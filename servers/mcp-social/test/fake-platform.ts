@@ -12,6 +12,8 @@ export class FakePlatform {
   server!: Server;
   base = '';
   requests: Recorded[] = [];
+  /** The channel the next YouTube sign-in belongs to. */
+  youtubeChannel = { id: 'UCghost', title: 'Ghost Channel' };
   /** Per-route overrides: return a response spec to short-circuit the default handler. */
   override: (r: Recorded) => { status: number; body?: unknown; headers?: Record<string, string> } | undefined = () => undefined;
   tokenCounter = 0;
@@ -64,7 +66,7 @@ export class FakePlatform {
     }
     if (m === 'POST' && (u === '/2/oauth2/revoke' || u.startsWith('/g/revoke'))) return { status: 200, body: {} };
     if (m === 'GET' && u === '/2/users/me') return { status: 200, body: { data: { id: '42', username: 'ghost' } } };
-    if (m === 'GET' && u.startsWith('/youtube/v3/channels')) return { status: 200, body: { items: [{ id: 'UCghost', snippet: { title: 'Ghost Channel' } }] } };
+    if (m === 'GET' && u.startsWith('/youtube/v3/channels')) return { status: 200, body: { items: [{ id: this.youtubeChannel.id, snippet: { title: this.youtubeChannel.title } }] } };
     // --- X ---
     if (m === 'POST' && u === '/2/media/upload/initialize') return { status: 200, body: { data: { id: 'media_1' } } };
     if (m === 'POST' && /^\/2\/media\/upload\/[^/]+\/append$/.test(u)) {

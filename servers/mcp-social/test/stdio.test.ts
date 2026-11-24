@@ -133,11 +133,13 @@ describe('stdout purity', () => {
     child.stdout.on('data', (d) => (out += d));
     const send = (m: object) => child.stdin.write(JSON.stringify(m) + '\n');
     send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'r', version: '0' } } });
-    await new Promise((r) => setTimeout(r, 500));
+    for (const until = Date.now() + 20_000; !out.includes('"id":1') && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_draft', arguments: { draft_id: 'd_0000000000' } } });
-    await new Promise((r) => setTimeout(r, 1000));
+    // Wait for the three answers rather than a fixed time: a busy machine can be slow to start the server.
+    const until = Date.now() + 20_000;
+    while (out.split('\n').filter(Boolean).length < 3 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     child.kill();
     const lines = out.split('\n').filter(Boolean);
     expect(lines.length).toBeGreaterThanOrEqual(3);

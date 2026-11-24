@@ -71,7 +71,8 @@ export function saveApp(ctx: AppContext, platform: Platform, clientId: string, c
          ON CONFLICT(platform) DO UPDATE SET client_id=excluded.client_id, client_secret_enc=excluded.client_secret_enc, updated_at=excluded.updated_at`,
       )
       .run(platform, id, secretEnc, ctx.now());
-    if (before?.client_id && before.client_id !== id) ctx.db.prepare('DELETE FROM connections WHERE platform = ?').run(platform);
+    // A different app cannot use tokens issued to the old one: its accounts must sign in again.
+    if (before?.client_id && before.client_id !== id) ctx.db.prepare('DELETE FROM accounts WHERE platform = ?').run(platform);
   })();
 }
 

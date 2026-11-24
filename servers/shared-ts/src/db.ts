@@ -6,6 +6,8 @@ export type Db = Database.Database;
 export interface Migration {
   version: number;
   sql: string;
+  /** Run with foreign keys off (for table rebuilds). References are checked before the migration commits. */
+  foreignKeysOff?: boolean;
 }
 
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
@@ -52,16 +54,27 @@ export function openAndMigrate(path: string, migrations: Migration[]): Db {
     if (current > latest) throw new Error(`database is newer (v${current}) than this server (v${latest})`);
     for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
       if (m.version <= current) continue;
-      retryWhileLocked(() =>
-        db
-          .transaction(() => {
-            const now = db.pragma('user_version', { simple: true }) as number;
-            if (now >= m.version) return; // another process applied it while we waited for the lock
-            db.exec(m.sql);
-            db.pragma(`user_version = ${Number(m.version)}`);
-          })
-          .immediate(),
-      );
+      // A table rebuild (SQLite's documented procedure) needs foreign keys off, which only changes outside a
+      // transaction. The migration must leave every reference valid: it is checked before the commit.
+      if (m.foreignKeysOff) db.pragma('foreign_keys = OFF');
+      try {
+        retryWhileLocked(() =>
+          db
+            .transaction(() => {
+              const now = db.pragma('user_version', { simple: true }) as number;
+              if (now >= m.version) return; // another process applied it while we waited for the lock
+              db.exec(m.sql);
+              if (m.foreignKeysOff) {
+                const broken = db.pragma('foreign_key_check') as unknown[];
+                if (broken.length) throw new Error(`migration ${m.version} left ${broken.length} broken foreign key reference(s)`);
+              }
+              db.pragma(`user_version = ${Number(m.version)}`);
+            })
+            .immediate(),
+        );
+      } finally {
+        if (m.foreignKeysOff) db.pragma('foreign_keys = ON');
+      }
     }
     if (path !== ':memory:') chmodSync(path, 0o600);
   } catch (e) {

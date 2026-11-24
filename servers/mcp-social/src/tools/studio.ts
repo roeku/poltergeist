@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { ToolError, defineTool } from '@poltergeist/shared';
 import { approveWithToken } from '../approval.ts';
+import { ACCOUNT_ID_RE, listAccounts } from '../auth/accounts.ts';
 import { authBegin, authComplete, connectionRefresh, disconnect } from '../auth/oauth.ts';
 import type { AppContext } from '../context.ts';
 import { draftResult, platformSchema, toDraftOut } from './schemas.ts';
@@ -41,11 +42,11 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     {
       description: 'Finish the OAuth flow with the state and code from the callback. Validates state, exchanges the code, stores encrypted tokens.',
       input: z.object({ state: z.string().min(10).max(500), code: z.string().min(1).max(4000) }).strict(),
-      output: z.object({ type: z.literal('connection'), platform: platformSchema, handle: z.string(), state: z.literal('connected') }),
+      output: z.object({ type: z.literal('connection'), platform: platformSchema, account_id: z.string(), handle: z.string(), state: z.literal('connected') }),
     },
     async (a, tool) => {
       const r = await authComplete(ctx, a, tool.signal);
-      return { type: 'connection' as const, platform: r.platform, handle: r.handle, state: 'connected' as const };
+      return { type: 'connection' as const, platform: r.platform, account_id: r.accountId, handle: r.handle, state: 'connected' as const };
     },
   );
 
@@ -53,24 +54,27 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     server,
     'disconnect',
     {
-      description: 'Disconnect a platform: revoke tokens where supported and delete them locally.',
-      input: z.object({ platform: platformSchema }).strict(),
-      output: z.object({ type: z.literal('disconnected'), platform: platformSchema, revoked: z.boolean() }),
+      description: 'Disconnect one account: revoke its tokens where supported and delete them locally.',
+      input: z.object({ account_id: z.string().regex(ACCOUNT_ID_RE) }).strict(),
+      output: z.object({ type: z.literal('disconnected'), platform: platformSchema, account_id: z.string(), revoked: z.boolean() }),
     },
-    async (a, tool) => ({ type: 'disconnected' as const, platform: a.platform, revoked: (await disconnect(ctx, a.platform, tool.signal)).revoked }),
+    async (a, tool) => {
+      const r = await disconnect(ctx, a.account_id, tool.signal);
+      return { type: 'disconnected' as const, platform: r.platform, account_id: a.account_id, revoked: r.revoked };
+    },
   );
 
   defineTool(
     server,
     'connection_refresh',
     {
-      description: 'Refresh the access token so other servers can make read calls.',
-      input: z.object({ platform: platformSchema }).strict(),
-      output: z.object({ type: z.literal('refreshed'), platform: platformSchema }),
+      description: "Refresh one account's access token so other servers can make read calls.",
+      input: z.object({ account_id: z.string().regex(ACCOUNT_ID_RE) }).strict(),
+      output: z.object({ type: z.literal('refreshed'), account_id: z.string() }),
     },
     async (a, tool) => {
-      await connectionRefresh(ctx, a.platform, tool.signal);
-      return { type: 'refreshed' as const, platform: a.platform };
+      await connectionRefresh(ctx, a.account_id, tool.signal);
+      return { type: 'refreshed' as const, account_id: a.account_id };
     },
   );
 
@@ -79,7 +83,8 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     /** False for X while live X posting is off. */
     available: z.boolean(),
     app: z.object({ source: z.enum(['env', 'saved', 'bundled', 'none']), client_id_hint: z.string().nullable(), has_secret: z.boolean() }),
-    account: z.object({ state: z.enum(['connected', 'NEEDS_REAUTH']).nullable(), handle: z.string().nullable() }),
+    /** Every connected account on the platform (Req 29.1). */
+    accounts: z.array(z.object({ id: z.string(), state: z.enum(['connected', 'NEEDS_REAUTH']), handle: z.string().nullable(), live: z.boolean() })),
     simulate: z.boolean(),
     forced_simulation: z.boolean(),
     live: z.boolean(),
@@ -87,13 +92,12 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
   });
   const setupOf = (platform: 'x' | 'youtube'): z.infer<typeof setupOut> => {
     const p = providerOf(ctx, platform);
-    const a = ctx.account(platform);
     const source = appSource(ctx, platform);
     return {
       platform,
       available: platform === 'youtube' || ctx.xLive,
       app: { source, client_id_hint: p.clientId ? `…${p.clientId.slice(-6)}` : null, has_secret: Boolean(source === 'saved' ? storedApp(ctx, platform).clientSecret : p.clientSecret) },
-      account: { state: a?.state ?? null, handle: a?.handle ?? null },
+      accounts: listAccounts(ctx, platform).map((a) => ({ id: a.id, state: a.state, handle: a.handle, live: !ctx.selectPublisher(platform, a.externalId).dryRun })),
       simulate: simulating(ctx, platform),
       forced_simulation: ctx.forcedSimulation,
       live: !ctx.selectPublisher(platform).dryRun,
@@ -105,7 +109,7 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     server,
     'setup_status',
     {
-      description: 'How each platform is set up: whose app credentials apply (never the values), the connected account, and whether posts go out for real.',
+      description: 'How each platform is set up: whose app credentials apply (never the values), the connected accounts, and whether posts go out for real.',
       input: z.object({}).strict(),
       output: z.object({ type: z.literal('setup_status'), demo: z.boolean(), platforms: z.array(setupOut) }),
     },

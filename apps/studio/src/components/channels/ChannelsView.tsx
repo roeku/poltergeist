@@ -112,6 +112,57 @@ function ChannelForm({ initial, canEdit, busy, onSave, onDelete, submitLabel }: 
   );
 }
 
+
+const PLATFORM_LABEL: Record<string, string> = { youtube: 'YouTube', x: 'X', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
+/** The connected accounts a channel posts to (Req 29.1). Accounts are connected on the Connections page. */
+function ChannelAccounts({ channel, canEdit, onSaved }: { channel: Channel; canEdit: boolean; onSaved: () => void }) {
+  const [options, setOptions] = useState<{ id: string; platform: string; handle: string | null }[] | null>(null);
+  const [picked, setPicked] = useState(() => new Set(channel.accounts.map((a) => a.accountId)));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<{ platforms: { platform: string; accounts: { id: string; handle: string | null }[] }[] }>('/api/connections')
+      .then((r) => setOptions(r.platforms.flatMap((p) => p.accounts.map((a) => ({ id: a.id, platform: p.platform, handle: a.handle })))))
+      .catch(() => setOptions([]));
+  }, []);
+  if (!options) return null;
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/channels/${channel.id}/accounts`, { method: 'PUT', json: { accountIds: [...picked] } });
+      toast.success('Accounts saved');
+      onSaved();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="mt-6 space-y-2 border-t border-border pt-4" disabled={!canEdit || busy}>
+      <legend className="text-sm font-medium">Accounts this channel posts to</legend>
+      {options.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No accounts are connected in this workspace yet. Connect them on the <a className="underline" href="/connections">Connections</a> page.</p>
+      ) : (
+        <ul className="space-y-1.5 text-sm">
+          {options.map((o) => (
+            <li key={o.id}>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={picked.has(o.id)} onChange={(e) => setPicked((prev) => { const n = new Set(prev); if (e.target.checked) n.add(o.id); else n.delete(o.id); return n; })} />
+                <span className="text-muted-foreground">{PLATFORM_LABEL[o.platform] ?? o.platform}</span> {o.handle ?? o.id}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit && options.length > 0 && (
+        <Button type="button" size="sm" variant="outline" onClick={() => void save()} className="gap-1.5">
+          <Save /> Save accounts
+        </Button>
+      )}
+    </fieldset>
+  );
+}
+
 /** Channels of the current workspace (Req 28.5). Owners create and edit them; everyone else reads. */
 export function ChannelsView() {
   const [data, setData] = useState<{ channels: Channel[]; canEdit: boolean } | null>(null);
@@ -180,6 +231,7 @@ export function ChannelsView() {
                       void run(() => api(`/api/channels/${c.id}`, { method: 'DELETE' }), `${c.name} deleted`).then((ok) => ok && setOpenId(null));
                     }}
                   />
+                  <ChannelAccounts channel={c} canEdit={data.canEdit} onSaved={load} />
                 </div>
               )}
             </li>

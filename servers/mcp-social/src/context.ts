@@ -4,6 +4,7 @@ import { ToolError, type Db, type Vault } from '@poltergeist/shared';
 import { limitsFromEnv, type LimitConfig, type Platform } from './domain/limits.ts';
 import { hasCredentials } from './auth/providers.ts';
 import { providerOf, simulating } from './auth/setup.ts';
+import { accountFor, listAccounts } from './auth/accounts.ts';
 import { DryRunPublisher } from './platforms/dryrun.ts';
 import { XPublisher } from './platforms/x.ts';
 import { YouTubePublisher } from './platforms/youtube.ts';
@@ -32,17 +33,11 @@ export interface AppContext {
   endpoints: Endpoints;
   oauthRedirectBase: string;
   vault?: Vault;
-  /** Chooses a publisher for a platform. Returns dry-run unless live credentials exist. */
-  selectPublisher(platform: Platform): Publisher;
-  /** Handle or account id of the connected account, or undefined when none. */
-  account(platform: Platform): { accountId: string; handle: string | null; state: 'connected' | 'NEEDS_REAUTH' } | undefined;
-}
-
-export function accountFromDb(db: Db, platform: Platform) {
-  const r = db.prepare('SELECT account_id, handle, state FROM connections WHERE platform = ?').get(platform) as
-    | { account_id: string | null; handle: string | null; state: 'connected' | 'NEEDS_REAUTH' }
-    | undefined;
-  return r?.account_id ? { accountId: r.account_id, handle: r.handle, state: r.state } : undefined;
+  /**
+   * Chooses a publisher. With an account (the platform's account id, as drafts record it), live only if that account is
+   * connected; without one, live if any account on the platform is. Dry-run otherwise.
+   */
+  selectPublisher(platform: Platform, externalId?: string): Publisher;
 }
 
 export function buildContext(
@@ -70,8 +65,7 @@ export function buildContext(
     fetch: overrides.fetch ?? fetch,
     endpoints: overrides.endpoints ?? DEFAULT_ENDPOINTS,
     oauthRedirectBase: env.POLTERGEIST_OAUTH_REDIRECT_BASE ?? 'http://127.0.0.1:3000',
-    selectPublisher: overrides.selectPublisher ?? ((p) => selectPublisher(ctx, p, forceDry)),
-    account: (p) => accountFromDb(db, p),
+    selectPublisher: overrides.selectPublisher ?? ((p, ext) => selectPublisher(ctx, p, forceDry, ext)),
   };
   return ctx;
 }
@@ -80,10 +74,10 @@ export function buildContext(
  * Live publisher only when not forced to dry-run, client credentials exist, the account is connected,
  * and the person has not chosen to keep simulating this platform.
  */
-function selectPublisher(ctx: AppContext, platform: Platform, forceDry: boolean): Publisher {
+function selectPublisher(ctx: AppContext, platform: Platform, forceDry: boolean, externalId?: string): Publisher {
   const provider = providerOf(ctx, platform);
-  const acct = ctx.account(platform);
-  if (forceDry || (platform === 'x' && !ctx.xLive) || !hasCredentials(provider) || !acct || simulating(ctx, platform)) return new DryRunPublisher(platform);
+  const connected = externalId !== undefined ? accountFor(ctx, platform, externalId)?.state === 'connected' : listAccounts(ctx, platform).some((a) => a.state === 'connected');
+  if (forceDry || (platform === 'x' && !ctx.xLive) || !hasCredentials(provider) || !connected || simulating(ctx, platform)) return new DryRunPublisher(platform);
   return platform === 'x' ? new XPublisher(ctx) : new YouTubePublisher(ctx);
 }
 

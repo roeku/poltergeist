@@ -27,14 +27,14 @@ describe('authorize url check', () => {
 describe('setupStatus', () => {
   it('maps the studio server answer, asks only the studio-role server, and reports an unavailable server', async () => {
     const calls: string[] = [];
-    const raw = { platform: 'x', available: true, app: { source: 'saved', client_id_hint: '…abc123', has_secret: true }, account: { state: 'connected', handle: '@ghost' }, simulate: false, forced_simulation: false, live: true, redirect_uri: 'http://127.0.0.1:3000/auth/callback/x' };
-    const ok = { call: async (server: string) => (calls.push(server), { ok: true as const, data: { demo: false, platforms: [raw, { platform: 'youtube', app: {}, account: {}, live: 'yes' }] } }) };
+    const raw = { platform: 'x', available: true, app: { source: 'saved', client_id_hint: '…abc123', has_secret: true }, accounts: [{ id: 'acct_00000000000000a1', state: 'connected', handle: '@ghost', live: true }, { id: 'bad id', state: 'connected', handle: 'dropped' }], simulate: false, forced_simulation: false, live: true, redirect_uri: 'http://127.0.0.1:3000/auth/callback/x' };
+    const ok = { call: async (server: string) => (calls.push(server), { ok: true as const, data: { demo: false, platforms: [raw, { platform: 'youtube', app: {}, accounts: 'nope', live: 'yes' }] } }) };
     const r = await setupStatus(ok);
     expect(calls).toEqual(['social-studio']);
     expect(r).toMatchObject({ ok: true, demo: false });
     if (!r.ok) throw new Error('expected ok');
-    expect(r.platforms[0]).toEqual({ platform: 'x', available: true, app: { source: 'saved', clientIdHint: '…abc123', hasSecret: true }, account: { state: 'connected', handle: '@ghost' }, simulate: false, forcedSimulation: false, live: true, redirectUri: raw.redirect_uri });
-    expect(r.platforms[1]).toMatchObject({ available: false, app: { source: 'none', hasSecret: false }, account: { state: null }, live: false });
+    expect(r.platforms[0]).toEqual({ platform: 'x', available: true, app: { source: 'saved', clientIdHint: '…abc123', hasSecret: true }, accounts: [{ id: 'acct_00000000000000a1', state: 'connected', handle: '@ghost', live: true }], account: { state: 'connected', handle: '@ghost' }, simulate: false, forcedSimulation: false, live: true, redirectUri: raw.redirect_uri });
+    expect(r.platforms[1]).toMatchObject({ available: false, app: { source: 'none', hasSecret: false }, accounts: [], account: { state: null }, live: false });
     expect(toSetup({ app: { source: 'bundled' } }).app.source).toBe('bundled'); // anything odd reads as not live
     const down = { call: async () => ({ ok: false as const, error: { code: 'SERVER_UNAVAILABLE', message: 'down' } }) };
     expect(await setupStatus(down as never)).toEqual({ ok: false, status: 503, code: 'SERVER_UNAVAILABLE', message: 'down' });

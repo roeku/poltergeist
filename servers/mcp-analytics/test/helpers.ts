@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -27,7 +28,7 @@ export class SocialFixture {
   path = join(this.dir, 'social.db');
   db: Db = openAndMigrate(this.path, SOCIAL_MIGRATIONS);
 
-  addPost(o: { platform?: Platform; publishedAt: number; dryRun?: boolean; postId?: string; clipId?: string; caption?: string; id?: string }) {
+  addPost(o: { platform?: Platform; publishedAt: number; dryRun?: boolean; postId?: string; clipId?: string; caption?: string; id?: string; accountId?: string }) {
     const id = o.id ?? newDraftId();
     const platform = o.platform ?? 'x';
     this.db
@@ -35,18 +36,22 @@ export class SocialFixture {
         `INSERT INTO drafts (id, clip_id, clip_path, clip_sha256, platform, account_id, caption, hashtags, title, privacy, state, rev, content_hash, idempotency_key, created_at, updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,'PUBLISHED',1,'h',?,?,?)`,
       )
-      .run(id, o.clipId ?? `clip_${id}`, '/x.mp4', 'sha', platform, 'acct', o.caption ?? `caption for ${id}`, '["spooky"]', platform === 'youtube' ? 'A title' : null, 'private', `idem_${id}`, o.publishedAt, o.publishedAt);
+      .run(id, o.clipId ?? `clip_${id}`, '/x.mp4', 'sha', platform, o.accountId ?? 'acct1', o.caption ?? `caption for ${id}`, '["spooky"]', platform === 'youtube' ? 'A title' : null, 'private', `idem_${id}`, o.publishedAt, o.publishedAt);
     this.db
       .prepare('INSERT INTO posts (draft_id, platform, platform_post_id, url, published_at, dry_run) VALUES (?,?,?,?,?,?)')
       .run(id, platform, o.postId ?? `post_${id}`, `https://example.test/${id}`, o.publishedAt, o.dryRun ? 1 : 0);
     return { id, postId: o.postId ?? `post_${id}`, platform };
   }
 
-  connect(platform: Platform, o: { token?: string; expiresAt?: number | null; state?: 'connected' | 'NEEDS_REAUTH' } = {}) {
+  connect(platform: Platform, o: { token?: string; expiresAt?: number | null; state?: 'connected' | 'NEEDS_REAUTH'; accountId?: string } = {}) {
+    const accountId = o.accountId ?? 'acct1';
     const vault = createVault({ POLTERGEIST_SECRET_KEY: SECRET });
     this.db
-      .prepare('INSERT OR REPLACE INTO connections (platform, account_id, handle, state, access_token_enc, refresh_token_enc, expires_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(platform, 'acct1', '@ghost', o.state ?? 'connected', vault.encrypt(o.token ?? `tok_${platform}`, TOKEN_PURPOSE, tokenAad(platform, 'acct1')), vault.encrypt('refresh-secret', TOKEN_PURPOSE, tokenAad(platform, 'acct1')), o.expiresAt === undefined ? T0 + 10 * HOUR : o.expiresAt, T0);
+      .prepare(
+        `INSERT INTO accounts (id, platform, external_id, handle, state, access_token_enc, refresh_token_enc, expires_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(platform, external_id) DO UPDATE SET state=excluded.state, access_token_enc=excluded.access_token_enc, expires_at=excluded.expires_at`,
+      )
+      .run(`acct_${createHash('sha256').update(`${platform}:${accountId}`).digest('hex').slice(0, 16)}`, platform, accountId, '@ghost', o.state ?? 'connected', vault.encrypt(o.token ?? `tok_${platform}`, TOKEN_PURPOSE, tokenAad(platform, accountId)), vault.encrypt('refresh-secret', TOKEN_PURPOSE, tokenAad(platform, accountId)), o.expiresAt === undefined ? T0 + 10 * HOUR : o.expiresAt, T0, T0);
   }
 }
 

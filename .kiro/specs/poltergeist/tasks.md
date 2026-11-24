@@ -331,7 +331,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 38.2 `get_channel` tool, channel in `clientContext`, channel banned words in the caption check, preferences per channel.
     - _Requirements: 28.6_
 - [ ] 39. Accounts and publishing
-  - [ ] 39.1 Many accounts per platform in `mcp-social`, `account_id` on drafts, Connections lists accounts with Add account, channels link accounts.
+  - [x] 39.1 Many accounts per platform in `mcp-social`, `account_id` on drafts, Connections lists accounts with Add account, channels link accounts.
     - _Requirements: 29.1, 29.3_
   - [ ] 39.2 Scheduling: publish now or at a time, cron route, limits, cancel.
     - _Requirements: 29.4, 29.5_

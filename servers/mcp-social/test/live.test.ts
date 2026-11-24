@@ -20,6 +20,14 @@ import { APPROVAL_KEY, tmpDir } from './helpers.ts';
 import { mintApprovalToken } from '@poltergeist/shared';
 import { join } from 'node:path';
 
+import { listAccounts } from '../src/auth/accounts.ts';
+import { chooseAccount } from '../src/tools/agent.ts';
+/** The id of the platform's (first) connected account. */
+const acct = (c: Parameters<typeof listAccounts>[0], platform: 'x' | 'youtube'): string => {
+  const a = listAccounts(c, platform)[0];
+  if (!a) throw new Error(`no ${platform} account`);
+  return a.id;
+};
 const SECRET = randomBytes(32).toString('base64');
 const tool = { signal: new AbortController().signal, progress: async () => {} };
 const code = async (p: Promise<unknown> | (() => unknown)) => {
@@ -98,11 +106,12 @@ describe('OAuth flow', () => {
   it('completes the flow, stores encrypted tokens, and exchanges with the verifier', async () => {
     const { ctx } = setup();
     const { result } = await connect(ctx, 'x');
-    expect(result).toEqual({ platform: 'x', handle: '@ghost' });
-    const row = ctx.db.prepare('SELECT * FROM connections WHERE platform=?').get('x') as Record<string, Buffer | string | number>;
+    expect(result).toMatchObject({ platform: 'x', handle: '@ghost' });
+    expect(result.accountId).toMatch(/^acct_[0-9a-f]{16}$/);
+    const row = ctx.db.prepare('SELECT * FROM accounts WHERE platform=?').get('x') as Record<string, Buffer | string | number>;
     expect(row.state).toBe('connected');
     expect(Buffer.from(row.access_token_enc as Buffer).includes('at_1')).toBe(false);
-    expect(await getAccessToken(ctx, 'x')).toBe('at_1');
+    expect(await getAccessToken(ctx, acct(ctx, 'x'))).toBe('at_1');
     const tokenReq = fake.requests.find((r) => r.url === '/2/oauth2/token')!;
     expect(new URLSearchParams(tokenReq.body.toString()).get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(String(tokenReq.headers.authorization)).toMatch(/^Basic /);
@@ -127,7 +136,7 @@ describe('OAuth flow', () => {
     expect(await code(authComplete(ctx, { state, code: 'bad' }))).toBe('AUTH_REQUIRED');
     fake.override = () => undefined;
     expect(await code(authComplete(ctx, { state, code: 'bad' }))).toBe('AUTH_REQUIRED');
-    expect(ctx.db.prepare('SELECT COUNT(*) AS n FROM connections').get()).toEqual({ n: 0 });
+    expect(ctx.db.prepare('SELECT COUNT(*) AS n FROM accounts').get()).toEqual({ n: 0 });
   });
 
   it('refuses to start without client credentials or a secret key', () => {
@@ -141,12 +150,12 @@ describe('OAuth flow', () => {
     const { ctx } = setup({ now: () => now });
     await connect(ctx, 'x');
     now += 2 * 60 * 60 * 1000 - 60_000; // 1 minute before expiry
-    expect(await getAccessToken(ctx, 'x')).toBe('at_2');
+    expect(await getAccessToken(ctx, acct(ctx, 'x'))).toBe('at_2');
     const grants = fake.requests.filter((r) => r.url === '/2/oauth2/token').map((r) => new URLSearchParams(r.body.toString()).get('grant_type'));
     expect(grants).toEqual(['authorization_code', 'refresh_token']);
     const refreshReq = new URLSearchParams(fake.requests.filter((r) => r.url === '/2/oauth2/token')[1]!.body.toString());
     expect(refreshReq.get('refresh_token')).toBe('rt_1');
-    expect(await getAccessToken(ctx, 'x')).toBe('at_2'); // not expiring anymore: no extra refresh
+    expect(await getAccessToken(ctx, acct(ctx, 'x'))).toBe('at_2'); // not expiring anymore: no extra refresh
     expect(fake.count('/2/oauth2/token')).toBe(2);
   });
 
@@ -156,9 +165,9 @@ describe('OAuth flow', () => {
     await connect(ctx, 'x');
     now += 2 * 60 * 60 * 1000;
     fake.override = (r) => (r.url === '/2/oauth2/token' ? { status: 400, body: { error: 'invalid_grant' } } : undefined);
-    expect(await code(getAccessToken(ctx, 'x'))).toBe('AUTH_REQUIRED');
-    expect(ctx.db.prepare("SELECT state FROM connections WHERE platform='x'").get()).toEqual({ state: 'NEEDS_REAUTH' });
-    expect(await code(connectionRefresh(ctx, 'x'))).toBe('AUTH_REQUIRED');
+    expect(await code(getAccessToken(ctx, acct(ctx, 'x')))).toBe('AUTH_REQUIRED');
+    expect(ctx.db.prepare("SELECT state FROM accounts WHERE platform='x'").get()).toEqual({ state: 'NEEDS_REAUTH' });
+    expect(await code(connectionRefresh(ctx, acct(ctx, 'x')))).toBe('AUTH_REQUIRED');
   });
 
   it('a wrong secret key marks the connection NEEDS_REAUTH instead of crashing', async () => {
@@ -166,16 +175,16 @@ describe('OAuth flow', () => {
     await connect(ctx, 'x');
     ctx.vault = undefined;
     ctx.env = { ...ctx.env, POLTERGEIST_SECRET_KEY: randomBytes(32).toString('base64') };
-    expect(await code(getAccessToken(ctx, 'x'))).toBe('AUTH_REQUIRED');
-    expect(ctx.db.prepare("SELECT state FROM connections WHERE platform='x'").get()).toEqual({ state: 'NEEDS_REAUTH' });
+    expect(await code(getAccessToken(ctx, acct(ctx, 'x')))).toBe('AUTH_REQUIRED');
+    expect(ctx.db.prepare("SELECT state FROM accounts WHERE platform='x'").get()).toEqual({ state: 'NEEDS_REAUTH' });
   });
 
   it('disconnect revokes at the platform and deletes local tokens', async () => {
     const { ctx } = setup();
     await connect(ctx, 'youtube');
-    expect(await disconnect(ctx, 'youtube')).toEqual({ revoked: true });
+    expect(await disconnect(ctx, acct(ctx, 'youtube'))).toEqual({ revoked: true, platform: 'youtube' });
     expect(fake.count('/g/revoke')).toBe(1);
-    expect(ctx.db.prepare('SELECT COUNT(*) AS n FROM connections').get()).toEqual({ n: 0 });
+    expect(ctx.db.prepare('SELECT COUNT(*) AS n FROM accounts').get()).toEqual({ n: 0 });
   });
 
   it('never writes tokens or the code into the audit or any non-connection table', async () => {
@@ -186,6 +195,37 @@ describe('OAuth flow', () => {
   });
 });
 
+describe('several accounts on one platform (Req 29.1)', () => {
+  it('adds a second channel beside the first, reconnects the same one in place, and posts with the draft’s own account', async () => {
+    const { ctx, dir } = setup();
+    fake.youtubeChannel = { id: 'UCghost', title: 'Ghost Channel' };
+    const first = (await connect(ctx, 'youtube')).result;
+    fake.youtubeChannel = { id: 'UCsecond', title: 'Second Channel' };
+    const second = (await connect(ctx, 'youtube')).result;
+    expect(second.accountId).not.toBe(first.accountId);
+    fake.youtubeChannel = { id: 'UCghost', title: 'Ghost Channel (renamed)' };
+    const again = (await connect(ctx, 'youtube')).result;
+    expect(again.accountId).toBe(first.accountId);
+    expect(listAccounts(ctx, 'youtube').map((a) => a.handle)).toEqual(['Ghost Channel (renamed)', 'Second Channel']);
+    // With two accounts, a draft must say which one.
+    expect(() => chooseAccount(ctx, 'youtube', undefined)).toThrow(/Several youtube accounts.*Pass account_id/);
+    expect(() => chooseAccount(ctx, 'x', second.accountId)).toThrow(/not connected for this platform/);
+    expect(chooseAccount(ctx, 'youtube', second.accountId)?.externalId).toBe('UCsecond');
+    // Publishing uses the second channel's own token (its sign-in got at_2), not the first one's.
+    const clip = join(dir, 'clip2.mp4');
+    writeFileSync(clip, randomBytes(4096));
+    const d = insertDraft(ctx.db, { clip_id: 'c2', clip_path: clip, clip_sha256: await sha256File(clip), platform: 'youtube', account_id: 'UCsecond', caption: 'Second.', hashtags: [], title: 'Second', privacy: 'private' }, ctx.limits, 'agent', ctx.now());
+    approveWithToken(ctx.db, APPROVAL_KEY, mintApprovalToken(APPROVAL_KEY, { draft: d.id, rev: d.rev, h: d.content_hash }).token, ctx.now());
+    fake.requests.length = 0;
+    await publishDraft(ctx, d.id, tool);
+    const init = fake.requests.find((q) => q.url.startsWith('/upload/youtube/v3/videos'))!;
+    expect(String(init.headers.authorization)).toBe('Bearer at_2');
+    // Disconnecting one leaves the other.
+    await disconnect(ctx, first.accountId);
+    expect(listAccounts(ctx, 'youtube').map((a) => a.externalId)).toEqual(['UCsecond']);
+    fake.youtubeChannel = { id: 'UCghost', title: 'Ghost Channel' };
+  });
+});
 describe('X publisher', () => {
   it('uploads, waits for processing, and posts with the media id', async () => {
     const { ctx, dir } = setup();
@@ -353,9 +393,9 @@ describe('app credentials saved from the Studio', () => {
     const { ctx } = setup({ env: noEnv });
     saveApp(ctx, 'x', 'first_client_id_1');
     await connect(ctx, 'x');
-    expect(ctx.account('x')).toBeDefined();
+    expect(listAccounts(ctx, 'x')[0]).toBeDefined();
     saveApp(ctx, 'x', 'second_client_id_2');
-    expect(ctx.account('x')).toBeUndefined();
+    expect(listAccounts(ctx, 'x')[0]).toBeUndefined();
   });
   it('the person can keep a connected platform in simulation', async () => {
     const { ctx } = setup();
@@ -385,7 +425,7 @@ describe('the Google app that ships with Poltergeist', () => {
     expect(q.get('redirect_uri')).toBe('http://127.0.0.1:3000');
     const token = fake.requests.find((r) => r.url === '/g/token')!;
     expect(new URLSearchParams(token.body.toString()).get('redirect_uri')).toBe('http://127.0.0.1:3000'); // must match the authorize request
-    expect(ctx.account('youtube')).toBeDefined();
+    expect(listAccounts(ctx, 'youtube')[0]).toBeDefined();
   });
   it('the person’s own saved app and environment variables both win over it', () => {
     const file = appsFile(bundled);
@@ -411,7 +451,7 @@ describe('X is off by default', () => {
     const live = setup();
     await connect(live.ctx, 'x');
     const { ctx } = setup({ env: { POLTERGEIST_X_LIVE: '' } });
-    ctx.db.exec(`INSERT INTO connections (platform, account_id, handle, state, updated_at) VALUES ('x','42','@ghost','connected',0)`);
+    ctx.db.exec(`INSERT INTO accounts (id, platform, external_id, handle, state, created_at, updated_at) VALUES ('acct_00000000000000aa','x','42','@ghost','connected',0,0)`);
     expect(await code(() => authBegin(ctx, 'x'))).toBe('AUTH_REQUIRED');
     expect(ctx.selectPublisher('x').dryRun).toBe(true);
   });

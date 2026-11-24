@@ -4,7 +4,7 @@ import { PlatformFailure, type MetricSet, type Platform } from './platforms/type
 import { fetchXMetrics } from './platforms/x.ts';
 import { fetchYouTubeMetrics } from './platforms/youtube.ts';
 import { insertSnapshot, latestSnapshot, metricsOf, type Snapshot } from './snapshots.ts';
-import { listPosts, readConnections, withSocial, type SocialConnection, type SocialPost } from './social-reader.ts';
+import { connectionKey, listPosts, readConnections, withSocial, type SocialConnection, type SocialPost } from './social-reader.ts';
 import { syntheticAgeHours, syntheticMetrics } from './synthetic.ts';
 import { TOKEN_PURPOSE, tokenAad } from '@poltergeist/shared';
 
@@ -108,7 +108,7 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
           posts: listPosts(s, { draftIds: input.draft_ids, sinceMs: now - input.window_days * 24 * HOUR, limit: input.limit }),
           conns: readConnections(s),
         }
-      : { posts: [] as SocialPost[], conns: new Map<Platform, SocialConnection>() },
+      : { posts: [] as SocialPost[], conns: new Map<string, SocialConnection>() },
   );
 
   const errors: ErrorEntry[] = [];
@@ -117,7 +117,8 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
   }
 
   const reports = new Map<string, PostReport>();
-  const live = new Map<Platform, SocialPost[]>();
+  // Live fetches are grouped per account: each account's posts are read with that account's token.
+  const live = new Map<string, { platform: Platform; accountId: string | null; posts: SocialPost[] }>();
 
   for (const p of posts) {
     const latest = latestSnapshot(ctx.db, p.draft_id);
@@ -133,7 +134,10 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
       reports.set(p.draft_id, report(p, snap, 'synthetic', { notes: ['synthetic: simulated numbers, not real audience data'] }));
     } else {
       reports.set(p.draft_id, report(p, latest, latest ? 'stored' : 'none'));
-      live.set(p.platform, [...(live.get(p.platform) ?? []), p]);
+      const key = connectionKey(p.platform, p.account_id);
+      const g = live.get(key) ?? { platform: p.platform, accountId: p.account_id, posts: [] };
+      g.posts.push(p);
+      live.set(key, g);
     }
   }
 
@@ -145,8 +149,8 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
     }
   };
 
-  for (const [platform, group] of live) {
-    const auth = resolveToken(ctx, platform, conns.get(platform));
+  for (const [key, { platform, posts: group }] of live) {
+    const auth = resolveToken(ctx, platform, conns.get(key));
     if ('error' in auth) {
       errors.push(auth.error);
       markStale(group);

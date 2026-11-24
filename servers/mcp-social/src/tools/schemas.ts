@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import type { AppContext } from '../context.ts';
+import { accountFor } from '../auth/accounts.ts';
 import { charCount, hasUrl, normalizeHashtags, type Platform } from '../domain/limits.ts';
 import type { DraftRow } from '../domain/drafts.ts';
 
@@ -12,6 +13,8 @@ export const draftOut = z.object({
   id: z.string(),
   platform: platformSchema,
   account_id: z.string(),
+  /** The connected account the draft posts as, or null for a simulated draft without one. */
+  account: z.object({ id: z.string(), handle: z.string().nullable(), state: z.enum(['connected', 'NEEDS_REAUTH']) }).nullable(),
   caption: z.string(),
   hashtags: z.array(z.string()),
   title: z.string().nullable(),
@@ -50,6 +53,10 @@ export function toDraftOut(ctx: AppContext, d: DraftRow): z.infer<typeof draftOu
     id: d.id,
     platform: d.platform,
     account_id: d.account_id,
+    account: (() => {
+      const acct = accountFor(ctx, d.platform, d.account_id);
+      return acct ? { id: acct.id, handle: acct.handle, state: acct.state } : null;
+    })(),
     caption: d.caption,
     hashtags: d.hashtags,
     title: d.title,
@@ -61,7 +68,7 @@ export function toDraftOut(ctx: AppContext, d: DraftRow): z.infer<typeof draftOu
     clip_path: d.clip_path,
     char_count: charCount(d.platform as Platform, d).count,
     char_limit: limit,
-    simulated: ctx.selectPublisher(d.platform).dryRun,
+    simulated: ctx.selectPublisher(d.platform, d.account_id).dryRun,
     warnings,
     created_at: new Date(d.created_at).toISOString(),
     updated_at: new Date(d.updated_at).toISOString(),

@@ -107,3 +107,12 @@ export async function deleteChannel(workspaceId: string, id: string): Promise<bo
   const r = await db.delete(channel).where(and(eq(channel.id, id), eq(channel.workspaceId, workspaceId))).returning({ id: channel.id });
   return r.length > 0;
 }
+
+/** Replaces the accounts a channel posts to. The caller has checked each account is connected in this workspace. */
+export async function setChannelAccounts(workspaceId: string, id: string, accounts: ChannelAccountRef[]): Promise<boolean> {
+  if (!(await getChannel(workspaceId, id))) return false;
+  const db = await getDb();
+  await db.delete(channelAccount).where(eq(channelAccount.channelId, id));
+  if (accounts.length) await db.insert(channelAccount).values(accounts.map((a) => ({ channelId: id, platform: a.platform, accountId: a.accountId, label: a.label.slice(0, 120) })));
+  return true;
+}

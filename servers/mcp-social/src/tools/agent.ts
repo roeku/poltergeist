@@ -1,12 +1,31 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { ToolError, defineTool } from '@poltergeist/shared';
+import { ACCOUNT_ID_RE, accountLabel, getAccount, listAccounts, type Account } from '../auth/accounts.ts';
 import { resolveClipPath, type AppContext } from '../context.ts';
 import { editDraft, insertDraft, listDrafts, requireDraft } from '../domain/drafts.ts';
 import { sha256File } from '../domain/hash.ts';
-import { defaultYouTubeTitle, normalizeHashtags } from '../domain/limits.ts';
+import { defaultYouTubeTitle, normalizeHashtags, type Platform } from '../domain/limits.ts';
 import { publishDraft } from '../publish.ts';
 import { draftIdSchema, draftListResult, draftResult, hashtagsSchema, platformSchema, postResult, privacySchema, toDraftOut } from './schemas.ts';
+
+type ConnectionRow = { platform: Platform; account_id: string | null; state: 'connected' | 'NEEDS_REAUTH' | 'simulation'; handle: string | null };
+/**
+ * The account a new draft posts as: the one named, or the only one on the platform. With several and none named the
+ * agent must choose, so it is told which exist. No account at all means a simulated draft.
+ */
+export function chooseAccount(ctx: AppContext, platform: Platform, accountId: string | undefined): Account | undefined {
+  if (accountId) {
+    const a = getAccount(ctx, accountId);
+    if (!a || a.platform !== platform) throw new ToolError('INVALID_INPUT', 'That account is not connected for this platform', { fields: [{ field: 'account_id', reason: `not a ${platform} account` }] });
+    return a;
+  }
+  const all = listAccounts(ctx, platform);
+  if (all.length > 1) {
+    throw new ToolError('INVALID_INPUT', `Several ${platform} accounts are connected: ${all.map(accountLabel).join(', ')}. Pass account_id.`, { fields: [{ field: 'account_id', reason: 'required when several accounts are connected' }] });
+  }
+  return all[0];
+}
 
 export function registerAgentTools(server: McpServer, ctx: AppContext): void {
   const actor = ctx.role === 'studio' ? 'user' : 'agent';
@@ -22,6 +41,8 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
         demo: z.boolean(),
         connections: z.array(z.object({
           platform: platformSchema,
+          /** Poltergeist's id for the account; null for a platform with no account (simulation). */
+          account_id: z.string().nullable(),
           state: z.enum(['connected', 'NEEDS_REAUTH', 'simulation']),
           handle: z.string().nullable(),
         })),
@@ -30,10 +51,13 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
     async () => ({
       type: 'connection_status' as const,
       demo: ctx.demo,
-      connections: (['x', 'youtube'] as const).map((platform) => {
-        const a = ctx.account(platform);
-        const simulated = ctx.selectPublisher(platform).dryRun;
-        return { platform, state: a?.state === 'NEEDS_REAUTH' ? ('NEEDS_REAUTH' as const) : simulated ? ('simulation' as const) : ('connected' as const), handle: a?.handle ?? null };
+      connections: (['x', 'youtube'] as const).flatMap((platform): ConnectionRow[] => {
+        const accounts = listAccounts(ctx, platform);
+        if (!accounts.length) return [{ platform, account_id: null, state: 'simulation' as const, handle: null }];
+        return accounts.map((a) => {
+          const simulated = ctx.selectPublisher(platform, a.externalId).dryRun;
+          return { platform, account_id: a.id, state: a.state === 'NEEDS_REAUTH' ? ('NEEDS_REAUTH' as const) : simulated ? ('simulation' as const) : ('connected' as const), handle: a.handle };
+        });
       }),
     }),
   );
@@ -44,7 +68,8 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
     {
       description:
         'Create a platform-specific post draft for a rendered clip. The draft starts as PENDING_APPROVAL and cannot be published until the user approves it on the draft card. ' +
-        'X: caption plus hashtags must fit 280 weighted characters. YouTube Shorts: provide a title (max 100 chars); #Shorts is added to the description.',
+        'X: caption plus hashtags must fit 280 weighted characters. YouTube Shorts: provide a title (max 100 chars); #Shorts is added to the description. ' +
+        'Pass account_id (from connection_status or the channel) when the platform has more than one connected account.',
       input: z.object({
         clip_id: z.string().min(1).max(64),
         clip_path: z.string().min(1).max(4096),
@@ -53,19 +78,20 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
         hashtags: hashtagsSchema.default([]),
         title: z.string().min(1).max(300).optional(),
         privacy: privacySchema.default('private'),
+        account_id: z.string().regex(ACCOUNT_ID_RE).optional(),
       }).strict(),
       output: draftResult,
     },
     async (a) => {
       const clip = resolveClipPath(ctx.outputDir, a.clip_path);
-      const acct = ctx.account(a.platform);
+      const acct = chooseAccount(ctx, a.platform, a.account_id);
       const title = a.platform === 'youtube' ? (a.title ?? defaultYouTubeTitle(a.caption, ctx.limits.ytTitleMax)) : null;
       const d = insertDraft(ctx.db, {
         clip_id: a.clip_id,
         clip_path: clip,
         clip_sha256: await sha256File(clip),
         platform: a.platform,
-        account_id: acct?.accountId ?? 'simulation',
+        account_id: acct?.externalId ?? 'simulation',
         caption: a.caption.trim(),
         hashtags: normalizeHashtags(a.hashtags),
         title,

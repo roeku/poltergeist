@@ -4,6 +4,7 @@ import type { AppContext } from '../context.ts';
 import type { Platform } from '../domain/limits.ts';
 import { hasCredentials } from './providers.ts';
 import { providerOf } from './setup.ts';
+import { requireAccount, upsertAccount } from './accounts.ts';
 import { TokenEndpointError, getAccessToken, getVault, readRefreshToken, storeTokens, tokenRequest, type TokenResponse } from './tokens.ts';
 
 const PENDING_TTL_MS = 5 * 60 * 1000;
@@ -73,7 +74,7 @@ async function fetchIdentity(ctx: AppContext, platform: Platform, accessToken: s
 }
 
 /** Validates state (single use), exchanges the code with the stored verifier, stores encrypted tokens. */
-export async function authComplete(ctx: AppContext, input: { state: string; code: string }, signal?: AbortSignal): Promise<{ platform: Platform; handle: string }> {
+export async function authComplete(ctx: AppContext, input: { state: string; code: string }, signal?: AbortSignal): Promise<{ platform: Platform; handle: string; accountId: string }> {
   const vault = getVault(ctx);
   const key = sha256Hex(input.state);
   const row = ctx.db.transaction(() => {
@@ -101,23 +102,24 @@ export async function authComplete(ctx: AppContext, input: { state: string; code
     throw e;
   }
   const who = await fetchIdentity(ctx, platform, t.access_token, signal);
-  ctx.db.prepare(
-    `INSERT INTO connections (platform, account_id, handle, state, updated_at) VALUES (?,?,?,'connected',?)
-     ON CONFLICT(platform) DO UPDATE SET account_id=excluded.account_id, handle=excluded.handle, state='connected', updated_at=excluded.updated_at`,
-  ).run(platform, who.accountId, who.handle, ctx.now());
-  storeTokens(ctx, platform, who.accountId, t);
-  return { platform, handle: who.handle };
+  // Another account on the same platform is added beside the others; the same one signing in again is reconnected.
+  const acct = upsertAccount(ctx, platform, who.accountId, who.handle);
+  storeTokens(ctx, acct.id, t);
+  return { platform, handle: who.handle, accountId: acct.id };
 }
 
 /** Forces a refresh so another process (analytics) can use a fresh access token. */
-export async function connectionRefresh(ctx: AppContext, platform: Platform, signal?: AbortSignal): Promise<void> {
-  await getAccessToken(ctx, platform, signal, true);
+export async function connectionRefresh(ctx: AppContext, accountId: string, signal?: AbortSignal): Promise<void> {
+  requireAccount(ctx, accountId);
+  await getAccessToken(ctx, accountId, signal, true);
 }
 
-export async function disconnect(ctx: AppContext, platform: Platform, signal?: AbortSignal): Promise<{ revoked: boolean }> {
+/** Disconnects one account: revokes its tokens where the platform supports it, then deletes them here. */
+export async function disconnect(ctx: AppContext, accountId: string, signal?: AbortSignal): Promise<{ revoked: boolean; platform: Platform }> {
+  const { platform } = requireAccount(ctx, accountId);
   const provider = providerOf(ctx, platform);
   let revoked = false;
-  const refresh = readRefreshToken(ctx, platform);
+  const refresh = readRefreshToken(ctx, accountId);
   if (refresh && provider.clientId) {
     try {
       const res =
@@ -134,8 +136,7 @@ export async function disconnect(ctx: AppContext, platform: Platform, signal?: A
       revoked = false; // best effort; tokens are deleted locally regardless
     }
   }
-  ctx.db.prepare('DELETE FROM connections WHERE platform=?').run(platform);
-  ctx.db.prepare('DELETE FROM oauth_pending WHERE platform=?').run(platform);
-  return { revoked };
+  ctx.db.prepare('DELETE FROM accounts WHERE id=?').run(accountId);
+  return { revoked, platform };
 }
 

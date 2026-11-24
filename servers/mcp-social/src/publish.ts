@@ -69,7 +69,7 @@ export async function publishDraft(
   d = requireDraft(db, draftId); // re-read after the async hash
   if (d.state !== 'APPROVED') throw new ToolError('NOT_APPROVED', `Draft ${d.id} is ${d.state}.`);
 
-  const publisher = ctx.selectPublisher(d.platform);
+  const publisher = ctx.selectPublisher(d.platform, d.account_id);
   const now = ctx.now();
 
   // Lease: refuse a concurrent publish, reconcile a crashed one.

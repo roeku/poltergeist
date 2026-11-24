@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises';
+import { accountFor, type Account } from '../auth/accounts.ts';
 import { getAccessToken } from '../auth/tokens.ts';
 import type { AppContext } from '../context.ts';
 import type { DraftRow } from '../domain/drafts.ts';
@@ -18,6 +19,12 @@ export class YouTubePublisher implements Publisher {
     this.ctx = ctx;
   }
 
+  /** The account the draft posts as. A draft records the platform's account id. */
+  private accountOf(d: DraftRow): Account {
+    const a = accountFor(this.ctx, d.platform, d.account_id);
+    if (!a) throw new PublishFailure('auth', 'account_missing', 'The account this draft posts to is no longer connected. Reconnect it, or change the draft.');
+    return a;
+  }
   private ref(id: string): PostRef {
     return { platformPostId: id, url: `https://www.youtube.com/shorts/${id}`, dryRun: false };
   }
@@ -57,7 +64,7 @@ export class YouTubePublisher implements Publisher {
   async publish(d: DraftRow, c: PublishCtx): Promise<PostRef> {
     const cp = { ...c.checkpoint } as Record<string, unknown>;
     if (typeof cp.video_id === 'string') return this.ref(cp.video_id);
-    const token = await getAccessToken(this.ctx, 'youtube', c.signal);
+    const token = await getAccessToken(this.ctx, this.accountOf(d).id, c.signal);
     const fh = await open(d.clip_path, 'r');
     try {
       const total = (await fh.stat()).size;
@@ -109,7 +116,7 @@ export class YouTubePublisher implements Publisher {
     if (typeof cp.video_id === 'string') return this.ref(cp.video_id);
     if (typeof cp.session_uri !== 'string') return null;
     // Ask the session how far it got. A completed session returns the video resource.
-    const token = await getAccessToken(this.ctx, 'youtube');
+    const token = await getAccessToken(this.ctx, this.accountOf(_d).id);
     const fh = await open(_d.clip_path, 'r');
     try {
       const total = (await fh.stat()).size;

@@ -5,12 +5,23 @@ type Caller = Pick<HostedCaller, 'call'>;
 export const platformInput = z.enum(['x', 'youtube']);
 export type Platform = z.infer<typeof platformInput>;
 
+export interface AccountSetup {
+  id: string;
+  state: 'connected' | 'NEEDS_REAUTH';
+  handle: string | null;
+  /** Posts from this account go out for real right now. */
+  live: boolean;
+}
+export const ACCOUNT_ID_RE = /^acct_[0-9a-f]{16}$/;
 export interface PlatformSetup {
   platform: Platform;
   /** False for X while live X posting is off. */
   available: boolean;
   /** env: environment variables; saved: the person's own app; bundled: the app that ships with Poltergeist. */
   app: { source: 'env' | 'saved' | 'bundled' | 'none'; clientIdHint: string | null; hasSecret: boolean };
+  /** Every connected account on the platform (Req 29.1). */
+  accounts: AccountSetup[];
+  /** The first account, for screens that show one (the welcome). */
   account: { state: 'connected' | 'NEEDS_REAUTH' | null; handle: string | null };
   /** The person chose to keep simulating this platform. */
   simulate: boolean;
@@ -26,12 +37,18 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 
 export function toSetup(d: Record<string, unknown>): PlatformSetup {
   const app = isObj(d.app) ? d.app : {};
-  const acct = isObj(d.account) ? d.account : {};
+  const accounts: AccountSetup[] = (Array.isArray(d.accounts) ? d.accounts : []).filter(isObj).flatMap((a) =>
+    typeof a.id === 'string' && ACCOUNT_ID_RE.test(a.id) && (a.state === 'connected' || a.state === 'NEEDS_REAUTH')
+      ? [{ id: a.id, state: a.state, handle: typeof a.handle === 'string' ? a.handle : null, live: a.live === true }]
+      : [],
+  );
+  const first = accounts[0];
   return {
     platform: d.platform === 'youtube' ? 'youtube' : 'x',
     available: d.available === true,
     app: { source: app.source === 'env' || app.source === 'saved' || app.source === 'bundled' ? app.source : 'none', clientIdHint: typeof app.client_id_hint === 'string' ? app.client_id_hint : null, hasSecret: app.has_secret === true },
-    account: { state: acct.state === 'connected' || acct.state === 'NEEDS_REAUTH' ? acct.state : null, handle: typeof acct.handle === 'string' ? acct.handle : null },
+    accounts,
+    account: { state: first?.state ?? null, handle: first?.handle ?? null },
     simulate: d.simulate === true,
     forcedSimulation: d.forced_simulation === true,
     live: d.live === true,

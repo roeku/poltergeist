@@ -1,5 +1,5 @@
 'use client';
-import { Check, ChevronDown, ExternalLink, FlaskConical, KeyRound, LoaderCircle, LogOut, Radio, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, FlaskConical, KeyRound, LoaderCircle, LogOut, Plus, Radio, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Chip } from '@/components/cards/frame';
@@ -91,7 +91,8 @@ function OwnApp({ s, onChange }: { s: PlatformSetup; onChange: (s: PlatformSetup
 export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetup; demo: boolean; onChange: (s: PlatformSetup) => void; compact?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
-  const signedIn = s.account.state === 'connected';
+  const signedIn = s.accounts.some((a) => a.state === 'connected');
+  const needsReauth = s.accounts.filter((a) => a.state === 'NEEDS_REAUTH');
   const hasApp = s.app.source !== 'none';
   const act = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
@@ -110,13 +111,13 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
       window.location.assign(r.authorizeUrl);
       await new Promise(() => undefined); // keep the spinner while the browser leaves
     });
-  const signOut = () =>
-    act('signout', async () => {
-      await api('/api/connections/youtube', { method: 'DELETE' });
+  const signOut = (id: string, handle: string | null) =>
+    act(`signout:${id}`, async () => {
+      await api(`/api/connections/youtube?account=${encodeURIComponent(id)}`, { method: 'DELETE' });
       const r = await api<{ platforms: PlatformSetup[] }>('/api/connections');
       const next = r.platforms.find((p) => p.platform === 'youtube');
       if (next) onChange(next);
-      toast.success('Signed out of YouTube.');
+      toast.success(`Disconnected ${handle ?? 'the channel'}.`);
     });
   const setLive = (live: boolean) =>
     act('mode', async () => {
@@ -132,12 +133,12 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-2xl leading-tight tracking-tight">YouTube Shorts</h2>
           <p className="text-sm text-muted-foreground">
-            {signedIn ? `Signed in${s.account.handle ? ` as ${s.account.handle}` : ''}.` : 'Sign in once and approved Shorts can upload to your channel.'}
+            {s.accounts.length ? `${s.accounts.length} channel${s.accounts.length === 1 ? '' : 's'} connected.` : 'Sign in once per channel and approved Shorts can upload to it.'}
           </p>
         </div>
         {s.live ? (
           <Chip tone="ecto"><Radio className="size-3" />Live</Chip>
-        ) : s.account.state === 'NEEDS_REAUTH' ? (
+        ) : needsReauth.length ? (
           <Chip tone="blood">Sign in again</Chip>
         ) : (
           <Chip tone="candle"><FlaskConical className="size-3" />Simulation</Chip>
@@ -145,9 +146,22 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
       </header>
 
       <div className="mt-5 space-y-4">
-        {!signedIn ? (
+        {s.accounts.length > 0 && (
+          <ul className="divide-y rounded-xl border bg-background/40" aria-label="Connected channels">
+            {s.accounts.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+                <span className="min-w-0 flex-1 truncate font-medium">{a.handle ?? 'YouTube channel'}</span>
+                {a.state === 'NEEDS_REAUTH' ? <Chip tone="blood">Sign in again</Chip> : a.live ? <Chip tone="ecto"><Radio className="size-3" />Live</Chip> : <Chip tone="candle"><FlaskConical className="size-3" />Simulation</Chip>}
+                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void signOut(a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'channel'}`}>
+                  {busy === `signout:${a.id}` ? <LoaderCircle className="animate-spin" /> : <LogOut />}Disconnect
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!signedIn || needsReauth.length ? (
           <>
-            {s.account.state === 'NEEDS_REAUTH' && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />Google ended the last sign-in. Sign in again to keep posting.</p>}
+            {needsReauth.length > 0 && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />Google ended a sign-in. Sign in with that channel again to keep posting.</p>}
             <Button size="lg" disabled={!hasApp || busy !== null} onClick={() => void signIn()} className="h-11 gap-2.5 bg-white px-5 text-[#1f1f1f] hover:bg-white/90">
               {busy === 'signin' ? <LoaderCircle className="animate-spin" /> : <GoogleG />}
               Sign in with Google
@@ -167,12 +181,14 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
           <div className="flex flex-wrap items-start gap-4 rounded-xl border bg-background/40 p-4">
             <Switch id="yt-live" checked={!s.simulate} disabled={busy !== null} onCheckedChange={(v) => void setLive(v)} className="mt-0.5" />
             <div className="min-w-0 flex-1 text-sm">
-              <Label htmlFor="yt-live">Upload approved Shorts to {s.account.handle ?? 'my channel'}</Label>
+              <Label htmlFor="yt-live">Upload approved Shorts for real</Label>
               <p className="mt-1 text-xs text-muted-foreground">
                 {demo ? 'Demo mode is on, so uploads wait until you turn it off.' : s.forcedSimulation ? 'POLTERGEIST_DRY_RUN=1 is set, so nothing uploads.' : 'Shorts upload as private unless the draft says otherwise. You still approve and publish each one.'}
               </p>
             </div>
-            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void signOut()} className="gap-1.5 text-muted-foreground hover:text-destructive"><LogOut />Sign out</Button>
+            <Button size="sm" variant="outline" disabled={!hasApp || busy !== null} onClick={() => void signIn()} className="gap-1.5">
+              {busy === 'signin' ? <LoaderCircle className="animate-spin" /> : <Plus />}Add another channel
+            </Button>
           </div>
         )}
 

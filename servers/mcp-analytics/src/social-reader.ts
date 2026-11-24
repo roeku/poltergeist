@@ -14,6 +14,8 @@ export interface SocialPost {
   caption: string;
   hashtags: string[];
   title: string | null;
+  /** The platform's account id the post was published as (several accounts per platform, Req 29.1). */
+  account_id: string | null;
 }
 
 export interface SocialConnection {
@@ -39,6 +41,7 @@ const toPost = (r: Record<string, unknown>): SocialPost => ({
   draft_id: String(r.draft_id),
   platform: r.platform as Platform,
   platform_post_id: String(r.platform_post_id),
+  account_id: r.account_id === null || r.account_id === undefined ? null : String(r.account_id),
   url: String(r.url),
   published_at: Number(r.published_at),
   dry_run: Number(r.dry_run) === 1,
@@ -55,7 +58,9 @@ export function listPosts(db: Db, f: { draftIds?: string[]; sinceMs?: number; li
   return (rows as Record<string, unknown>[]).map(toPost);
 }
 
-export function readConnections(db: Db): Map<Platform, SocialConnection> {
+/** Connections keyed by platform and the platform's account id (see connectionKey). */
+export const connectionKey = (platform: Platform, accountId: string | null) => `${platform}:${accountId ?? ''}`;
+export function readConnections(db: Db): Map<string, SocialConnection> {
   const rows = db.prepare('SELECT platform, account_id, state, access_token_enc, expires_at FROM v_connections_v1').all() as unknown as SocialConnection[];
-  return new Map(rows.map((r) => [r.platform, r]));
+  return new Map(rows.map((r) => [connectionKey(r.platform, r.account_id), r]));
 }
