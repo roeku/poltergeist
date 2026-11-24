@@ -72,6 +72,15 @@ export default function PrivacyPage() {
         <li>Sign-in sessions expire on their own; email verification and reset links expire after use or within a day.</li>
       </ul>
 
+      <h2>Your rights under the GDPR</h2>
+      <p>{operator()} is the controller of the personal data described here and is based in Belgium, so the EU General Data Protection Regulation applies.</p>
+      <ul>
+        <li><strong>Legal basis.</strong> We process your account, content, connected accounts and conversations to provide the service you signed up for (performance of a contract). Session details are kept for security and to prevent misuse (legitimate interest). Account emails are sent because the service needs them (contract).</li>
+        <li><strong>Your rights.</strong> You can ask for access to your data, a copy in a portable format, correction, deletion, restriction of processing, and you can object to processing based on legitimate interest. Email <a href={`mailto:${email}`}>{email}</a>.</li>
+        <li><strong>Complaints.</strong> You can complain to the Belgian Data Protection Authority (Gegevensbeschermingsautoriteit / Autorité de protection des données), <a href="https://www.dataprotectionauthority.be">dataprotectionauthority.be</a>, or to the authority where you live.</li>
+        <li><strong>Data outside the EU.</strong> The studio and its database are hosted in Singapore (Vercel and Neon), emails are sent by Resend in the United States, and the AI provider you choose may process data in other countries. These transfers rely on the providers&apos; Standard Contractual Clauses or, where available, the EU-U.S. Data Privacy Framework.</li>
+      </ul>
+
       <h2>Security</h2>
       <p>Connections are encrypted in transit (HTTPS). API keys and platform tokens are encrypted at rest, and the servers that process media are reachable only with service tokens. No system is perfectly secure; tell us at once if you suspect a problem.</p>
 

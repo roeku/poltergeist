@@ -59,7 +59,7 @@ export default function TermsPage() {
       <p>You can stop using Poltergeist and ask us to delete your account at any time. We may suspend accounts that break these terms. When an account is deleted, we delete its data as described in the privacy policy.</p>
 
       <h2>Changes and law</h2>
-      <p>We may update these terms and will change the date at the top; significant changes are announced by email or in the studio. These terms are governed by the law of {LEGAL.jurisdiction ?? '[jurisdiction]'}.</p>
+      <p>We may update these terms and will change the date at the top; significant changes are announced by email or in the studio. These terms are governed by the law of {LEGAL.jurisdiction ?? '[jurisdiction]'}, and disputes go to {LEGAL.courts}. If you use Poltergeist as a consumer, you keep the protection of the mandatory consumer laws of the country where you live.</p>
     </LegalPage>
   );
 }

@@ -4,11 +4,13 @@
  */
 export const LEGAL = {
   /** The legal name of the business that operates Poltergeist. */
-  operator: null as string | null,
+  operator: 'Mainichi Digital (Furkan Donmez)' as string | null,
   /** The country (and state, if relevant) whose law governs the terms. */
-  jurisdiction: null as string | null,
+  jurisdiction: 'Belgium' as string | null,
   /** Where people send privacy requests and questions. */
-  contactEmail: null as string | null,
+  contactEmail: 'admin@mainichi.digital' as string | null,
+  /** Courts for disputes, and the place of business. */
+  courts: 'the courts of Limburg, Belgium',
   /** The date these documents last changed (ISO). */
   updated: '2026-11-24',
   site: 'https://poltergeist.mainichi.digital',
