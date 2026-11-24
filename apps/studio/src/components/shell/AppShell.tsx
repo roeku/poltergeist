@@ -208,8 +208,18 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/** Pages anyone may read without signing in. They render without the Studio's sidebar. */
+const PUBLIC_PAGES = new Set(['/sign-in', '/forgot-password', '/reset-password', '/privacy', '/terms']);
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const path = usePathname();
+  if (PUBLIC_PAGES.has(path)) {
+    return (
+      <div id="main" className="relative z-10 h-dvh overflow-y-auto">
+        {children}
+      </div>
+    );
+  }
   return (
     <div className="relative z-10 flex h-dvh">
       <aside className="hidden w-68 shrink-0 border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl md:block" aria-label="Studio">

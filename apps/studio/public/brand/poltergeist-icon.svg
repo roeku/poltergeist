@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0%" stop-color="#2a1f3d"/>
+      <stop offset="100%" stop-color="#110c19"/>
+    </radialGradient>
+    <radialGradient id="body" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#f6fffb"/>
+      <stop offset="65%" stop-color="#c9f2df"/>
+      <stop offset="100%" stop-color="#7fe0b4"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="1.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="512" cy="500" r="330" fill="#7fe0b4" opacity="0.10"/>
+  <g transform="translate(112 112) scale(25)">
+    <path filter="url(#glow)" fill="url(#body)" d="M16 3.2c-5.9 0-10 4.3-10 10.2v13.1c0 .9 1 1.4 1.7.8l2.2-1.8 2.3 1.9c.5.4 1.2.4 1.7 0l2.1-1.8 2.1 1.8c.5.4 1.2.4 1.7 0l2.3-1.9 2.2 1.8c.7.6 1.7.1 1.7-.8V13.4c0-5.9-4.1-10.2-10-10.2Z"/>
+    <ellipse cx="12.3" cy="13.6" rx="1.7" ry="2.3" fill="#1a1325"/>
+    <ellipse cx="19.7" cy="13.6" rx="1.7" ry="2.3" fill="#1a1325"/>
+    <ellipse cx="16" cy="19.2" rx="1.5" ry="1.9" fill="#1a1325" opacity="0.85"/>
+  </g>
+</svg>
