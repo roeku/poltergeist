@@ -11,6 +11,7 @@ describe('clipRelPath', () => {
   it("returns the path inside the user's clips folder, whatever the server's output setting", () => {
     expect(clipRelPath('/srv/data/users/local/clips/clip_a.mp4')).toBe('clip_a.mp4');
     expect(clipRelPath('/Users/me/poltergeist/data/users/b1946ac9-2c0d/clips/sub/clip_a.mp4')).toBe('sub/clip_a.mp4');
+    expect(clipRelPath('~/Developer/lab/poltergeist/data/users/local/clips/clip_4691d85731509ad8.mp4')).toBe('clip_4691d85731509ad8.mp4');
     expect(clipRelPath('clips/clip_a.mp4')).toBe('clip_a.mp4');
     expect(clipRelPath('clip_a.srt')).toBe('clip_a.srt');
   });
@@ -19,6 +20,7 @@ describe('clipRelPath', () => {
     expect(clipRelPath('/etc/passwd')).toBeNull();
     expect(clipRelPath('/data/users/x/clips/')).toBeNull();
     expect(clipRelPath('../x.mp4')).toBeNull();
+    expect(clipRelPath('~/notes.mp4')).toBeNull();
     expect(clipRelPath('clips/../x.mp4')).toBeNull();
     expect(clipRelPath('/data/users/x/clips/a b.mp4')).toBeNull();
     expect(clipRelPath(null)).toBeNull();

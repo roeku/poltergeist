@@ -19,12 +19,13 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /**
  * The clip's path inside the user's own `clips/` folder on the media host, which is what the clip route serves, or null.
- * The media server reports absolute paths such as `<data>/users/<id>/clips/clip_x.mp4`; a relative `clips/clip_x.mp4` or
+ * The media server reports paths such as `<data>/users/<id>/clips/clip_x.mp4`, with the home folder shortened to `~`; a relative `clips/clip_x.mp4` or
  * `clip_x.mp4` is accepted too. Anything with an unsafe segment is refused.
  */
 export function clipRelPath(path: unknown): string | null {
   if (typeof path !== 'string' || !path) return null;
-  if (isAbsolute(path)) return hostedClipRel(path);
+  // The media server shortens the home folder to `~` in what it returns.
+  if (isAbsolute(path) || path.startsWith('~/')) return hostedClipRel(path);
   return safeRel(path.replace(/^(?:\.\/)?clips\//, '').split('/'));
 }
 
