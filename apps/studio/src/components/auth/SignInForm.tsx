@@ -54,7 +54,7 @@ export function SignInForm({ verified, next, invitedEmail, inviteOnly }: { verif
       <div role="status" className="space-y-3 rounded-xl border border-border/60 bg-card/60 p-6 text-sm backdrop-blur">
         <p className="text-foreground">Check your inbox.</p>
         <p className="text-muted-foreground">
-          We sent a confirmation link to <span className="text-foreground">{sentTo}</span>. Open it to finish signing in. The link works for 24 hours.
+          We sent a confirmation link to <span className="text-foreground">{sentTo}</span>. Open it to finish signing in. The link works for 24 hours.{inviteOnly && !invitedEmail && ' Poltergeist is invite-only, so the email only arrives if this address was invited.'}
         </p>
         <button type="button" className="text-muted-foreground underline-offset-4 hover:underline" onClick={() => setSentTo(null)}>
           Back to sign in

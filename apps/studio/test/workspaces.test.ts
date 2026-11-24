@@ -71,6 +71,20 @@ describe('invite-only sign-up', () => {
   });
 });
 
+describe('the default sign-up mode', () => {
+  it('is invite-only wherever sign-in is configured, with no POLTERGEIST_SIGNUP set', async () => {
+    vi.stubEnv('BETTER_AUTH_SECRET', SECRET);
+    vi.stubEnv('DATABASE_URL', 'postgres://unused.example/db');
+    delete process.env.POLTERGEIST_SIGNUP;
+    vi.stubEnv('POLTERGEIST_OWNER_EMAILS', '');
+    expect(inv.signupMode()).toBe('invite');
+    expect((await signUp('default-stranger@example.com')).status).toBe(403);
+    const db = await getDb();
+    const { sql } = await import('drizzle-orm');
+    expect((await db.execute(sql`select 1 from "user" where email = 'default-stranger@example.com'`)).rows).toEqual([]);
+  });
+});
+
 describe('invitations', () => {
   it('works once, only for its email, and not after it expires', async () => {
     env('open');
