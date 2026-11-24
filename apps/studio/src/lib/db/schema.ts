@@ -89,6 +89,38 @@ export const invitation = pgTable(
   },
   (t) => [index('idx_invitation_email').on(t.email), index('idx_invitation_workspace').on(t.workspaceId)],
 );
+// ----- Channels (design 15.3, Req 28.5): a brand or purpose inside a workspace.
+export const CHANNEL_PURPOSES = ['mix', 'publish_ready', 'from_scratch'] as const;
+export type ChannelPurpose = (typeof CHANNEL_PURPOSES)[number];
+export const OUTPUT_SHAPES = ['9:16', '16:9', '1:1'] as const;
+export type OutputShape = (typeof OUTPUT_SHAPES)[number];
+export const channel = pgTable(
+  'channel',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    purpose: text('purpose', { enum: CHANNEL_PURPOSES }).notNull().default('mix'),
+    styleGuide: text('style_guide').notNull().default(''),
+    bannedWords: jsonb('banned_words').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    outputShapes: jsonb('output_shapes').$type<OutputShape[]>().notNull().default(sql`'["9:16"]'::jsonb`),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('idx_channel_workspace_name').on(t.workspaceId, t.name)],
+);
+/** The accounts a channel posts to (an account id from the social server, task 39.1). */
+export const channelAccount = pgTable(
+  'channel_account',
+  {
+    channelId: text('channel_id').notNull().references(() => channel.id, { onDelete: 'cascade' }),
+    platform: text('platform').notNull(),
+    accountId: text('account_id').notNull(),
+    label: text('label').notNull().default(''),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.platform, t.accountId] })],
+);
 // ----- Chats (eve sessions and their events, written in stream order). user_id is who started the chat.
 export const chat = pgTable(
   'chat',
@@ -96,6 +128,8 @@ export const chat = pgTable(
     id: text('id').primaryKey(),
     workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+    /** Null means unsorted. */
+    channelId: text('channel_id').references(() => channel.id, { onDelete: 'set null' }),
     title: text('title').notNull().default('New séance'),
     eveSession: jsonb('eve_session'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
@@ -167,7 +201,7 @@ export const jobs = pgTable(
   (t) => [index('idx_jobs_user').on(t.userId, t.updatedAt)],
 );
 
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

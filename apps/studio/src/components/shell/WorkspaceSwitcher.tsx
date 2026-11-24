@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { api } from '@/lib/client/api';
+import { cn } from '@/lib/utils';
 import { announceChatsChanged, WORKSPACES_CHANGED } from './events';
 interface WorkspaceRef {
   id: string;
@@ -49,7 +50,7 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           <Button variant="ghost" className="h-auto w-full justify-between gap-2 px-2.5 py-1.5 text-left" aria-label={`Workspace: ${data.current.name}. Switch workspace`}>
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium">{data.current.name}</span>
-              <span className="block text-xs text-muted-foreground capitalize">{data.current.personal ? 'Just you' : data.current.role}</span>
+              <span className={cn('block text-xs text-muted-foreground', !data.current.personal && 'capitalize')}>{data.current.personal ? 'Just you' : data.current.role}</span>
             </span>
             <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
           </Button>

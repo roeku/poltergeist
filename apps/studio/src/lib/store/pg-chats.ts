@@ -17,31 +17,34 @@ export const MAX_EVENT_BYTES = 512_000;
 export interface ChatSummary {
   id: string;
   title: string;
+  /** Null when the séance is unsorted. */
+  channelId: string | null;
   updatedAt: number;
 }
 
-export async function createChat(workspaceId: string, userId: string): Promise<string> {
+/** `channelId` must belong to the workspace; the caller checks it (see getChannel). */
+export async function createChat(workspaceId: string, userId: string, channelId: string | null = null): Promise<string> {
   await ensureLocalUser(userId);
   const id = `c_${randomBytes(8).toString('hex')}`;
   const db = await getDb();
-  await db.insert(chat).values({ id, userId, workspaceId });
+  await db.insert(chat).values({ id, userId, workspaceId, channelId });
   return id;
 }
 
 export async function listChats(workspaceId: string, limit = 30): Promise<ChatSummary[]> {
   const db = await getDb();
-  const rows = await db.select({ id: chat.id, title: chat.title, updatedAt: chat.updatedAt }).from(chat).where(eq(chat.workspaceId, workspaceId)).orderBy(desc(chat.updatedAt)).limit(limit);
-  return rows.map((r) => ({ id: r.id, title: r.title, updatedAt: r.updatedAt.getTime() }));
+  const rows = await db.select({ id: chat.id, title: chat.title, channelId: chat.channelId, updatedAt: chat.updatedAt }).from(chat).where(eq(chat.workspaceId, workspaceId)).orderBy(desc(chat.updatedAt)).limit(limit);
+  return rows.map((r) => ({ id: r.id, title: r.title, channelId: r.channelId, updatedAt: r.updatedAt.getTime() }));
 }
 
-export async function getChat(workspaceId: string, id: string): Promise<{ id: string; title: string; session: unknown; events: unknown[] } | null> {
+export async function getChat(workspaceId: string, id: string): Promise<{ id: string; title: string; channelId: string | null; session: unknown; events: unknown[] } | null> {
   if (!isChatId(id)) return null;
   const db = await getDb();
   const rows = await db.select().from(chat).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId))).limit(1);
   const row = rows[0];
   if (!row) return null;
   const events = await db.select({ event: chatEvent.event }).from(chatEvent).where(eq(chatEvent.chatId, id)).orderBy(asc(chatEvent.eventIndex));
-  return { id: row.id, title: row.title, session: row.eveSession ?? null, events: events.map((e) => e.event) };
+  return { id: row.id, title: row.title, channelId: row.channelId, session: row.eveSession ?? null, events: events.map((e) => e.event) };
 }
 
 /**
@@ -55,12 +58,13 @@ export function chatTitle(text: string): string {
     .trim();
   return t.slice(0, 80) || 'New séance';
 }
-export async function updateChat(workspaceId: string, id: string, patch: { session?: unknown; title?: string }): Promise<boolean> {
+export async function updateChat(workspaceId: string, id: string, patch: { session?: unknown; title?: string; channelId?: string | null }): Promise<boolean> {
   if (!isChatId(id)) return false;
   const db = await getDb();
   const set: Partial<typeof chat.$inferInsert> = { updatedAt: new Date() };
   if (patch.session !== undefined) set.eveSession = patch.session;
   if (patch.title !== undefined) set.title = chatTitle(patch.title);
+  if (patch.channelId !== undefined) set.channelId = patch.channelId;
   const r = await db.update(chat).set(set).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId))).returning({ id: chat.id });
   return r.length > 0;
 }

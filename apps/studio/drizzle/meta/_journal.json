@@ -15,6 +15,13 @@
       "when": 1795510199013,
       "tag": "0001_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795513348802,
+      "tag": "0002_channels",
+      "breakpoints": true
     }
   ]
 }

@@ -326,7 +326,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 37.4 Servers scoped by `x-poltergeist-workspace` with folder migration; the agent takes the workspace from the channel's membership check; tests that two workspaces never see each other's data and that a removed member is refused.
     - _Requirements: 28.4_
 - [ ] 38. Channels
-  - [ ] 38.1 `channel` and `channel_account`, channel settings page, séances in channels, sidebar grouped by channel, unsorted group.
+  - [x] 38.1 `channel` and `channel_account`, channel settings page, séances in channels, sidebar grouped by channel, unsorted group.
     - _Requirements: 28.5, 28.9_
   - [ ] 38.2 `get_channel` tool, channel in `clientContext`, channel banned words in the caption check, preferences per channel.
     - _Requirements: 28.6_

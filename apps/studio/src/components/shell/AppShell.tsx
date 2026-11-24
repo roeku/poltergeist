@@ -1,5 +1,5 @@
 'use client';
-import { Activity, Cable, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Users } from 'lucide-react';
+import { Activity, Cable, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Tv, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -21,12 +21,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/client/api';
 import type { ChatSummary } from '@/lib/store/pg-chats';
 import { cn } from '@/lib/utils';
-import { CHATS_CHANGED, announceChatsChanged } from './events';
+import { CHANNELS_CHANGED, CHATS_CHANGED, announceChatsChanged } from './events';
 import { useStatus } from './useStatus';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 const NAV = [
   { href: '/', label: 'Studio', icon: MessagesSquare },
+  { href: '/channels', label: 'Channels', icon: Tv },
   { href: '/connections', label: 'Connections', icon: Cable },
   { href: '/workspace', label: 'Workspace', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings2 },
@@ -48,25 +49,55 @@ function useChats() {
   return chats;
 }
 
-function dayGroup(ts: number, now = Date.now()): string {
-  const d = new Date(ts);
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  if (d >= today) return 'Tonight';
-  if (d.getTime() >= today.getTime() - 86_400_000) return 'Last night';
-  if (d.getTime() >= today.getTime() - 7 * 86_400_000) return 'This week';
-  return 'Older';
+interface ChannelSummary {
+  id: string;
+  name: string;
 }
+function useChannels() {
+  const [channels, setChannels] = useState<ChannelSummary[]>([]);
+  const load = useCallback(() => {
+    api<{ channels: ChannelSummary[] }>('/api/channels')
+      .then((r) => setChannels(r.channels))
+      .catch(() => setChannels([]));
+  }, []);
+  useEffect(() => {
+    load();
+    window.addEventListener(CHANNELS_CHANGED, load);
+    window.addEventListener(CHATS_CHANGED, load);
+    return () => {
+      window.removeEventListener(CHANNELS_CHANGED, load);
+      window.removeEventListener(CHATS_CHANGED, load);
+    };
+  }, [load]);
+  return channels;
+}
+const PER_GROUP = 8;
 
 function ChatList({ onNavigate }: { onNavigate?: () => void }) {
   const chats = useChats();
+  const channels = useChannels();
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
   const params = useSearchParams();
   const path = usePathname();
   const router = useRouter();
   const [doomed, setDoomed] = useState<ChatSummary | null>(null);
   const active = path === '/' ? (params.get('c') ?? chats?.[0]?.id) : undefined;
-  const groups = new Map<string, ChatSummary[]>();
-  for (const c of chats ?? []) groups.set(dayGroup(c.updatedAt), [...(groups.get(dayGroup(c.updatedAt)) ?? []), c]);
+  // Séances grouped by channel (Req 28.5): every channel, so a new séance can start in it, then the unsorted ones.
+  const known = new Set(channels.map((ch) => ch.id));
+  const groups: { key: string; label: string; channelId: string | null; list: ChatSummary[] }[] = [
+    ...channels.map((ch) => ({ key: ch.id, label: ch.name, channelId: ch.id, list: (chats ?? []).filter((c) => c.channelId === ch.id) })),
+    { key: 'unsorted', label: channels.length ? 'Unsorted' : 'Séances', channelId: null, list: (chats ?? []).filter((c) => !c.channelId || !known.has(c.channelId)) },
+  ].filter((g) => g.channelId !== null || g.list.length > 0);
+  const startIn = async (channelId: string | null) => {
+    try {
+      const { id } = await api<{ id: string }>('/api/chats', { method: 'POST', json: { channelId } });
+      announceChatsChanged();
+      onNavigate?.();
+      router.push(`/?c=${id}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not start a séance.');
+    }
+  };
 
   const remove = async (c: ChatSummary) => {
     try {
@@ -85,15 +116,28 @@ function ChatList({ onNavigate }: { onNavigate?: () => void }) {
       </div>
     );
   }
-  if (chats.length === 0) return <p className="px-3 text-sm text-muted-foreground">No séances yet.</p>;
+  if (chats.length === 0 && channels.length === 0) return <p className="px-3 text-sm text-muted-foreground">No séances yet.</p>;
   return (
     <>
       <nav aria-label="Séances" className="space-y-4">
-        {[...groups].map(([label, list]) => (
-          <div key={label}>
-            <h3 className="px-3 pb-1 text-[0.68rem] font-medium tracking-[0.14em] text-muted-foreground/80 uppercase">{label}</h3>
+        {groups.map(({ key, label, channelId, list }) => (
+          <div key={key}>
+            <div className="group/head flex items-center justify-between gap-1 pr-1">
+              <h3 className="truncate px-3 pb-1 text-[0.68rem] font-medium tracking-[0.14em] text-muted-foreground/80 uppercase">{label}</h3>
+              {channelId && (
+                <button
+                  type="button"
+                  onClick={() => void startIn(channelId)}
+                  aria-label={`New séance in ${label}`}
+                  className="rounded-md p-1 text-muted-foreground opacity-60 transition hover:text-foreground focus-visible:opacity-100 group-hover/head:opacity-100"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              )}
+            </div>
+            {list.length === 0 && <p className="px-3 pb-1 text-xs text-muted-foreground/70">No séances yet</p>}
             <ul className="space-y-0.5">
-              {list.map((c) => (
+              {(open.has(key) ? list : list.slice(0, PER_GROUP)).map((c) => (
                 <li key={c.id} className="group/chat relative">
                   <Link
                     href={`/?c=${c.id}`}
@@ -118,6 +162,11 @@ function ChatList({ onNavigate }: { onNavigate?: () => void }) {
                 </li>
               ))}
             </ul>
+            {list.length > PER_GROUP && !open.has(key) && (
+              <button type="button" onClick={() => setOpen((o) => new Set(o).add(key))} className="px-3 pt-1 text-xs text-muted-foreground hover:text-foreground">
+                Show {list.length - PER_GROUP} more
+              </button>
+            )}
           </div>
         ))}
       </nav>

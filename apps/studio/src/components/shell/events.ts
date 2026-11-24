@@ -3,3 +3,5 @@ export const CHATS_CHANGED = 'poltergeist:chats-changed';
 export const announceChatsChanged = () => window.dispatchEvent(new Event(CHATS_CHANGED));
 /** Tells the workspace menu that the user's workspaces or the current one changed. */
 export const WORKSPACES_CHANGED = 'poltergeist:workspaces-changed';
+/** Tells the sidebar that channels were added, renamed or removed. */
+export const CHANNELS_CHANGED = 'poltergeist:channels-changed';

@@ -2,6 +2,7 @@ import { pageViewer } from '@/lib/page-viewer';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { redirect } from 'next/navigation';
+import { ChannelBar } from '@/components/chat/ChannelBar';
 import { ChatApp } from '@/components/chat/ChatApp';
 import { repoRoot } from '@/lib/paths';
 import { llmViewOrNull } from '@/lib/services';
@@ -41,6 +42,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   const chat = wanted ?? (await getChat(viewer.workspace.id, chatId));
   const session = chat?.session as { sessionId: string; streamIndex: number } | null;
   return (
+    <>
+    <ChannelBar key={`bar-${chatId}`} chatId={chatId} channelId={chat?.channelId ?? null} canEdit={!readOnly} />
     <ChatApp
       key={chatId}
       chatId={chatId}
@@ -53,5 +56,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       uploadMode={uploadMode()}
       userId={viewer.workspace.id}
     />
+    </>
   );
 }
