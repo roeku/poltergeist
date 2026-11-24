@@ -313,7 +313,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 21.1, 21.2, 23.2, 10_
   - [x] 32.5 Skills (`hook-scoring`, `youtube-shorts-style`, `x-style`), `scripts/sync-skills.mjs`, `check_caption`, per-user preferences memory.
     - _Requirements: 27.4, 14.8_
-  - [ ] 32.6 Approval table test against the live tool lists, offline evals with the mock model, one live hook eval.
+  - [x] 32.6 Approval table test against the live tool lists, offline evals with the mock model, one live hook eval.
     - _Requirements: 27.1 to 27.3_
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9)
 - [ ] 33. Clip_Spec and rendering

@@ -13,12 +13,16 @@ import { defineDynamic } from 'eve/models';
 import { toolAllowed } from './lib/allowed.ts';
 import { DRAFT_TOOLS, draftGate } from './lib/draft-gate.ts';
 import { callTool } from './lib/mcp.ts';
+import { evalModel } from './lib/eval-model.ts';
 import { modelFor } from './lib/model.ts';
 import { currentUser } from './lib/user.ts';
 
+const EVAL_MOCK = process.env.POLTERGEIST_EVAL_MODEL === 'mock' && process.env.VERCEL_ENV !== 'production';
 export default defineAgent({
   defaultTools: false,
+  // Offline evals swap in a scripted model; a production deployment never does.
   model: defineDynamic(async (ctx) => {
+    if (EVAL_MOCK) return { model: evalModel, modelContextWindowTokens: 1_000_000 };
     const { model, modelContextWindowTokens } = await modelFor(currentUser(ctx));
     return { model, modelContextWindowTokens };
   }),

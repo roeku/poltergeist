@@ -523,6 +523,10 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 3. THE repository SHALL include live evals, run with an owner-supplied key, that judge hook selection against a fixed transcript fixture.
 4. Caption drafts SHALL pass deterministic checks before a draft card is shown: platform length limits, hashtag count, banned words, and no claim of measured retention.
 
+### Requirement 28 (open): Channels and content organisation
+
+Raised by the owner on 2026-11-24, after testing: the Studio will manage many channels with different kinds of content and edits, not only clips cut from long videos, and today nothing says which channel or series a chat, video, clip or draft belongs to. No dashboard. Acceptance criteria to be agreed from a proposal before Phase 9 builds on the Clip_Spec.
+
 ### Decisions recorded (Revision 2)
 
 11. **Agent framework:** eve 1.x on Vercel, mounted in the Studio with `withEve` (Next.js hosting). Durable sessions use Vercel Workflow.

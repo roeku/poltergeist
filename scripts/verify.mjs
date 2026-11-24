@@ -16,6 +16,7 @@ if (existsSync('apps/studio/package.json')) {
   add('tsc studio', 'npx', ['tsc', '--noEmit', '-p', 'apps/studio']);
   add('eslint studio', 'npm', ['run', 'lint', '-w', 'apps/studio']);
 }
+if (existsSync('apps/studio/evals')) add('offline evals', process.execPath, ['scripts/evals.mjs']);
 if (existsSync('servers/mcp-media/pyproject.toml')) {
   add('ruff mcp-media', 'uv', ['run', '--project', 'servers/mcp-media', 'ruff', 'check', 'servers/mcp-media']);
   add('pytest mcp-media', 'uv', ['run', '--directory', 'servers/mcp-media', 'pytest', '-q']);

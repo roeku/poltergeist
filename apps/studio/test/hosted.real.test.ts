@@ -85,6 +85,23 @@ describe('allowlist against the live servers (Req 27.1)', () => {
     }
   });
 
+  it('approval table: every live tool, under the name the agent sees, is allowed or denied for a stated reason (Req 27.1)', async () => {
+    const { toolAllowed } = await import('../agent/lib/allowed.ts');
+    const { connectionTools, LONG_TOOLS } = await import('../src/lib/router/allowlist.ts');
+    const table: { tool: string; allowed: boolean; why: string }[] = [];
+    for (const server of ['media', 'social', 'analytics'] as const) {
+      const onConnection = new Set(connectionTools(server));
+      for (const t of (await hostedToolNames(server, 'alice'))!) {
+        const name = `${server}__${t}`;
+        const why = onConnection.has(t) ? 'agent tool' : LONG_TOOLS.has(t) ? 'runs as an authored job tool' : (STUDIO_ROUTE_TOOLS[server] as readonly string[]).includes(t) ? 'Studio routes only' : 'UNLISTED';
+        table.push({ tool: name, allowed: toolAllowed(name), why });
+      }
+    }
+    for (const t of (await hostedToolNames('social-studio', 'alice'))!) table.push({ tool: `social__${t}`, allowed: toolAllowed(`social__${t}`) || toolAllowed(t), why: STUDIO_ONLY_TOOLS.has(t) ? 'studio role only' : 'shared with the agent role' });
+    expect(table.filter((r) => r.why === 'UNLISTED'), 'tools on no list').toEqual([]);
+    for (const r of table) expect(r.allowed, `${r.tool} (${r.why})`).toBe(r.why === 'agent tool' || r.why === 'shared with the agent role');
+    expect(table.filter((r) => r.why === 'studio role only').map((r) => r.tool)).toContain('social__approve_draft');
+  });
   it('only the studio-role server has the approval tool, and the agent token does not open it', async () => {
     expect(await hostedToolNames('social-studio', 'alice')).toContain('approve_draft');
     const viaAgent = await alice.call('social', 'approve_draft', { token: 'x' });
