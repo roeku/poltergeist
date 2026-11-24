@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { randomBytes } from 'node:crypto';
 import { dataDir } from '@/lib/paths';
 import { guardRequest } from '@/lib/security/guard';
-import { jsonError, jsonOk, requireViewer } from '@/lib/security/http';
+import { jsonError, jsonOk, requireRole, requireViewer } from '@/lib/security/http';
 import { MAX_UPLOAD_BYTES, uploadMode } from '@/lib/uploads';
 
 /**
@@ -18,6 +18,8 @@ export async function POST(req: Request): Promise<Response> {
   if (blocked) return blocked;
   const viewer = await requireViewer(req);
   if (viewer instanceof Response) return viewer;
+  const forbidden = requireRole(viewer, 'editor');
+  if (forbidden) return forbidden;
   if (uploadMode() !== 'local' || viewer.mode !== 'local') return jsonError(404, 'NOT_FOUND', 'Not available.');
   const type = req.headers.get('content-type') ?? '';
   const size = Number(req.headers.get('content-length') ?? '0');
@@ -26,7 +28,7 @@ export async function POST(req: Request): Promise<Response> {
   const raw = new URL(req.url).searchParams.get('name') ?? 'video.mp4';
   const name = `${raw.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+/, '').slice(0, 100) || 'video'}-${randomBytes(3).toString('hex')}`;
   const ext = /\.(mp4|mov|m4v|webm|mkv)$/i.exec(raw)?.[0]?.toLowerCase() ?? '.mp4';
-  const folder = join(dataDir(), 'users', viewer.id, 'uploads');
+  const folder = join(dataDir(), 'users', viewer.workspace.id, 'uploads');
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const final = join(folder, `${name.replace(/\.(mp4|mov|m4v|webm|mkv)$/i, '')}${ext}`);
   const partial = `${final}.partial`;

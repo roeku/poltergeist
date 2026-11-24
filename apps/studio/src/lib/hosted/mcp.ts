@@ -52,10 +52,11 @@ export async function hostedToolNames(server: HostedServer, userId: string): Pro
   }
 }
 
-/** The router-shaped caller Studio route helpers expect, bound to one user. */
-export function callerFor(viewer: { id: string }) {
+/** The router-shaped caller Studio route helpers expect, bound to one workspace (its folder on the server host). */
+export function callerFor(target: { workspace: { id: string } } | string) {
+  const scope = typeof target === 'string' ? target : target.workspace.id;
   return {
-    call: (server: string, tool: string, args: Record<string, unknown>, opts?: CallOptions) => hostedCall(server as HostedServer, viewer.id, tool, args, opts),
+    call: (server: string, tool: string, args: Record<string, unknown>, opts?: CallOptions) => hostedCall(server as HostedServer, scope, tool, args, opts),
   };
 }
 export type Caller = ReturnType<typeof callerFor>;

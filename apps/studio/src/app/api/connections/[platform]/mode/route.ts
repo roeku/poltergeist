@@ -11,5 +11,5 @@ export function PUT(req: Request, ctx: { params: Promise<{ platform: string }> }
     const c = callerFor(viewer);
     const r = await studioCall(c, 'set_simulation', { platform: p.data, simulate: m.data.simulate });
     return r.ok ? jsonOk({ setup: r.setup }) : jsonError(r.status, r.code, r.message);
-  });
+  }, { role: 'owner' });
 }

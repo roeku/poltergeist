@@ -23,12 +23,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     redirect(`/auth/callback/youtube?${fwd}`);
   }
   const view = await llmViewOrNull(viewer);
-  const chats = await listChats(viewer.id, 2);
+  const chats = await listChats(viewer.workspace.id, 2);
   // First visit with nothing set up: the welcome walks through it. Once a model works this never triggers again.
   if (!view?.ready && !q.c && chats.length === 0) redirect('/welcome');
-  const wanted = q.c && isChatId(q.c) ? await getChat(viewer.id, q.c) : null;
-  const chatId = wanted?.id ?? chats[0]?.id ?? (await createChat(viewer.id));
-  const chat = wanted ?? (await getChat(viewer.id, chatId));
+  const wanted = q.c && isChatId(q.c) ? await getChat(viewer.workspace.id, q.c) : null;
+  const chatId = wanted?.id ?? chats[0]?.id ?? (await createChat(viewer.workspace.id, viewer.id));
+  const chat = wanted ?? (await getChat(viewer.workspace.id, chatId));
   const session = chat?.session as { sessionId: string; streamIndex: number } | null;
   return (
     <ChatApp
@@ -41,7 +41,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       hasSample={existsSync(join(repoRoot(), 'fixtures', 'sample.mp4'))}
       autoStart={q.try === 'sample'}
       uploadMode={uploadMode()}
-      userId={viewer.id}
+      userId={viewer.workspace.id}
     />
   );
 }

@@ -7,5 +7,5 @@ export function GET(req: Request) {
 
 /** Demo mode is set on the server host for everyone; each platform keeps its own simulation switch on /connections. */
 export function PUT(req: Request) {
-  return route(req, () => jsonError(409, 'DEMO_SET_ON_HOST', 'Demo mode is set on the server host (POLTERGEIST_DEMO). Use the simulation switch per platform instead.'));
+  return route(req, () => jsonError(409, 'DEMO_SET_ON_HOST', 'Demo mode is set on the server host (POLTERGEIST_DEMO). Use the simulation switch per platform instead.'), { role: 'viewer' });
 }

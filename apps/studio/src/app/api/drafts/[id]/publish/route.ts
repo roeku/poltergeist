@@ -9,5 +9,5 @@ export function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
     if (!validDraftId(id)) return jsonError(400, 'INVALID_INPUT', 'Not a draft id.');
     const c = callerFor(viewer);
     return reply(await publishApproved(c, id), 'post');
-  });
+  }, { role: 'publisher' });
 }

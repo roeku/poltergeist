@@ -319,9 +319,9 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [ ] 37. Workspaces and access
   - [x] 37.1 Schema and migration: `workspace`, `workspace_member`, `invitation`; `workspace_id` on chats, jobs and clip specs; a personal workspace per user (id = user id), created at sign-up and back-filled.
     - _Requirements: 28.1_
-  - [ ] 37.2 Invite-only sign-up, invitations by email, accept flow, members page (invite, change role, remove), `POLTERGEIST_OWNER_EMAILS`.
+  - [x] 37.2 Invite-only sign-up, invitations by email, accept flow, members page (invite, change role, remove), `POLTERGEIST_OWNER_EMAILS`.
     - _Requirements: 28.2, 28.3_
-  - [ ] 37.3 The viewer carries the current workspace and role; `requireRole` on every route; workspace switcher in the sidebar.
+  - [x] 37.3 The viewer carries the current workspace and role; `requireRole` on every route; workspace switcher in the sidebar.
     - _Requirements: 28.1, 28.2_
   - [ ] 37.4 Servers scoped by `x-poltergeist-workspace` with folder migration; the agent takes the workspace from the channel's membership check; tests that two workspaces never see each other's data and that a removed member is refused.
     - _Requirements: 28.4_

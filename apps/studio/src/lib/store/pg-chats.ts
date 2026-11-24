@@ -1,7 +1,7 @@
 /**
  * Chats in Postgres (design 14.5, Req 23.2), the eve chat template's model: the chat row holds the eve session cursor and
  * a title; `chat_event` holds the session's stream events in order. eve keeps the conversation itself; these rows let a
- * page render a chat at once and resume it. Every query is scoped to the owner.
+ * page render a chat at once and resume it. Every query is scoped to the workspace (Req 28.1); `user_id` records who started the chat.
  */
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq } from 'drizzle-orm';
@@ -20,24 +20,24 @@ export interface ChatSummary {
   updatedAt: number;
 }
 
-export async function createChat(userId: string): Promise<string> {
+export async function createChat(workspaceId: string, userId: string): Promise<string> {
   await ensureLocalUser(userId);
   const id = `c_${randomBytes(8).toString('hex')}`;
   const db = await getDb();
-  await db.insert(chat).values({ id, userId, workspaceId: userId }); // the personal workspace until 37.3 adds switching
+  await db.insert(chat).values({ id, userId, workspaceId });
   return id;
 }
 
-export async function listChats(userId: string, limit = 30): Promise<ChatSummary[]> {
+export async function listChats(workspaceId: string, limit = 30): Promise<ChatSummary[]> {
   const db = await getDb();
-  const rows = await db.select({ id: chat.id, title: chat.title, updatedAt: chat.updatedAt }).from(chat).where(eq(chat.userId, userId)).orderBy(desc(chat.updatedAt)).limit(limit);
+  const rows = await db.select({ id: chat.id, title: chat.title, updatedAt: chat.updatedAt }).from(chat).where(eq(chat.workspaceId, workspaceId)).orderBy(desc(chat.updatedAt)).limit(limit);
   return rows.map((r) => ({ id: r.id, title: r.title, updatedAt: r.updatedAt.getTime() }));
 }
 
-export async function getChat(userId: string, id: string): Promise<{ id: string; title: string; session: unknown; events: unknown[] } | null> {
+export async function getChat(workspaceId: string, id: string): Promise<{ id: string; title: string; session: unknown; events: unknown[] } | null> {
   if (!isChatId(id)) return null;
   const db = await getDb();
-  const rows = await db.select().from(chat).where(and(eq(chat.id, id), eq(chat.userId, userId))).limit(1);
+  const rows = await db.select().from(chat).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId))).limit(1);
   const row = rows[0];
   if (!row) return null;
   const events = await db.select({ event: chatEvent.event }).from(chatEvent).where(eq(chatEvent.chatId, id)).orderBy(asc(chatEvent.eventIndex));
@@ -55,21 +55,21 @@ export function chatTitle(text: string): string {
     .trim();
   return t.slice(0, 80) || 'New séance';
 }
-export async function updateChat(userId: string, id: string, patch: { session?: unknown; title?: string }): Promise<boolean> {
+export async function updateChat(workspaceId: string, id: string, patch: { session?: unknown; title?: string }): Promise<boolean> {
   if (!isChatId(id)) return false;
   const db = await getDb();
   const set: Partial<typeof chat.$inferInsert> = { updatedAt: new Date() };
   if (patch.session !== undefined) set.eveSession = patch.session;
   if (patch.title !== undefined) set.title = chatTitle(patch.title);
-  const r = await db.update(chat).set(set).where(and(eq(chat.id, id), eq(chat.userId, userId))).returning({ id: chat.id });
+  const r = await db.update(chat).set(set).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId))).returning({ id: chat.id });
   return r.length > 0;
 }
 
 /** Appends stream events at their positions. Re-sent positions are ignored, so a retried write is harmless. */
-export async function appendEvents(userId: string, id: string, events: { index: number; event: unknown }[]): Promise<boolean> {
+export async function appendEvents(workspaceId: string, id: string, events: { index: number; event: unknown }[]): Promise<boolean> {
   if (!isChatId(id)) return false;
   const db = await getDb();
-  const owned = await db.select({ id: chat.id }).from(chat).where(and(eq(chat.id, id), eq(chat.userId, userId))).limit(1);
+  const owned = await db.select({ id: chat.id }).from(chat).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId))).limit(1);
   if (!owned.length) return false;
   if (events.length) {
     await db
@@ -81,8 +81,8 @@ export async function appendEvents(userId: string, id: string, events: { index: 
   return true;
 }
 
-export async function deleteChat(userId: string, id: string): Promise<void> {
+export async function deleteChat(workspaceId: string, id: string): Promise<void> {
   if (!isChatId(id)) return;
   const db = await getDb();
-  await db.delete(chat).where(and(eq(chat.id, id), eq(chat.userId, userId)));
+  await db.delete(chat).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId)));
 }

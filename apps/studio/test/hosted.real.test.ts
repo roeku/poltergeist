@@ -58,8 +58,8 @@ afterAll(() => {
   for (const c of children) c.kill('SIGTERM');
 });
 
-const alice = callerFor({ id: 'alice' });
-const bob = callerFor({ id: 'bob' });
+const alice = callerFor('alice');
+const bob = callerFor('bob');
 const aliceClips = join(data, 'users', 'alice', 'clips');
 
 async function newDraft(caption: string): Promise<DraftData> {

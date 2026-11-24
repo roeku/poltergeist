@@ -10,9 +10,12 @@ import { authClient } from '@/lib/auth-client';
 
 type Mode = 'sign-in' | 'sign-up';
 
-export function SignInForm({ verified }: { verified?: boolean }) {
+/** Only an invitation page may be the place to return to, so the parameter cannot send people elsewhere. */
+const safeNext = (next?: string) => (next && /^\/invite\/[A-Za-z0-9_-]{20,100}$/.test(next) ? next : '/');
+export function SignInForm({ verified, next, invitedEmail, inviteOnly }: { verified?: boolean; next?: string; invitedEmail?: string; inviteOnly?: boolean }) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>('sign-in');
+  const back = safeNext(next);
+  const [mode, setMode] = useState<Mode>(invitedEmail ? 'sign-up' : 'sign-in');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -25,11 +28,11 @@ export function SignInForm({ verified }: { verified?: boolean }) {
     const name = String(form.get('name') ?? '').trim() || email.split('@')[0] || 'Creator';
     const result =
       mode === 'sign-in'
-        ? await authClient.signIn.email({ email, password, callbackURL: '/' })
-        : await authClient.signUp.email({ email, password, name, callbackURL: '/' });
+        ? await authClient.signIn.email({ email, password, callbackURL: back })
+        : await authClient.signUp.email({ email, password, name, callbackURL: back });
     setBusy(false);
     if (result.error) {
-      if (result.error.status === 403) {
+      if (result.error.status === 403 && mode === 'sign-in') {
         // Not verified yet. Better Auth has sent a fresh link.
         setSentTo(email);
         return;
@@ -42,7 +45,7 @@ export function SignInForm({ verified }: { verified?: boolean }) {
       setSentTo(email);
       return;
     }
-    router.replace('/');
+    router.replace(back);
     router.refresh();
   }
 
@@ -75,7 +78,7 @@ export function SignInForm({ verified }: { verified?: boolean }) {
       )}
       <div className="space-y-1.5">
         <Label htmlFor="email">Email</Label>
-        <Input id="email" name="email" type="email" autoComplete="email" required maxLength={254} />
+        <Input id="email" name="email" type="email" autoComplete="email" required maxLength={254} defaultValue={invitedEmail} readOnly={Boolean(invitedEmail)} />
       </div>
       <div className="space-y-1.5">
         <div className="flex items-baseline justify-between">
@@ -107,6 +110,7 @@ export function SignInForm({ verified }: { verified?: boolean }) {
       >
         {mode === 'sign-in' ? 'New here? Create an account' : 'Have an account? Sign in'}
       </button>
+      {mode === 'sign-up' && inviteOnly && !invitedEmail && <p className="text-center text-xs text-muted-foreground">Poltergeist is invite-only: use the address your invitation was sent to.</p>}
     </form>
   );
 }

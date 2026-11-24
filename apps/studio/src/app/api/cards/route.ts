@@ -25,6 +25,6 @@ export function POST(req: Request) {
       const cards = await cardsFor(p.data.tool, p.data.input, p.data.output, { router: callerFor(viewer), knownHooks: () => p.data.knownHooks, signal: req.signal });
       return jsonOk({ cards });
     },
-    { maxBytes: 600_000 },
+    { maxBytes: 600_000, role: 'viewer' },
   );
 }

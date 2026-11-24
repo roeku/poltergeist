@@ -76,3 +76,11 @@ export function resetEmail(to: string, url: string): Email {
     text: `Open this link to choose a new password. It works once and expires in an hour:\n\n${url}\n\nIf you did not ask for this, ignore this email; your password stays the same.`,
   };
 }
+
+export function inviteEmail(to: string, url: string, workspaceName: string, inviterName: string, role: string): Email {
+  return {
+    to,
+    subject: `${inviterName} invited you to ${workspaceName} on Poltergeist`,
+    text: `${inviterName} invited you to join the workspace "${workspaceName}" on Poltergeist as ${role === 'editor' || role === 'owner' ? 'an' : 'a'} ${role}.\n\nOpen this link to accept. It works once and expires in 7 days:\n\n${url}\n\nIf you don't have a Poltergeist account yet, the link lets you create one with this email address. If you weren't expecting this, ignore this email.`,
+  };
+}

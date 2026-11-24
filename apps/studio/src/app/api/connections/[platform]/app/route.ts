@@ -12,7 +12,7 @@ export function PUT(req: Request, ctx: Ctx) {
     const c = callerFor(viewer);
     const r = await studioCall(c, 'save_app_credentials', { platform: p.data, client_id: a.data.clientId, ...(a.data.clientSecret ? { client_secret: a.data.clientSecret } : {}) });
     return r.ok ? jsonOk({ setup: r.setup }) : jsonError(r.status, r.code, r.message);
-  });
+  }, { role: 'owner' });
 }
 export function DELETE(req: Request, ctx: Ctx) {
   return route(req, async ({ viewer }) => {
@@ -21,5 +21,5 @@ export function DELETE(req: Request, ctx: Ctx) {
     const c = callerFor(viewer);
     const r = await studioCall(c, 'clear_app_credentials', { platform: p.data });
     return r.ok ? jsonOk({ setup: r.setup }) : jsonError(r.status, r.code, r.message);
-  });
+  }, { role: 'owner' });
 }

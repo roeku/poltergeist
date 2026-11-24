@@ -13,5 +13,5 @@ export function POST(req: Request, ctx: { params: Promise<{ platform: string }> 
     const url = String(r.data.authorize_url ?? '');
     if (!isTrustedAuthorizeUrl(url)) return jsonError(502, 'BAD_RESPONSE', 'The sign-in address was not one we trust.');
     return jsonOk({ authorizeUrl: url, expiresAt: r.data.expires_at });
-  });
+  }, { role: 'owner' });
 }

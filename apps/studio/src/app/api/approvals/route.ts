@@ -11,6 +11,6 @@ export function POST(req: Request) {
     const p = approvalInput.safeParse(body);
     if (!p.success) return jsonError(400, 'INVALID_INPUT', 'The approval request is not valid.');
     const c = callerFor(viewer);
-    return reply(await approveDraft(c, process.env.POLTERGEIST_APPROVAL_KEY, p.data, viewer.id), 'draft');
-  });
+    return reply(await approveDraft(c, process.env.POLTERGEIST_APPROVAL_KEY, p.data, viewer.workspace.id), 'draft');
+  }, { role: 'publisher' });
 }

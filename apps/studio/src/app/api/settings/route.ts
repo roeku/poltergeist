@@ -34,12 +34,12 @@ export function PUT(req: Request) {
       if (isNamed(e, 'SecretKeyMissing')) return jsonError(409, 'SECRET_KEY_MISSING', e.message);
       throw e;
     }
-  });
+  }, { role: 'viewer' });
 }
 
 export function DELETE(req: Request) {
   return route(req, async ({ viewer }) => {
     await llmFor(viewer).clear();
     return jsonOk({ ok: true });
-  });
+  }, { role: 'viewer' });
 }

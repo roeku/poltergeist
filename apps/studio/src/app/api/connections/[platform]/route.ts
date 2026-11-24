@@ -9,5 +9,5 @@ export function DELETE(req: Request, ctx: { params: Promise<{ platform: string }
     const c = callerFor(viewer);
     const r = await c.call('social-studio', 'disconnect', { platform: p.data });
     return r.ok ? jsonOk({ platform: p.data, revoked: r.data.revoked === true }) : jsonError(502, r.error.code, r.error.message);
-  });
+  }, { role: 'owner' });
 }

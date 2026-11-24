@@ -10,7 +10,7 @@ const { getDb, resetDbForTests } = await import('../src/lib/db/client.ts');
 const { user } = await import('../src/lib/db/schema.ts');
 const { ensurePersonalWorkspace } = await import('../src/lib/workspaces.ts');
 const { signJobBody, verifyJobSignature } = await import('../src/lib/jobs/sign.ts');
-const { jobForUser } = await import('../src/lib/jobs/store.ts');
+const { jobForWorkspace } = await import('../src/lib/jobs/store.ts');
 const callback = await import('../src/app/api/jobs/callback/route.ts');
 const internalJobs = await import('../src/app/api/internal/jobs/route.ts');
 
@@ -61,8 +61,8 @@ describe('job records and callbacks', () => {
     const noToken = await internalJobs.POST(new Request('http://127.0.0.1:3000/api/internal/jobs', { method: 'POST', headers: { host: '127.0.0.1:3000', 'x-poltergeist-user': 'alice' }, body: '{}' }));
     expect(noToken.status).toBe(401);
     expect((await record('alice', { id: 'job_nothex', server: 'media', kind: 'x' })).status).toBe(400);
-    expect((await jobForUser('alice', JOB))?.state).toBe('queued');
-    expect(await jobForUser('bob', JOB)).toBeNull();
+    expect((await jobForWorkspace('alice', JOB))?.state).toBe('queued');
+    expect(await jobForWorkspace('bob', JOB)).toBeNull();
   });
 
   it('refuses unsigned, wrongly signed and mismatched updates', async () => {
@@ -73,17 +73,17 @@ describe('job records and callbacks', () => {
     const raw = JSON.stringify(update(1, { job_id: other }));
     const res = await callback.POST(new Request('http://x/api/jobs/callback', { method: 'POST', headers: { 'x-poltergeist-job': JOB, 'x-poltergeist-signature': signJobBody(KEY, JOB, raw) }, body: raw }));
     expect(res.status).toBe(400);
-    expect((await jobForUser('alice', JOB))?.state).toBe('queued');
+    expect((await jobForWorkspace('alice', JOB))?.state).toBe('queued');
   });
 
   it('applies signed updates in order and ignores old or repeated ones', async () => {
     vi.stubEnv('POLTERGEIST_CALLBACK_KEY', KEY);
     expect((await post(update(2))).status).toBe(204);
-    expect(await jobForUser('alice', JOB)).toMatchObject({ state: 'running', pct: 0.4, lastSeq: 2 });
+    expect(await jobForWorkspace('alice', JOB)).toMatchObject({ state: 'running', pct: 0.4, lastSeq: 2 });
     expect((await post(update(1, { pct: 0.1 }))).status).toBe(204); // late delivery of an older update
-    expect((await jobForUser('alice', JOB))?.pct).toBe(0.4);
+    expect((await jobForWorkspace('alice', JOB))?.pct).toBe(0.4);
     expect((await post(update(3, { event: 'done', state: 'done', pct: 1, result: { type: 'transcript', transcript_id: 'tr_0123456789abcdef' } }))).status).toBe(204);
-    expect(await jobForUser('alice', JOB)).toMatchObject({ state: 'done', pct: 1, result: { transcript_id: 'tr_0123456789abcdef' } });
+    expect(await jobForWorkspace('alice', JOB)).toMatchObject({ state: 'done', pct: 1, result: { transcript_id: 'tr_0123456789abcdef' } });
   });
 
   it('answers 404 for a job the Studio never recorded, and 503 without a key', async () => {

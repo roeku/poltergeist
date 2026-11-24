@@ -31,12 +31,13 @@ export const callbackBody = z.object({
   seq: z.number().int().min(1),
 });
 
-export async function recordJob(userId: string, input: z.infer<typeof recordInput>): Promise<void> {
+/** Records a job the agent started, in a workspace, for the user who started it (the workspace's own id for a personal workspace). */
+export async function recordJob(workspaceId: string, input: z.infer<typeof recordInput>, userId = workspaceId): Promise<void> {
   const db = await getDb();
   await ensureLocalUser(userId);
   await db
     .insert(jobs)
-    .values({ id: input.id, userId, workspaceId: userId, server: input.server, kind: input.kind, state: input.state, chatId: null })
+    .values({ id: input.id, userId, workspaceId, server: input.server, kind: input.kind, state: input.state, chatId: null })
     .onConflictDoNothing();
 }
 
@@ -53,10 +54,10 @@ export async function applyCallback(body: z.infer<typeof callbackBody>): Promise
   return exists.length > 0;
 }
 
-export async function jobForUser(userId: string, id: string): Promise<JobRow | null> {
+export async function jobForWorkspace(workspaceId: string, id: string): Promise<JobRow | null> {
   if (!JOB_ID_RE.test(id)) return null;
   const db = await getDb();
-  const rows = await db.select().from(jobs).where(and(eq(jobs.id, id), eq(jobs.userId, userId))).limit(1);
+  const rows = await db.select().from(jobs).where(and(eq(jobs.id, id), eq(jobs.workspaceId, workspaceId))).limit(1);
   return rows[0] ?? null;
 }
 

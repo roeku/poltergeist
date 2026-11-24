@@ -17,7 +17,7 @@ export function GET(req: Request) {
     }
     // Dependency checks (Req 17.4): ask the media server what it can see, if it is up.
     const wantHealth = new URL(req.url).searchParams.get('health') === '1'; // only the Diagnostics page asks; the header polls without it
-    const servers = await serverStatuses(viewer.id, { tools: wantHealth });
+    const servers = await serverStatuses(viewer.workspace.id, { tools: wantHealth });
     const media = servers.find((x) => x.id === 'media');
     const health = wantHealth && media?.state === 'up' ? await callerFor(viewer).call('media', 'media_health', {}, { timeoutMs: 20_000 }) : null;
     return jsonOk({

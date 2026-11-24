@@ -5,11 +5,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
 import { after } from 'next/server';
 import { db } from './db/client.ts';
 import { schema } from './db/schema.ts';
+import { acceptPendingFor, mayRegister } from './invitations.ts';
 import { ensurePersonalWorkspace } from './workspaces.ts';
 import { resetEmail, sendEmail, verificationEmail, verificationRequired } from './email.ts';
 
@@ -18,14 +20,7 @@ function publicOrigin(): string {
   return (raw || 'http://127.0.0.1:3000').replace(/\/$/, '');
 }
 
-/**
- * True when sign-in can work: a secret and a real Postgres (`DATABASE_URL`). PGlite backs local mode only, because it
- * cannot be shared with the eve process. Production without sign-in refuses every request (see viewer.ts).
- */
-export function authConfigured(): boolean {
-  return (process.env.BETTER_AUTH_SECRET?.length ?? 0) >= 32 && Boolean(process.env.DATABASE_URL?.trim());
-}
-
+export { authConfigured } from './auth-config.ts';
 /** Keeps a serverless function alive until the email is handed over, without making the response wait. */
 function inBackground(p: Promise<void>): void {
   try {
@@ -59,7 +54,20 @@ export function createAuth(opts: { requireVerification: boolean }) {
       sendVerificationEmail: async ({ user, url }) => inBackground(sendEmail(verificationEmail(user.email, url))),
     },
     // Every account starts with a personal workspace it owns (Req 28.1).
-    databaseHooks: { user: { create: { after: async (u) => ensurePersonalWorkspace(u.id) } } },
+    databaseHooks: {
+      user: {
+        create: {
+          // Invite-only sign-up (Req 28.3): refuse an email nobody invited.
+          before: async (u) => {
+            if (!(await mayRegister(u.email))) throw new APIError('FORBIDDEN', { message: 'Poltergeist is invite-only. Ask a workspace owner to invite this email address.' });
+          },
+          after: async (u) => {
+            await ensurePersonalWorkspace(u.id);
+            await acceptPendingFor(u.id, u.email);
+          },
+        },
+      },
+    },
     rateLimit: { enabled: true, window: 60, max: 20 },
     advanced: {
       // UUIDs fit the user-id pattern the MCP servers accept (^[A-Za-z0-9_-]{1,64}$).

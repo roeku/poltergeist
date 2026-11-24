@@ -19,6 +19,7 @@ const { setEmailTransportForTests } = await import('../src/lib/email.ts');
 function configure(on: boolean) {
   vi.stubEnv('BETTER_AUTH_SECRET', on ? SECRET : '');
   vi.stubEnv('DATABASE_URL', on ? 'postgres://unused.example/db' : '');
+  vi.stubEnv('POLTERGEIST_SIGNUP', 'open'); // invite-only sign-up is covered in workspaces.test.ts
 }
 
 beforeAll(async () => {

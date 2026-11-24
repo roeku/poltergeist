@@ -12,7 +12,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     async ({ body, viewer }) => {
       const p = input.safeParse(body);
       if (!isChatId(id) || !p.success) return jsonError(400, 'INVALID_INPUT', 'Invalid events.');
-      return (await appendEvents(viewer.id, id, p.data.events)) ? jsonOk({ ok: true }) : jsonError(404, 'NOT_FOUND', 'Unknown chat.');
+      return (await appendEvents(viewer.workspace.id, id, p.data.events)) ? jsonOk({ ok: true }) : jsonError(404, 'NOT_FOUND', 'Unknown chat.');
     },
     { maxBytes: MAX_EVENT_BYTES * 4 },
   );

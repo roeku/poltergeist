@@ -1,5 +1,5 @@
 'use client';
-import { Activity, Cable, MenuIcon, MessagesSquare, Plus, Settings2, Trash2 } from 'lucide-react';
+import { Activity, Cable, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -23,10 +23,12 @@ import type { ChatSummary } from '@/lib/store/pg-chats';
 import { cn } from '@/lib/utils';
 import { CHATS_CHANGED, announceChatsChanged } from './events';
 import { useStatus } from './useStatus';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 const NAV = [
   { href: '/', label: 'Studio', icon: MessagesSquare },
   { href: '/connections', label: 'Connections', icon: Cable },
+  { href: '/workspace', label: 'Workspace', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings2 },
   { href: '/diagnostics', label: 'Diagnostics', icon: Activity },
 ];
@@ -175,6 +177,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
       <Link href="/" onClick={onNavigate} className="rounded-lg px-1.5 pt-1 pb-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <Wordmark />
       </Link>
+      <WorkspaceSwitcher onNavigate={onNavigate} />
       <Button onClick={() => void newChat()} className="h-9 justify-start gap-2 font-medium" variant="secondary">
         <Plus /> New séance
       </Button>
@@ -210,10 +213,11 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 
 /** Pages anyone may read without signing in. They render without the Studio's sidebar. */
 const PUBLIC_PAGES = new Set(['/sign-in', '/forgot-password', '/reset-password', '/privacy', '/terms']);
+const isPublic = (path: string) => PUBLIC_PAGES.has(path) || path.startsWith('/invite/');
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
-  if (PUBLIC_PAGES.has(path)) {
+  if (isPublic(path)) {
     return (
       <div id="main" className="relative z-10 h-dvh overflow-y-auto">
         {children}

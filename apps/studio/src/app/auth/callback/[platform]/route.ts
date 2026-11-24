@@ -1,4 +1,4 @@
-import { requireViewer } from '@/lib/security/http';
+import { requireRole, requireViewer } from '@/lib/security/http';
 import { platformInput } from '@/lib/connections-api';
 import { guardHostOnly } from '@/lib/security/guard';
 import { callerFor } from '@/lib/hosted/mcp';
@@ -16,6 +16,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ platform: strin
   if (blocked) return blocked;
   const viewer = await requireViewer(req);
   if (viewer instanceof Response) return viewer;
+  const forbidden = requireRole(viewer, 'owner');
+  if (forbidden) return forbidden;
   const p = platformInput.safeParse((await ctx.params).platform);
   if (!p.success) return new Response('Unknown platform', { status: 404 });
   const q = new URL(req.url).searchParams;

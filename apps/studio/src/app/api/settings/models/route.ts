@@ -22,5 +22,5 @@ export function POST(req: Request) {
       if (isNamed(e, 'SecretKeyMissing')) return jsonError(409, 'SECRET_KEY_MISSING', e.message);
       throw e;
     }
-  });
+  }, { role: 'viewer' });
 }

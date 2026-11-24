@@ -7,7 +7,7 @@ type Ctx = { params: Promise<{ path: string[] }> };
 async function serve(req: Request, ctx: Ctx): Promise<Response> {
   const viewer = await requireViewer(req);
   if (viewer instanceof Response) return viewer;
-  return proxyClipFile(req, viewer.id, (await ctx.params).path);
+  return proxyClipFile(req, viewer.workspace.id, (await ctx.params).path);
 }
 
 export const GET = serve;
