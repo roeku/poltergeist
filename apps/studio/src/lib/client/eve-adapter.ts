@@ -59,7 +59,7 @@ function toolState(state: string): { state: string; done: boolean } {
 /** A job tool's progress snapshot while it runs (agent/lib/job-workflow.ts yields it). */
 export function jobProgress(p: EveToolPart): Progress | null {
   const o = p.output as { pct?: unknown; stage?: unknown; job_id?: unknown } | undefined;
-  if (p.state === 'completed' || !o || typeof o.pct !== 'number' || typeof o.job_id !== 'string') return null;
+  if (p.state === 'completed' || !o || typeof o.pct !== 'number' || !('job_id' in o)) return null; // job_id is null while waiting for room in the queue
   return { tool: bareName(p.name), progress: o.pct, total: 1, message: typeof o.stage === 'string' ? o.stage : undefined };
 }
 

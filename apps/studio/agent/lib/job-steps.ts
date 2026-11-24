@@ -32,8 +32,9 @@ async function recordWithStudio(userId: string, job: JobState): Promise<void> {
   }).catch(() => undefined);
 }
 
-export async function startJobStep(userId: string, tool: string, args: Record<string, unknown>): Promise<StepResult> {
+export async function startJobStep(userId: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<StepResult> {
   'use step';
+  if (signal?.aborted) return { ok: false, error: { code: 'CANCELLED', message: 'The call was cancelled.' } };
   const callbacks = (process.env.POLTERGEIST_CALLBACK_KEY?.length ?? 0) >= 32;
   let r = await callTool('media', userId, tool, callbacks ? { ...args, callback_url: `${studioUrl()}/api/jobs/callback` } : args);
   // A host that does not allow this Studio as a callback target still runs the job; the agent polls either way.

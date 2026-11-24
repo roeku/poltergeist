@@ -18,11 +18,17 @@ const START_TOOL: Record<string, string> = {
 
 /** Consecutive failed reads before giving up on a job the server no longer answers for. */
 const MAX_READ_FAILURES = 30;
+/** Start attempts while the user's queue on the media server is full (RATE_LIMITED), about 20 minutes at 30 s. */
+const MAX_START_ATTEMPTS = 40;
 
 function progress(job: JobState) {
   return { job_id: job.job_id, state: job.state, pct: job.pct, stage: job.stage };
 }
 
+function retryAfterMs(details: unknown): number {
+  const s = typeof details === 'object' && details !== null ? (details as { retry_after_s?: unknown }).retry_after_s : undefined;
+  return Math.min(60, Math.max(5, typeof s === 'number' && Number.isFinite(s) ? s : 30)) * 1000;
+}
 interface MediaJobContext {
   toolName: string;
   abortSignal: AbortSignal;
@@ -35,8 +41,14 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
   const tool = START_TOOL[ctx.toolName];
   if (!tool) return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
 
-  const started = await startJobStep(userId, tool, input);
-  if (!started.ok) return { type: 'error', error: started.error };
+  let started = await startJobStep(userId, tool, input, ctx.abortSignal);
+  // A full queue frees up as earlier jobs finish: wait and try again instead of failing.
+  for (let attempt = 1; !started.ok && started.error.code === 'RATE_LIMITED' && attempt < MAX_START_ATTEMPTS; attempt++) {
+    yield { job_id: null, state: 'queued', pct: 0, stage: 'Waiting for room in the queue' };
+    await sleep(retryAfterMs(started.error.details));
+    started = await startJobStep(userId, tool, input, ctx.abortSignal);
+  }
+  if (!started.ok) return started.error.code === 'CANCELLED' ? { type: 'cancelled' } : { type: 'error', error: started.error };
   let job = started.job;
   yield progress(job);
 

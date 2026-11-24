@@ -471,7 +471,7 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 2. THE HTTP endpoints SHALL require a bearer service token. The agent-role and studio-role Social_Server endpoints SHALL use different tokens, and only Studio route handlers SHALL hold the studio-role token.
 3. THE Agent SHALL NOT be able to reach any studio-role tool (Requirement 10 still applies unchanged).
 4. THE servers SHALL bind to loopback on their host and SHALL be reachable from the Studio only through an HTTPS tunnel.
-5. THE Media_Server SHALL limit each user to one running long job (transcribe, analyze, render) at a time and SHALL reject new jobs with `RATE_LIMITED` while one runs.
+5. THE Media_Server SHALL run each user's long jobs (transcribe, analyze, render) one at a time, in the order they were started, holding later ones as `queued`. It SHALL reject a new job with `RATE_LIMITED` only when the user already has 50 jobs waiting or running. (Changed 2026-11-24: rejecting a second job made a batch of renders fail.)
 6. Tests SHALL cover each server over Streamable HTTP: missing or wrong token returns 401, tools list, and one tool call succeeds.
 
 ### Requirement 23: Durable agent sessions

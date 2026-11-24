@@ -102,36 +102,60 @@ async def test_lifecycle_and_signed_callbacks(tmp_path, receiver):
 
 
 @pytest.mark.anyio
-async def test_one_job_per_user_and_host_cap(tmp_path):
+async def test_a_users_jobs_queue_and_run_one_at_a_time_in_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "QUEUE_PER_USER", 3)
+    gates = [anyio.Event() for _ in range(3)]
+    order: list[int] = []
+    def runner(i):
+        async def run(p):
+            order.append(i)
+            await gates[i].wait()
+            return Done(value=i)
+        return run
+    async with anyio.create_task_group() as tg:
+        m = jobs.JobManager(tg, host_cap=4, callback_key=None, callback_hosts=set())
+        fa = tmp_path / "a"
+        a = [await m.start(user="alice", folder=fa, kind="render", label="r", callback_url=None, runner=runner(i)) for i in range(3)]
+        assert a[2]["stage"] == "Waiting for 2 earlier jobs"
+        # A full queue is refused with how many are waiting.
+        with pytest.raises(MediaError) as e:
+            await m.start(user="alice", folder=fa, kind="render", label="r", callback_url=None, runner=runner(0))
+        assert e.value.code == "RATE_LIMITED" and e.value.details["waiting"] == 3
+        await anyio.sleep(0.2)
+        assert [m.get(fa, "alice", j["job_id"])["state"] for j in a] == ["running", "queued", "queued"]
+        # Cancelling a waiting job removes it without running it.
+        m.cancel(fa, "alice", a[1]["job_id"])
+        await _wait(m, fa, "alice", a[1]["job_id"])
+        assert m.get(fa, "alice", a[1]["job_id"])["state"] == "cancelled"
+        gates[0].set()
+        await _wait(m, fa, "alice", a[0]["job_id"])
+        await anyio.sleep(0.2)
+        assert m.get(fa, "alice", a[2]["job_id"])["state"] == "running"
+        gates[2].set()
+        await _wait(m, fa, "alice", a[2]["job_id"])
+        assert order == [0, 2]
+        assert m.active == {} and m.turns == {}
+        tg.cancel_scope.cancel()
+@pytest.mark.anyio
+async def test_the_host_cap_is_shared_and_users_cannot_see_each_others_jobs(tmp_path):
     gate = anyio.Event()
-
     async def slow(p):
         await gate.wait()
         return Done(value=1)
-
     async with anyio.create_task_group() as tg:
         m = jobs.JobManager(tg, host_cap=1, callback_key=None, callback_hosts=set())
         a = await m.start(user="alice", folder=tmp_path / "a", kind="transcription", label="t", callback_url=None, runner=slow)
-        with pytest.raises(MediaError) as e:
-            await m.start(user="alice", folder=tmp_path / "a", kind="transcription", label="t", callback_url=None, runner=slow)
-        assert e.value.code == "RATE_LIMITED" and e.value.details["job_id"] == a["job_id"]
         b = await m.start(user="bob", folder=tmp_path / "b", kind="transcription", label="t", callback_url=None, runner=slow)
         await anyio.sleep(0.2)
         assert m.get(tmp_path / "a", "alice", a["job_id"])["state"] == "running"
         assert m.get(tmp_path / "b", "bob", b["job_id"])["state"] == "queued"  # host cap of 1
-        # Bob cannot see or cancel Alice's job.
         with pytest.raises(MediaError) as e:
             m.get(tmp_path / "b", "bob", a["job_id"])
         assert e.value.code == "NOT_FOUND"
         gate.set()
         await _wait(m, tmp_path / "a", "alice", a["job_id"])
         await _wait(m, tmp_path / "b", "bob", b["job_id"])
-        # Alice may start again once her job ended.
-        c = await m.start(user="alice", folder=tmp_path / "a", kind="transcription", label="t", callback_url=None, runner=slow)
-        await _wait(m, tmp_path / "a", "alice", c["job_id"])
         tg.cancel_scope.cancel()
-
-
 @pytest.mark.anyio
 async def test_cancel_and_failure(tmp_path, receiver):
     cleaned = anyio.Event()

@@ -35,6 +35,8 @@ log = logging.getLogger("mcp_media.jobs")
 
 JOB_ID_PREFIX = "job_"
 ACTIVE = ("queued", "running")
+# Jobs one user may have waiting or running. They run one at a time, in order, so one user cannot take every slot.
+QUEUE_PER_USER = 50
 PROGRESS_EVERY_S = 2.0
 
 
@@ -104,7 +106,8 @@ class JobManager:
         self.callback_key = callback_key
         self.callback_hosts = {h.lower() for h in callback_hosts if h}
         self.jobs: dict[str, Job] = {}
-        self.active: dict[str, str] = {}  # user -> job id
+        self.active: dict[str, list[str]] = {}  # user -> job ids waiting or running, oldest first
+        self.turns: dict[str, anyio.Lock] = {}  # user -> one job at a time, first come first served
 
     # ----- storage
     def _file(self, folder: Path, job_id: str) -> Path:
@@ -177,13 +180,15 @@ class JobManager:
         runner: Callable[[Progress], Awaitable[BaseModel]],
     ) -> dict[str, Any]:
         url = self.check_callback(callback_url)
-        running = self.active.get(user)
-        if running:
-            raise MediaError("RATE_LIMITED", "You already have a job running. Wait for it or cancel it first.", {"job_id": running, "retry_after_s": 10})
+        mine = self.active.setdefault(user, [])
+        if len(mine) >= QUEUE_PER_USER:
+            raise MediaError("RATE_LIMITED", f"You already have {len(mine)} jobs waiting or running. Wait for some to finish, or cancel some.", {"waiting": len(mine), "retry_after_s": 30})
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         job = Job(job_id=JOB_ID_PREFIX + secrets.token_hex(8), user=user, kind=kind, label=label, folder=folder, callback_url=url)
+        if mine:
+            job.stage = f"Waiting for {len(mine)} earlier job{'s' if len(mine) > 1 else ''}"
         self.jobs[job.job_id] = job
-        self.active[user] = job.job_id
+        mine.append(job.job_id)
         self.save(job)
         self.tg.start_soon(self._run, job, runner)
         return job.public()
@@ -192,7 +197,8 @@ class JobManager:
         with anyio.CancelScope() as scope:
             job.scope = scope
             try:
-                async with self.slots:
+                async with self.turns.setdefault(job.user, anyio.Lock()), self.slots:
+                    job.stage = None
                     job.state, job.updated_at = "running", time.time()
                     self.save(job)
                     await self.notify(job, "running")
@@ -206,7 +212,12 @@ class JobManager:
         if scope.cancelled_caught:
             job.state = "cancelled"
         job.updated_at = time.time()
-        self.active.pop(job.user, None)
+        mine = self.active.get(job.user, [])
+        if job.job_id in mine:
+            mine.remove(job.job_id)
+        if not mine:
+            self.active.pop(job.user, None)
+            self.turns.pop(job.user, None)
         job.scope = None
         self.save(job)
         with anyio.CancelScope(shield=True):
