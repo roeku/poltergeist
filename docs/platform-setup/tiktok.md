@@ -64,7 +64,21 @@ Each command asks you to paste the value.
 
 ## 6. Sandbox, for testing before review
 
-Open the app's **Sandbox** tab → **Create sandbox** → **Target users** → add your own TikTok accounts (up to 10). Until the review passes, only these accounts can connect, and their posts are private. That's enough to test the whole flow.
+The sandbox has its own settings and its own keys, so set it up like the main app:
+
+1. Open the app's **Sandbox** tab → **Create sandbox**.
+2. Set **Web/Desktop URL** to `https://poltergeist.mainichi.digital`.
+3. Under **Products**, add **Login Kit** (Web redirect URI `https://poltergeist.mainichi.digital/auth/callback/tiktok`) and **Content Posting API** (Direct Post on, no domain verification).
+4. Under **Scopes**, make sure `user.info.basic`, `video.upload` and `video.publish` are listed.
+5. Under **Target users**, add the TikTok accounts to test with (up to 10). Only these can connect before review; their posts are private.
+6. Save, then put the sandbox keys in Vercel under their own names, so the main keys stay for after review:
+
+```
+vercel env add TIKTOK_SANDBOX_CLIENT_KEY production --scope mainichi
+vercel env add TIKTOK_SANDBOX_CLIENT_SECRET production --scope mainichi
+```
+
+Poltergeist uses the sandbox keys until the app passes review, then switches to `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`.
 
 ## 7. Submit for review (only after the TikTok integration is built and tested in the sandbox)
 
