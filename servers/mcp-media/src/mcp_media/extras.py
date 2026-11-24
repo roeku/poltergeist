@@ -97,6 +97,8 @@ async def waveform_peaks(settings: Settings, tc: Toolchain, video: dict[str, Any
     hit = read_json(cache)
     if hit:
         return {**hit, "cached": True}
+    if not video["info"].get("has_audio", True):  # nothing to decode: a flat line
+        return {"type": "waveform_peaks", "video_id": video["video_id"], "duration_s": duration, "samples": samples, "peaks": [0.0] * samples, "cached": False}
     cmd = [tc.require_ffmpeg(), "-nostdin", "-hide_banner", "-v", "error", "-i", video["path"], "-vn", "-ac", "1", "-ar", str(PEAKS_RATE), "-f", "s16le", "-"]
     result = await anyio.run_process(cmd, stdin=subprocess.DEVNULL, check=False)
     if result.returncode != 0:

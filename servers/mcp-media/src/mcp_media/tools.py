@@ -97,6 +97,8 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
 
     def check_transcribe_input(video_id: str, device: str | None) -> tuple[dict, str]:
         video = deps.registry.get(valid_video_id(video_id))
+        if not video["info"].get("has_audio", True):
+            raise MediaError("NO_AUDIO", "This video has no audio track, so there is no speech to transcribe. It can still be cut into clips with render_clip, without captions.", {"video_id": video_id})
         dev = device or s.whisper_device
         if dev not in ("cpu", "mps", "cuda"):
             raise MediaError("INVALID_INPUT", "Invalid POLTERGEIST_WHISPER_DEVICE", {"fields": [{"field": "device", "reason": "must be cpu, mps or cuda"}]})
@@ -277,12 +279,13 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             transcript = transcribe.load_transcript(s, transcript_id)
             if transcript["video_id"] != video["video_id"]:
                 raise MediaError("INVALID_INPUT", "That transcript belongs to a different video", {"fields": [{"field": "transcript_id", "reason": "different video"}]})
-        elif captions:
+        elif captions and video["info"].get("has_audio", True):  # a silent video simply renders without captions
             raise MediaError("INVALID_INPUT", "Captions need a transcript. Call transcribe_video first, or pass captions=false.", {"fields": [{"field": "transcript_id", "reason": "required when captions are on"}]})
         return video, transcript
 
     async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None) -> ClipResult:
         video, transcript = check_render_input(video_id, transcript_id, captions)
+        captions = captions and (transcript is not None or video["info"].get("has_audio", True))
         outcome: dict = {}
         async with anyio.create_task_group() as tg:
             tg.start_soon(progress.heartbeat)

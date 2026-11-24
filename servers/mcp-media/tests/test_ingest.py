@@ -60,10 +60,6 @@ async def test_video_id_is_stable_across_paths_with_the_same_content(work: Path,
     assert sc(await inspect(server, a))["video_id"] == sc(await inspect(server, b))["video_id"]
 
 
-async def test_file_without_audio_is_unsupported(work: Path, server):
-    f = make_media(work / "videos" / "silent.mp4", audio=False)
-    e = err(await inspect(server, f))
-    assert e["code"] == "UNSUPPORTED_MEDIA" and "audio" in e["message"]
 
 
 async def test_audio_only_file_is_unsupported(work: Path, server):

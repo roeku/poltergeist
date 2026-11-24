@@ -77,11 +77,11 @@ async def analyze(
     unavailable: list[dict[str, str | None]] = []
     notes: list[str] = []
 
-    # required: loudness and scene cuts
-    try:
+    # loudness needs sound; scene cuts are always computed
+    if video["info"].get("has_audio", True):
         tracks["loudness"] = list(await loudness_track(tc, src, interval, n, _scaled(on_progress, 0.0, 0.25)))
-    except MediaError:
-        raise
+    else:
+        unavailable.append({"signal": "loudness", "reason": "no_audio", "detail": "The video has no audio track"})
     cuts = await scene_cut_times(tc, src, duration, _scaled(on_progress, 0.25, 0.5))
     tracks["scene_cuts"] = scene_density(cuts, interval, n)  # type: ignore[assignment]
 

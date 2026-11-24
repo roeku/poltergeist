@@ -18,8 +18,6 @@ def describe(tc: Toolchain, path: Path) -> dict[str, Any]:
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     if not video:
         raise MediaError("UNSUPPORTED_MEDIA", "This file has no video stream", {"file": display_path(path)})
-    if not audio:
-        raise MediaError("UNSUPPORTED_MEDIA", "This video has no audio track, so it cannot be transcribed", {"file": display_path(path)})
     fmt = data.get("format", {})
     try:
         duration = float(fmt.get("duration") or video.get("duration") or 0)
@@ -33,8 +31,9 @@ def describe(tc: Toolchain, path: Path) -> dict[str, Any]:
         "height": int(video.get("height") or 0),
         "fps": parse_fraction(video.get("avg_frame_rate")) or parse_fraction(video.get("r_frame_rate")),
         "video_codec": video.get("codec_name"),
-        "audio_codec": audio.get("codec_name"),
-        "has_audio": True,
+        # A video without sound (a screen recording, for example) is fine: it can be cut and rendered, just not transcribed.
+        "audio_codec": audio.get("codec_name") if audio else None,
+        "has_audio": audio is not None,
         "has_video": True,
     }
 

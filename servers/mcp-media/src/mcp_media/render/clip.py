@@ -110,7 +110,9 @@ async def render(
     final_fps = 60.0 if fps > 60.5 else None
 
     cues = captions.build_cues(transcript["words"], start, end) if (transcript and burn_captions) else []
-    if burn_captions and not cues:
+    if not info.get("has_audio", True):
+        note = (note + " " if note else "") + "The source video has no sound, so the clip is silent and has no captions."
+    elif burn_captions and not cues:
         note = (note + " " if note else "") + "No speech in this range, so there are no captions."
     subs = bool(cues)
 
@@ -120,15 +122,20 @@ async def render(
         if subs:
             (tmp_dir / "subs.ass").write_text(captions.to_ass(cues, duration, style), encoding="utf-8")
         args: list[str] = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", video["path"]]
+        # A source without sound gets a silent track, so every clip has the same layout and plays the same everywhere.
+        audio_in = "0:a:0"
+        if not info.get("has_audio", True):
+            args += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+            audio_in = "1:a:0"
         if mode == "face":
             assert samples is not None
             xs = tracking.crop_x_per_frame(samples, faces.FACE_FPS, start, duration, fps, info["width"], reframe.crop_width(info["height"]))
             (tmp_dir / "cmds.txt").write_text("".join(f"{i / fps:.4f} crop x {x};\n" for i, x in enumerate(xs)), encoding="utf-8")
-            args += ["-vf", reframe.simple_chain(reframe.face_chain(info["height"], target), subs, final_fps), "-map", "0:v:0", "-map", "0:a:0"]
+            args += ["-vf", reframe.simple_chain(reframe.face_chain(info["height"], target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
         elif mode == "blur":
-            args += ["-filter_complex", reframe.blur_graph(target, subs, final_fps), "-map", "[v]", "-map", "0:a:0"]
+            args += ["-filter_complex", reframe.blur_graph(target, subs, final_fps), "-map", "[v]", "-map", audio_in]
         else:
-            args += ["-vf", reframe.simple_chain(reframe.center_chain(target), subs, final_fps), "-map", "0:v:0", "-map", "0:a:0"]
+            args += ["-vf", reframe.simple_chain(reframe.center_chain(target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
         args += ["-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
         if profile == "x":
             args += ["-profile:v", "high", "-level", "4.1"]
