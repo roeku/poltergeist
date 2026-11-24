@@ -525,7 +525,7 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 
 ### Requirement 28 (open): Channels and content organisation
 
-Raised by the owner on 2026-11-24, after testing: the Studio will manage many channels with different kinds of content and edits, not only clips cut from long videos, and today nothing says which channel or series a chat, video, clip or draft belongs to. No dashboard. Acceptance criteria to be agreed from a proposal before Phase 9 builds on the Clip_Spec.
+Raised by the owner on 2026-11-24, after testing: the Studio will manage many channels with different kinds of content and edits, not only clips cut from long videos, and today nothing says which channel or series a chat, video, clip or draft belongs to. No dashboard. Owner's answers (2026-11-24): 10+ TikTok, 10+ YouTube, 5+ X and 10+ Meta accounts; explainers, murder mysteries, music playlists, gameplay, podcast clips and more; some channels mix clips, some publish finished videos, some are made from scratch; shared access for teams; one video usable on several channels. Proposal: `research/07-workspaces-channels.md`. Acceptance criteria to be agreed from it before Phase 9 builds on the Clip_Spec.
 
 ### Decisions recorded (Revision 2)
 
