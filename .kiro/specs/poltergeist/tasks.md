@@ -315,7 +315,36 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 27.4, 14.8_
   - [x] 32.6 Approval table test against the live tool lists, offline evals with the mock model, one live hook eval.
     - _Requirements: 27.1 to 27.3_
-## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9)
+## Phase 10: Workspaces, channels, library and formats (design 15, Req 28, 29). Built before Phase 9.
+- [ ] 37. Workspaces and access
+  - [ ] 37.1 Schema and migration: `workspace`, `workspace_member`, `invitation`; `workspace_id` on chats, jobs and clip specs; a personal workspace per user (id = user id), created at sign-up and back-filled.
+    - _Requirements: 28.1_
+  - [ ] 37.2 Invite-only sign-up, invitations by email, accept flow, members page (invite, change role, remove), `POLTERGEIST_OWNER_EMAILS`.
+    - _Requirements: 28.2, 28.3_
+  - [ ] 37.3 The viewer carries the current workspace and role; `requireRole` on every route; workspace switcher in the sidebar.
+    - _Requirements: 28.1, 28.2_
+  - [ ] 37.4 Servers scoped by `x-poltergeist-workspace` with folder migration; the agent takes the workspace from the channel's membership check; tests that two workspaces never see each other's data and that a removed member is refused.
+    - _Requirements: 28.4_
+- [ ] 38. Channels
+  - [ ] 38.1 `channel` and `channel_account`, channel settings page, séances in channels, sidebar grouped by channel, unsorted group.
+    - _Requirements: 28.5, 28.9_
+  - [ ] 38.2 `get_channel` tool, channel in `clientContext`, channel banned words in the caption check, preferences per channel.
+    - _Requirements: 28.6_
+- [ ] 39. Accounts and publishing
+  - [ ] 39.1 Many accounts per platform in `mcp-social`, `account_id` on drafts, Connections lists accounts with Add account, channels link accounts.
+    - _Requirements: 29.1, 29.3_
+  - [ ] 39.2 Scheduling: publish now or at a time, cron route, limits, cancel.
+    - _Requirements: 29.4, 29.5_
+  - [ ] 39.3 TikTok publisher and connect flow (sandbox keys until the audit), signed media URLs on the media host.
+    - _Requirements: 29.2_
+  - [ ] 39.4 Instagram and Facebook Pages Reels publisher and connect flow; `docs/platform-setup/meta.md`.
+    - _Requirements: 29.2_
+- [ ] 40. Library and formats
+  - [ ] 40.1 `asset` table, registration on upload, import and render, library panel, `search_library` tool.
+    - _Requirements: 28.7_
+  - [ ] 40.2 `format` and `channel_format`, formats page, formats as dynamic skills, `scripts/import-formats.mjs` for `formats-inbox/`.
+    - _Requirements: 28.8_
+## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
 - [ ] 33. Clip_Spec and rendering
   - [ ] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.
     - _Requirements: 25.1, 25.7_
@@ -341,8 +370,8 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [ ] 35. Deploy
   - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env` (`POLTERGEIST_CALLBACK_HOSTS=poltergeist.mainichi.digital`), data folder on attached storage, per-user upload and cache caps with cleanup of old uploads and caches.
     - _Requirements: 22.4_
-  - [ ] 35.2 Vercel (team `mainichi`): root directory, environment variables, functions in `sin1`, domain `poltergeist.mainichi.digital`, deploy.
-  - [ ] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
+  - [x] 35.2 Vercel (team `mainichi`): root directory, environment variables, functions in `sin1`, domain `poltergeist.mainichi.digital`, deploy.
+  - [x] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
 - [ ] 36. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow, including one visual edit and a styled render; neither can see the other's chats, clips or drafts.
 
 ## Traceability Summary
@@ -373,3 +402,5 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 | 24 to 25 | 33.x, 34.x |
 | 26 | 31.4, 32.3 |
 | 27 | 32.5, 32.6 |
+| 28 | 37.x, 38.x, 40.x |
+| 29 | 39.x |

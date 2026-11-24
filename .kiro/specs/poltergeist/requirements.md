@@ -523,9 +523,31 @@ The owner decided that Poltergeist is a public product, not a local tool. This r
 3. THE repository SHALL include live evals, run with an owner-supplied key, that judge hook selection against a fixed transcript fixture.
 4. Caption drafts SHALL pass deterministic checks before a draft card is shown: platform length limits, hashtag count, banned words, and no claim of measured retention.
 
-### Requirement 28 (open): Channels and content organisation
+### Requirement 28: Workspaces, channels, library and formats
 
-Raised by the owner on 2026-11-24, after testing: the Studio will manage many channels with different kinds of content and edits, not only clips cut from long videos, and today nothing says which channel or series a chat, video, clip or draft belongs to. No dashboard. Owner's answers (2026-11-24): 10+ TikTok, 10+ YouTube, 5+ X and 10+ Meta accounts; explainers, murder mysteries, music playlists, gameplay, podcast clips and more; some channels mix clips, some publish finished videos, some are made from scratch; shared access for teams; one video usable on several channels. Proposal: `research/07-workspaces-channels.md`. Acceptance criteria to be agreed from it before Phase 9 builds on the Clip_Spec.
+**User Story:** As a team running many brands and products, I want one studio where each brand's channels, accounts, footage and ways of making videos are organised, shared with my team, and kept apart from other teams, so I can produce for all of them without a dashboard.
+
+Background: the owner runs 10+ TikTok, 10+ YouTube, 5+ X and 10+ Meta (mainly Instagram) accounts, making explainers, murder mysteries, music playlists, gameplay, podcast clips and more. Some channels mix existing clips, some publish finished videos, some are made from scratch. Design: section 15; research: `research/07-workspaces-channels.md`.
+
+#### Acceptance Criteria
+
+1. THE Studio SHALL group all data (chats, library items, renders, drafts, connected accounts, channels, formats) under a Workspace. A user SHALL be able to belong to several workspaces and switch between them. Each user SHALL have a personal workspace created at sign-up.
+2. THE Studio SHALL give each member one role: owner, publisher, editor or viewer. A viewer SHALL only read. An editor SHALL also chat, upload, render and edit drafts. A publisher SHALL also approve, publish and schedule. An owner SHALL also manage members, accounts, channels, formats and workspace settings.
+3. WHEN sign-up is invite-only (the default in production), THE Studio SHALL create an account only for an email with a pending invitation or listed in `POLTERGEIST_OWNER_EMAILS`. Invitations SHALL be sent by email, expire after 7 days, and be usable once.
+4. THE servers SHALL keep each workspace's files in their own folder and SHALL take the workspace and the acting user only from headers set by Studio code with a service token. A member removed from a workspace SHALL lose access on their next request, including in a running agent session.
+5. THE Studio SHALL let an owner create Channels: a name, a purpose (mix, publish-ready or from scratch), a style guide, default output shapes, its formats, and its connected accounts across platforms. Every séance SHALL belong to one channel or be marked unsorted, and the sidebar SHALL group séances by channel.
+6. THE agent SHALL read the séance's channel (style guide, accounts, formats) before writing posts or choosing a format, and SHALL keep preferences per channel.
+7. THE Studio SHALL keep a Library of every upload, import and render in the workspace, with tags and with which renders came from which sources. Any séance in the workspace SHALL be able to use any library item. The agent SHALL be able to search it.
+8. THE Studio SHALL let an owner define Formats (a name, the owner's instructions, an output shape: aspect ratio, length range, captions on or off, and an optional template). The agent SHALL load a format's instructions when a séance uses it. Files placed in `formats-inbox/` SHALL be importable as formats.
+9. No dashboard: navigation is the sidebar (workspace, channels, séances), a library panel, channel and workspace settings pages, and questions to the agent answered with cards.
+
+### Requirement 29: More platforms, many accounts, scheduling
+
+1. THE Social_Server SHALL hold many connected accounts per platform per workspace, and every draft SHALL name the account it posts to.
+2. THE Social_Server SHALL publish to TikTok (Content Posting API: Direct Post and inbox upload, with the creator's privacy choices shown on the card), Instagram (Reels on professional accounts) and Facebook Pages (Reels), in addition to YouTube and X, behind the existing Publisher interface.
+3. One deliverable SHALL be able to become drafts for several accounts, each checked against its platform's rules and approved on its own card.
+4. A publisher SHALL be able to publish an approved draft now or schedule it for a time. A scheduled draft SHALL publish within 5 minutes of its time, SHALL not publish if it was edited after approval, and SHALL be cancellable until it runs.
+5. THE Studio SHALL respect platform posting limits (for example Instagram's 100 API posts per account per 24 hours) and show the reason when a post is held back.
 
 ### Decisions recorded (Revision 2)
 

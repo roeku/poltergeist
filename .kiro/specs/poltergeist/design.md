@@ -1013,3 +1013,33 @@ Drizzle with Neon: Better Auth tables, `chat`, `chat_event`, `user_settings (use
 | V14 | HyperFrames CLI telemetry and how to turn it off | Before task 33.3 |
 | V15 | Resolved by design: hooks are not used (polling with durable sleep). Still check that `/api/jobs/callback` is reachable through Deployment Protection | Before task 35.2 |
 | V16 | `@ui-sdk` `ImageCropper` stability (beta) and wavesurfer peaks API with our signal grid | Before task 34.1 |
+
+## 15. Revision 3: Workspaces, channels, library and formats (Req 28, 29)
+
+### 15.1 Scope
+- **Workspace** replaces the user as the owner of data. Tables gain `workspace_id`; `user_settings` stays per user (a personal model key is never shared). Each user gets a personal workspace whose id equals their user id, so existing data needs no id rewrite: chats, jobs and clip specs get `workspace_id = user_id`.
+- **Roles** are ordered: viewer < editor < publisher < owner. `requireRole(viewer, workspace, role)` guards every route; approve, publish and schedule need publisher.
+- **Invite-only sign-up**: `POLTERGEIST_SIGNUP=invite` (default when sign-in is configured) or `open`. A Better Auth `user.create.before` hook allows an email that has a pending invitation or is in `POLTERGEIST_OWNER_EMAILS`. Invitations store a SHA-256 of a random token, the email, workspace, role and expiry (7 days); the link is sent through Resend.
+
+### 15.2 Servers and the agent
+- Studio code sends `x-poltergeist-workspace` (whose folder) and `x-poltergeist-user` (who acts, for approval tokens and audit). Servers use `data/workspaces/<id>/`; at start-up a server moves `data/users/<id>/` to `data/workspaces/<id>/` once if the new folder does not exist.
+- The browser sends `x-poltergeist-workspace` on each eve request. The channel's auth asks the Studio (`/api/internal/membership`, internal token) whether the signed-in user is a member with at least editor, and puts `workspaceId` and `role` in the principal's attributes. Agent code reads the workspace from there, never from model input. A removed member fails the next request.
+
+### 15.3 Channels
+- `channel` (workspace, name, slug, purpose `mix | publish_ready | from_scratch`, style guide text, default output shapes) and `channel_account` (channel, platform, account id). `chat.channel_id` is nullable (unsorted).
+- The browser sends the chat's channel in `clientContext`; the agent tool `get_channel` returns the style guide, accounts and formats from the Studio, checked against the turn's workspace. The caption check takes the channel's banned words as well as the platform's.
+- Preferences memory is scoped per workspace and channel.
+
+### 15.4 Accounts and publishing
+- `mcp-social` stores accounts in an `accounts` table (id, platform, external id, display name, encrypted tokens); drafts carry `account_id`. Connections UI lists accounts per platform with Add account.
+- Publishers: TikTok (creator info query, `FILE_UPLOAD`, Direct Post or inbox), Instagram and Facebook Pages (Reels container, then publish). Meta pulls the video from a URL, so the media host serves a short-lived signed URL (`/files/<rel>?exp=&sig=`, HMAC, 15 minutes) through the Funnel.
+- Scheduling: `drafts.publish_at`. Approving with a time records the approval; a Vercel Cron route (`/api/cron/publish`, `CRON_SECRET`) runs every 5 minutes, finds due approved drafts whose content hash still matches, and publishes them through the studio-role server. Per-account limits are checked before each publish.
+
+### 15.5 Library and formats
+- `asset` (workspace, kind `video | audio | image | render | other`, name, tags, media video id or path, `derived_from` ids, created by, created at). Uploads, imports and renders register assets; the agent gets `search_library`.
+- `format` (workspace, name, slug, instructions Markdown, output shape: aspect `9:16 | 16:9 | 1:1`, length range, captions, optional template) and `channel_format`. Each format is served as an eve dynamic skill for the workspace. `scripts/import-formats.mjs` turns `formats-inbox/*.md` into formats.
+- Output shapes beyond 9:16 come with the Phase 9 video spec (15.6).
+
+### 15.6 Effect on Phase 9
+The Clip_Spec becomes a general video spec: an output shape, tracks of library sources (clips, music, images, generated scenes), captions and overlays. A clip from one long video is one case of it. The editors in Phase 9 edit this spec.
+
