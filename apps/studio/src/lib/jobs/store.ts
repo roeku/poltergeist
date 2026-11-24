@@ -5,7 +5,8 @@
 import { and, eq, lt } from 'drizzle-orm';
 import * as z from 'zod/v4';
 import { getDb } from '../db/client.ts';
-import { jobs, user, type JobRow } from '../db/schema.ts';
+import { jobs, type JobRow } from '../db/schema.ts';
+import { ensureLocalUser } from '../workspaces.ts';
 import { JOB_ID_RE } from './sign.ts';
 
 export const JOB_STATES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
@@ -32,10 +33,10 @@ export const callbackBody = z.object({
 
 export async function recordJob(userId: string, input: z.infer<typeof recordInput>): Promise<void> {
   const db = await getDb();
-  if (userId === 'local') await db.insert(user).values({ id: 'local', name: 'You', email: 'local@poltergeist.invalid', emailVerified: true }).onConflictDoNothing();
+  await ensureLocalUser(userId);
   await db
     .insert(jobs)
-    .values({ id: input.id, userId, server: input.server, kind: input.kind, state: input.state, chatId: null })
+    .values({ id: input.id, userId, workspaceId: userId, server: input.server, kind: input.kind, state: input.state, chatId: null })
     .onConflictDoNothing();
 }
 

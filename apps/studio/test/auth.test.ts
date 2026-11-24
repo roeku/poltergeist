@@ -51,7 +51,7 @@ describe('database', () => {
     const db = await getDb();
     const r = await db.execute(sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`);
     const names = (r.rows as { table_name: string }[]).map((x) => x.table_name);
-    for (const t of ['account', 'chat', 'chat_event', 'clip_specs', 'jobs', 'session', 'user', 'user_settings', 'verification']) expect(names).toContain(t);
+    for (const t of ['account', 'chat', 'chat_event', 'clip_specs', 'invitation', 'jobs', 'session', 'user', 'user_settings', 'verification', 'workspace', 'workspace_member']) expect(names).toContain(t);
   });
 });
 
@@ -73,6 +73,14 @@ describe('sign-in', () => {
     expect(viewer).toMatchObject({ email: 'alice@example.com', mode: 'session' });
     expect(viewer!.id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     expect(viewer!.id).not.toBe('local');
+  });
+  it('gives every new account a personal workspace it owns (Req 28.1)', async () => {
+    configure(true);
+    const cookie = await signUp('owner@example.com');
+    const viewer = (await getViewer(new Headers({ cookie })))!;
+    const db = await getDb();
+    const ws = await db.execute(sql`select w.id, w.personal, m.role from workspace w join workspace_member m on m.workspace_id = w.id where m.user_id = ${viewer.id}`);
+    expect(ws.rows).toEqual([{ id: viewer.id, personal: true, role: 'owner' }]);
   });
 
   it('rejects short passwords and wrong passwords', async () => {

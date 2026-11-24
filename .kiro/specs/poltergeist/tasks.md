@@ -317,7 +317,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 27.1 to 27.3_
 ## Phase 10: Workspaces, channels, library and formats (design 15, Req 28, 29). Built before Phase 9.
 - [ ] 37. Workspaces and access
-  - [ ] 37.1 Schema and migration: `workspace`, `workspace_member`, `invitation`; `workspace_id` on chats, jobs and clip specs; a personal workspace per user (id = user id), created at sign-up and back-filled.
+  - [x] 37.1 Schema and migration: `workspace`, `workspace_member`, `invitation`; `workspace_id` on chats, jobs and clip specs; a personal workspace per user (id = user id), created at sign-up and back-filled.
     - _Requirements: 28.1_
   - [ ] 37.2 Invite-only sign-up, invitations by email, accept flow, members page (invite, change role, remove), `POLTERGEIST_OWNER_EMAILS`.
     - _Requirements: 28.2, 28.3_

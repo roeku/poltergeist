@@ -6,7 +6,8 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { getDb } from '../db/client.ts';
-import { chat, chatEvent, user } from '../db/schema.ts';
+import { chat, chatEvent } from '../db/schema.ts';
+import { ensureLocalUser } from '../workspaces.ts';
 
 const ID_RE = /^c_[0-9a-f]{16}$/;
 export const isChatId = (id: unknown): id is string => typeof id === 'string' && ID_RE.test(id);
@@ -19,17 +20,11 @@ export interface ChatSummary {
   updatedAt: number;
 }
 
-async function ensureLocalUser(userId: string): Promise<void> {
-  if (userId !== 'local') return;
-  const db = await getDb();
-  await db.insert(user).values({ id: 'local', name: 'You', email: 'local@poltergeist.invalid', emailVerified: true }).onConflictDoNothing();
-}
-
 export async function createChat(userId: string): Promise<string> {
   await ensureLocalUser(userId);
   const id = `c_${randomBytes(8).toString('hex')}`;
   const db = await getDb();
-  await db.insert(chat).values({ id, userId });
+  await db.insert(chat).values({ id, userId, workspaceId: userId }); // the personal workspace until 37.3 adds switching
   return id;
 }
 

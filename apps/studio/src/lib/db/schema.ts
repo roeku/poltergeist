@@ -52,18 +52,56 @@ export const verification = pgTable('verification', {
   updatedAt: timestamp('updated_at').defaultNow(),
 });
 
-// ----- Chats (eve sessions and their events, written in stream order)
+// ----- Workspaces (design 15.1, Req 28.1 to 28.3). A user's personal workspace has the user's id.
+export const ROLES = ['viewer', 'editor', 'publisher', 'owner'] as const;
+export type Role = (typeof ROLES)[number];
+export const workspace = pgTable('workspace', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  personal: boolean('personal').notNull().default(false),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+export const workspaceMember = pgTable(
+  'workspace_member',
+  {
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ROLES }).notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), index('idx_member_user').on(t.userId)],
+);
+/** An invitation stores only a hash of its token; the link in the email carries the token. */
+export const invitation = pgTable(
+  'invitation',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: text('role', { enum: ROLES }).notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
+    expiresAt: timestamp('expires_at').notNull(),
+    acceptedAt: timestamp('accepted_at'),
+    acceptedBy: text('accepted_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('idx_invitation_email').on(t.email), index('idx_invitation_workspace').on(t.workspaceId)],
+);
+// ----- Chats (eve sessions and their events, written in stream order). user_id is who started the chat.
 export const chat = pgTable(
   'chat',
   {
     id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
     title: text('title').notNull().default('New séance'),
     eveSession: jsonb('eve_session'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
-  (t) => [index('idx_chat_user_updated').on(t.userId, t.updatedAt)],
+  (t) => [index('idx_chat_user_updated').on(t.userId, t.updatedAt), index('idx_chat_workspace_updated').on(t.workspaceId, t.updatedAt)],
 );
 
 export const chatEvent = pgTable(
@@ -96,6 +134,7 @@ export const clipSpecs = pgTable(
   {
     clipId: text('clip_id').notNull(),
     rev: integer('rev').notNull(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
     chatId: text('chat_id').references(() => chat.id, { onDelete: 'set null' }),
     spec: jsonb('spec').notNull(),
@@ -110,6 +149,7 @@ export const jobs = pgTable(
   'jobs',
   {
     id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
     chatId: text('chat_id').references(() => chat.id, { onDelete: 'set null' }),
     server: text('server', { enum: ['media', 'render'] }).notNull(),
@@ -127,7 +167,7 @@ export const jobs = pgTable(
   (t) => [index('idx_jobs_user').on(t.userId, t.updatedAt)],
 );
 
-export const schema = { user, session, account, verification, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

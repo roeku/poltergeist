@@ -10,6 +10,7 @@ import { nextCookies } from 'better-auth/next-js';
 import { after } from 'next/server';
 import { db } from './db/client.ts';
 import { schema } from './db/schema.ts';
+import { ensurePersonalWorkspace } from './workspaces.ts';
 import { resetEmail, sendEmail, verificationEmail, verificationRequired } from './email.ts';
 
 function publicOrigin(): string {
@@ -57,6 +58,8 @@ export function createAuth(opts: { requireVerification: boolean }) {
       expiresIn: 24 * 60 * 60,
       sendVerificationEmail: async ({ user, url }) => inBackground(sendEmail(verificationEmail(user.email, url))),
     },
+    // Every account starts with a personal workspace it owns (Req 28.1).
+    databaseHooks: { user: { create: { after: async (u) => ensurePersonalWorkspace(u.id) } } },
     rateLimit: { enabled: true, window: 60, max: 20 },
     advanced: {
       // UUIDs fit the user-id pattern the MCP servers accept (^[A-Za-z0-9_-]{1,64}$).

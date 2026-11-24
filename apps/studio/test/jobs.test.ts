@@ -8,6 +8,7 @@ process.env.POLTERGEIST_PG = 'memory';
 
 const { getDb, resetDbForTests } = await import('../src/lib/db/client.ts');
 const { user } = await import('../src/lib/db/schema.ts');
+const { ensurePersonalWorkspace } = await import('../src/lib/workspaces.ts');
 const { signJobBody, verifyJobSignature } = await import('../src/lib/jobs/sign.ts');
 const { jobForUser } = await import('../src/lib/jobs/store.ts');
 const callback = await import('../src/app/api/jobs/callback/route.ts');
@@ -23,6 +24,7 @@ beforeAll(async () => {
     { id: 'alice', name: 'a', email: 'a@example.com', emailVerified: true },
     { id: 'bob', name: 'b', email: 'b@example.com', emailVerified: true },
   ]);
+  for (const id of ['alice', 'bob']) await ensurePersonalWorkspace(id);
 });
 afterEach(() => vi.unstubAllEnvs());
 afterAll(async () => resetDbForTests());
