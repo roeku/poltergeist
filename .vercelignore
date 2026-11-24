@@ -1,0 +1,15 @@
+# Never upload local data, secrets, caches or build output to Vercel.
+.env*
+!.env.example
+data/
+**/data/
+**/.next*/
+**/node_modules/
+**/.eve/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+formats-inbox/
+*.log
+*.tgz
