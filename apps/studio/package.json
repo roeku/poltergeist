@@ -51,6 +51,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "just-bash": "^3.6.1",
     "tailwindcss": "4.3.3",
     "typescript": "^7.0.2"
   }
