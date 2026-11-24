@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -9,6 +9,8 @@ import { log } from './logger.ts';
 
 /** Header carrying the signed-in Studio user. Set by Studio code, never by the model. */
 export const USER_HEADER = 'x-poltergeist-user';
+/** Header carrying the workspace whose data a request uses (Req 28.4). Set by Studio code with the service token. */
+export const WORKSPACE_HEADER = 'x-poltergeist-workspace';
 export const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** The only user in stdio mode (Kiro, tests, local development). */
 export const LOCAL_USER = 'local';
@@ -34,10 +36,22 @@ export function tokenMatches(given: string, expected: string): boolean {
   return timingSafeEqual(a, b) && expected.length > 0;
 }
 
-/** Per-user data folder: `<base>/users/<userId>`. Created on first use with mode 0700. */
-export function userDataDir(base: string, userId: string): string {
-  if (!USER_ID_RE.test(userId)) throw new Error('invalid user id');
-  const dir = join(base, 'users', userId);
+/**
+ * A workspace's data folder: `<base>/workspaces/<id>`, created with mode 0700. A personal workspace has its user's id, so
+ * a folder from before workspaces (`<base>/users/<id>`) is moved there once, on first use.
+ */
+export function userDataDir(base: string, scopeId: string): string {
+  if (!USER_ID_RE.test(scopeId)) throw new Error('invalid workspace id');
+  const dir = join(base, 'workspaces', scopeId);
+  const old = join(base, 'users', scopeId);
+  if (!existsSync(dir) && existsSync(old)) {
+    mkdirSync(join(base, 'workspaces'), { recursive: true, mode: 0o700 });
+    try {
+      renameSync(old, dir);
+    } catch {
+      // another process moved it first
+    }
+  }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -56,7 +70,7 @@ function deny(res: ServerResponse, status: number, message: string): void {
   res.end(JSON.stringify({ error: message }));
 }
 
-/** Checks Host, Origin, token and user header. Returns the user id, or undefined after answering. */
+/** Checks Host, Origin, token and the scope header (workspace, else user). Returns the workspace id, or undefined after answering. */
 export function authorize(req: IncomingMessage, res: ServerResponse, token: string, allowedHosts: string[]): string | undefined {
   const host = (req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
   if (!allowedHosts.includes(host)) return void deny(res, 403, 'host not allowed');
@@ -65,9 +79,9 @@ export function authorize(req: IncomingMessage, res: ServerResponse, token: stri
   const auth = req.headers.authorization ?? '';
   const given = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   if (!given || !tokenMatches(given, token)) return void deny(res, 401, 'unauthorized');
-  const user = req.headers[USER_HEADER];
-  if (typeof user !== 'string' || !USER_ID_RE.test(user)) return void deny(res, 401, 'user required');
-  return user;
+  const scope = req.headers[WORKSPACE_HEADER] ?? req.headers[USER_HEADER];
+  if (typeof scope !== 'string' || !USER_ID_RE.test(scope)) return void deny(res, 401, 'workspace required');
+  return scope;
 }
 
 export async function sendWebResponse(res: ServerResponse, response: Response): Promise<void> {

@@ -18,7 +18,7 @@ export async function proxyClipFile(req: Request, userId: string, segments: stri
   }
   const token = serverToken('social-studio'); // the studio-role token also opens files
   if (token.length < 32) return new Response('The media server is not configured.', { status: 503 });
-  const headers: Record<string, string> = { authorization: `Bearer ${token}`, 'x-poltergeist-user': userId };
+  const headers: Record<string, string> = { authorization: `Bearer ${token}`, 'x-poltergeist-workspace': userId, 'x-poltergeist-user': userId };
   const range = req.headers.get('range');
   if (range) headers.range = range;
   let upstream: Response;

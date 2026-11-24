@@ -7,6 +7,7 @@ The tool code is the same as over stdio.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -27,6 +28,7 @@ from mcp_media.settings import Settings
 log = logging.getLogger("mcp_media.http")
 
 USER_HEADER = b"x-poltergeist-user"
+WORKSPACE_HEADER = b"x-poltergeist-workspace"
 USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 FILE_TYPES = {".mp4": "video/mp4", ".srt": "application/x-subrip", ".jpg": "image/jpeg"}
@@ -45,11 +47,16 @@ def token_matches(given: str, expected: str) -> bool:
 
 
 def user_settings(base_env: dict[str, str], user: str) -> Settings:
-    """Settings for one user: their own data folder, uploads as the only source root, shared models."""
+    """Settings for one workspace: its own data folder, its uploads as the only source root, shared models."""
     if not USER_ID_RE.match(user):
         raise ValueError("invalid user id")
     base = Path(base_env.get("POLTERGEIST_DATA_DIR") or "./data").expanduser().resolve()
-    data = base / "users" / user
+    data = base / "workspaces" / user
+    old = base / "users" / user
+    if not data.exists() and old.exists():  # a folder from before workspaces: a personal workspace has its user's id
+        (base / "workspaces").mkdir(parents=True, exist_ok=True, mode=0o700)
+        with contextlib.suppress(OSError):
+            old.rename(data)
     uploads = data / "uploads"
     uploads.mkdir(parents=True, exist_ok=True, mode=0o700)
     roots = [str(uploads)]
@@ -146,7 +153,7 @@ class HostedMedia:
         expected = self.studio_token if is_files else self.token
         if not given or not expected or not token_matches(given, expected):
             return await _reply(send, 401, {"error": "unauthorized"})
-        user = headers.get(USER_HEADER, b"").decode("latin-1")
+        user = (headers.get(WORKSPACE_HEADER) or headers.get(USER_HEADER, b"")).decode("latin-1")
         if not USER_ID_RE.match(user):
             return await _reply(send, 401, {"error": "user required"})
         if is_files:

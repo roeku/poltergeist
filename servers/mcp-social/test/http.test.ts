@@ -54,7 +54,7 @@ async function connect(port: number, token: string, user: string) {
 const sc = (r: unknown) => (r as { structuredContent: any }).structuredContent;
 
 function clipFor(user: string) {
-  const dir = join(dataDir, 'users', user, 'clips');
+  const dir = join(dataDir, 'workspaces', user, 'clips');
   mkdirSync(dir, { recursive: true });
   const path = join(dir, 'c.mp4');
   writeFileSync(path, randomBytes(1024));

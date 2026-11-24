@@ -5,7 +5,7 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_TOOL_NAMES, AUTHORED_TOOLS, MEMORY_SLOTS, toolAllowed } from '../agent/lib/allowed.ts';
-import { currentUser, userHeader } from '../agent/lib/user.ts';
+import { currentUser, currentWorkspace, scopeHeaders } from '../agent/lib/user.ts';
 import { AGENT_TOOLS, connectionTools, LONG_TOOLS, STUDIO_ONLY_TOOLS } from '../src/lib/router/allowlist.ts';
 
 describe('agent tool surface', () => {
@@ -47,7 +47,6 @@ describe('the user a turn runs as', () => {
   const ctx = (current: unknown) => ({ session: { auth: { current } } }) as Parameters<typeof currentUser>[0];
   it('is the signed-in user', () => {
     expect(currentUser(ctx({ principalType: 'user', principalId: 'b1946ac9-2c0d-4c5c-9f43-1c6a3d6e1b2f' }))).toBe('b1946ac9-2c0d-4c5c-9f43-1c6a3d6e1b2f');
-    expect(userHeader(ctx({ principalType: 'user', principalId: 'abc' }))).toEqual({ 'x-poltergeist-user': 'abc' });
   });
   it('maps eve local development to the local user', () => {
     expect(currentUser(ctx({ principalType: 'user', principalId: 'local-dev' }))).toBe('local');
@@ -56,5 +55,20 @@ describe('the user a turn runs as', () => {
     for (const c of [null, undefined, { principalType: 'runtime', principalId: 'eve:app' }, { principalType: 'user', principalId: '../etc' }, { principalType: 'user', principalId: '' }]) {
       expect(() => currentUser(ctx(c))).toThrow(/UNAUTHENTICATED/);
     }
+  });
+});
+describe('the workspace a turn runs in (Req 28.4)', () => {
+  const p = (id: string, workspaceId?: string) => ({ principalType: 'user', principalId: id, attributes: workspaceId ? { workspaceId } : {} });
+  const ctx = (current: unknown, initiator?: unknown) => ({ session: { auth: { current, initiator } } }) as Parameters<typeof currentWorkspace>[0];
+  it('comes from the membership check on the request, and both headers go to the servers', () => {
+    expect(currentWorkspace(ctx(p('u1', 'ws_team')))).toBe('ws_team');
+    expect(scopeHeaders(ctx(p('u1', 'ws_team')))).toEqual({ 'x-poltergeist-workspace': 'ws_team', 'x-poltergeist-user': 'u1' });
+    expect(currentWorkspace(ctx({ principalType: 'user', principalId: 'local-dev' }))).toBe('local');
+  });
+  it('refuses a turn without a checked workspace, or one sent from another workspace than the séance started in', () => {
+    expect(() => currentWorkspace(ctx(p('u1')))).toThrow(/no workspace/);
+    expect(() => currentWorkspace(ctx(p('u1', '../x')))).toThrow(/no workspace/);
+    expect(() => currentWorkspace(ctx(p('u1', 'ws_b'), p('u1', 'ws_a')))).toThrow(/WORKSPACE_MISMATCH/);
+    expect(currentWorkspace(ctx(p('u2', 'ws_a'), p('u1', 'ws_a')))).toBe('ws_a'); // a teammate continuing in the same workspace
   });
 });

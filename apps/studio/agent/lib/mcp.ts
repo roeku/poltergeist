@@ -8,16 +8,16 @@ import type { HostedServer } from '../../src/lib/server-endpoints.ts';
 
 export type CallResult = ToolOutcome;
 
-export function callTool(server: Exclude<HostedServer, 'social-studio'>, userId: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallResult> {
-  return hostedCall(server, userId, tool, args, { signal });
+export function callTool(server: Exclude<HostedServer, 'social-studio'>, workspaceId: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallResult> {
+  return hostedCall(server, workspaceId, tool, args, { signal });
 }
 
-/** The router-shaped caller that shared Studio code (proposeHooks) expects, bound to one user. */
-export function callerFor(userId: string) {
+/** The router-shaped caller that shared Studio code (proposeHooks) expects, bound to one workspace. */
+export function callerFor(workspaceId: string) {
   return {
     call: (server: string, tool: string, args: Record<string, unknown>, opts?: { signal?: AbortSignal }) => {
       if (server === 'social-studio') return Promise.resolve<CallResult>({ ok: false, error: { code: 'FORBIDDEN', message: 'Not available to the agent.' } });
-      return callTool(server as Exclude<HostedServer, 'social-studio'>, userId, tool, args, opts?.signal);
+      return callTool(server as Exclude<HostedServer, 'social-studio'>, workspaceId, tool, args, opts?.signal);
     },
   };
 }

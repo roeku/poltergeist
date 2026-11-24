@@ -6,7 +6,7 @@ import '../lib/env.ts';
 import { defineTool } from 'eve/tools';
 import { hooksForModel, proposeHooks, proposeHooksInput } from '../../src/lib/agent/hooks-tool.ts';
 import { callerFor } from '../lib/mcp.ts';
-import { currentUser } from '../lib/user.ts';
+import { currentWorkspace } from '../lib/user.ts';
 
 export default defineTool({
   description:
@@ -16,7 +16,7 @@ export default defineTool({
   inputSchema: proposeHooksInput,
   label: { start: ({ hooks }) => `Checking ${hooks.length} hook${hooks.length === 1 ? '' : 's'}` },
   async execute(input, ctx) {
-    return proposeHooks(callerFor(currentUser(ctx)), input, ctx.abortSignal);
+    return proposeHooks(callerFor(currentWorkspace(ctx)), input, ctx.abortSignal);
   },
   // The card needs the chart data; the model needs only the verdict and the numbers.
   toModelOutput: (output) => ({ type: 'json', value: JSON.parse(JSON.stringify(hooksForModel(output))) }),

@@ -100,14 +100,14 @@ async def test_users_are_isolated(hosted):
     info, err = await _call(base, "alice", "inspect_video", {"path": str(SAMPLE)})
     assert not err and info["type"] == "video_info"
     vid = info["video_id"]
-    assert (data / "users" / "alice" / "cache" / "videos" / f"{vid}.json").exists()
+    assert (data / "workspaces" / "alice" / "cache" / "videos" / f"{vid}.json").exists()
 
     # Bob cannot use Alice's video id, even though the file is the same fixture.
     out, err = await _call(base, "bob", "get_waveform_peaks", {"video_id": vid})
     assert err and out["error"]["code"] == "NOT_FOUND"
 
     # Bob cannot read a file from Alice's upload folder.
-    secret = data / "users" / "alice" / "uploads" / "mine.mp4"
+    secret = data / "workspaces" / "alice" / "uploads" / "mine.mp4"
     shutil.copy(SAMPLE, secret)
     out, err = await _call(base, "bob", "inspect_video", {"path": str(secret)})
     assert err and out["error"]["code"] == "INVALID_INPUT"
@@ -118,7 +118,7 @@ async def test_users_are_isolated(hosted):
 
     frame, err = await _call(base, "alice", "extract_frame", {"video_id": vid, "t_s": 1.0, "width": 320})
     assert not err and frame["path"].startswith("frames/") and frame["width"] == 320
-    assert (data / "users" / "alice" / "clips" / frame["path"]).stat().st_size > 1000
+    assert (data / "workspaces" / "alice" / "clips" / frame["path"]).stat().st_size > 1000
 
     out, err = await _call(base, "alice", "extract_frame", {"video_id": vid, "t_s": 99999})
     assert err and out["error"]["code"] == "INVALID_INPUT"
@@ -191,9 +191,19 @@ async def test_ingest_upload_downloads_and_inspects(tmp_path, monkeypatch):
     assert not (s.data_dir / "uploads" / "junk.mp4").exists()
 
 
+def test_a_folder_from_before_workspaces_moves_once(tmp_path):
+    old = tmp_path / "users" / "dave" / "uploads"
+    old.mkdir(parents=True)
+    (old / "a.mp4").write_bytes(b"x")
+    s = user_settings({"POLTERGEIST_DATA_DIR": str(tmp_path)}, "dave")
+    assert s.data_dir == (tmp_path / "workspaces" / "dave").resolve()
+    assert (tmp_path / "workspaces" / "dave" / "uploads" / "a.mp4").read_bytes() == b"x"
+    assert not (tmp_path / "users" / "dave").exists()
+
+
 def test_user_settings_are_scoped(tmp_path):
     s = _settings(tmp_path, "carol")
-    assert s.data_dir == (tmp_path / "users" / "carol").resolve()
+    assert s.data_dir == (tmp_path / "workspaces" / "carol").resolve()
     assert s.output_dir == s.data_dir / "clips"
     assert s.models_dir == (tmp_path / "cache").resolve()
     assert s.allowed_roots[0] == s.data_dir / "uploads"
@@ -207,7 +217,7 @@ def _get(base: str, path: str, token: str, user: str, **extra: str):
 
 def test_files_are_per_user_and_studio_only(hosted):
     base, data = hosted["base"], hosted["data"]
-    clips = data / "users" / "alice" / "clips"
+    clips = data / "workspaces" / "alice" / "clips"
     clips.mkdir(parents=True, exist_ok=True)
     shutil.copy(SAMPLE, clips / "c1.mp4")
     (clips / "c1.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
@@ -226,7 +236,7 @@ def test_files_are_per_user_and_studio_only(hosted):
     # "./" and plain "../" are normalized by the client before sending; the encoded form reaches the server raw.
     for bad in ("/files/../alice/clips/c1.mp4", "/files/%2e%2e/c1.mp4", "/files/a/%2e%2e/%2e%2e/secret.mp4", "/files/"):
         assert _get(base, bad, STUDIO_TOKEN, "alice").status_code == 404, bad
-    outside = data / "users" / "alice" / "secret.mp4"
+    outside = data / "workspaces" / "alice" / "secret.mp4"
     shutil.copy(SAMPLE, outside)
     (clips / "link.mp4").symlink_to(outside)
     assert _get(base, "/files/link.mp4", STUDIO_TOKEN, "alice").status_code == 404  # a symlink out of the folder

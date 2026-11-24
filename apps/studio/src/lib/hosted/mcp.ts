@@ -18,7 +18,7 @@ export interface CallOptions {
 async function withClient<T>(server: HostedServer, userId: string, signal: AbortSignal | undefined, fn: (c: Client) => Promise<T>): Promise<T> {
   const client = new Client({ name: 'poltergeist-studio', version: '1.0.0' });
   const transport = new StreamableHTTPClientTransport(new URL(serverUrl(server)), {
-    requestInit: { headers: { authorization: `Bearer ${serverToken(server)}`, 'x-poltergeist-user': userId }, signal },
+    requestInit: { headers: { authorization: `Bearer ${serverToken(server)}`, 'x-poltergeist-workspace': userId, 'x-poltergeist-user': userId }, signal },
   });
   try {
     await client.connect(transport);

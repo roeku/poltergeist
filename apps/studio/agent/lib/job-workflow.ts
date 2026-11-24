@@ -8,7 +8,7 @@
  */
 import { sleep } from 'eve/workflow';
 import { pollJobStep, startJobStep, type JobState } from './job-steps.ts';
-import { currentUser } from './user.ts';
+import { currentUser, currentWorkspace } from './user.ts';
 
 const START_TOOL: Record<string, string> = {
   transcribe_video: 'start_transcription',
@@ -32,21 +32,21 @@ function retryAfterMs(details: unknown): number {
 interface MediaJobContext {
   toolName: string;
   abortSignal: AbortSignal;
-  session: { auth: { current?: { principalId?: string; principalType?: string } | null } };
+  session: { auth: { current?: { principalId?: string; principalType?: string; attributes?: Record<string, unknown> } | null; initiator?: { principalId?: string; principalType?: string; attributes?: Record<string, unknown> } | null } };
 }
 
 export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJobContext) {
   'use workflow';
-  const userId = currentUser(ctx);
+  const scope = { workspace: currentWorkspace(ctx), user: currentUser(ctx) };
   const tool = START_TOOL[ctx.toolName];
   if (!tool) return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
 
-  let started = await startJobStep(userId, tool, input, ctx.abortSignal);
+  let started = await startJobStep(scope, tool, input, ctx.abortSignal);
   // A full queue frees up as earlier jobs finish: wait and try again instead of failing.
   for (let attempt = 1; !started.ok && started.error.code === 'RATE_LIMITED' && attempt < MAX_START_ATTEMPTS; attempt++) {
     yield { job_id: null, state: 'queued', pct: 0, stage: 'Waiting for room in the queue' };
     await sleep(retryAfterMs(started.error.details));
-    started = await startJobStep(userId, tool, input, ctx.abortSignal);
+    started = await startJobStep(scope, tool, input, ctx.abortSignal);
   }
   if (!started.ok) return started.error.code === 'CANCELLED' ? { type: 'cancelled' } : { type: 'error', error: started.error };
   let job = started.job;
@@ -57,7 +57,7 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
   while (job.state === 'queued' || job.state === 'running') {
     await sleep(polls < 20 ? 3_000 : 10_000);
     polls++;
-    const next = await pollJobStep(userId, job.job_id, ctx.abortSignal);
+    const next = await pollJobStep(scope, job.job_id, ctx.abortSignal);
     if (!next.ok) {
       if (++failures >= MAX_READ_FAILURES) return { type: 'error', job_id: job.job_id, error: next.error };
       continue;

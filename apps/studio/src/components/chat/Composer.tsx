@@ -23,6 +23,7 @@ const BLOCKED: Record<string, string> = {
   LLM_NO_TOOL_CALLING: 'The chosen model cannot call tools.',
   LLM_NOT_VERIFIED: 'Your model is saved but not checked yet.',
   LLM_NOT_CONFIGURED: 'No language model is set up yet.',
+  READ_ONLY: 'You have the viewer role in this workspace: you can read séances but not chat.',
 };
 
 export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer({ value, onChange, onSend, onStop, busy, ready, blocked, onAttach, uploading }, ref) {
@@ -32,7 +33,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer
       {!ready && (
         <p className="flex flex-wrap items-center gap-x-2 rounded-xl border border-candle/35 bg-candle/8 px-3.5 py-2 text-sm text-candle" role="status">
           {BLOCKED[blocked ?? ''] ?? BLOCKED.LLM_NOT_CONFIGURED}
-          <Link href="/welcome" className="font-medium underline underline-offset-4">Set it up</Link>
+          {blocked !== 'READ_ONLY' && <Link href="/welcome" className="font-medium underline underline-offset-4">Set it up</Link>}
         </p>
       )}
       <form

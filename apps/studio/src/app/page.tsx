@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { ChatApp } from '@/components/chat/ChatApp';
 import { repoRoot } from '@/lib/paths';
 import { llmViewOrNull } from '@/lib/services';
+import { roleAtLeast } from '@/lib/workspaces';
 import { createChat, getChat, isChatId, listChats } from '@/lib/store/pg-chats';
 import { uploadMode } from '@/lib/uploads';
 
@@ -27,7 +28,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   // First visit with nothing set up: the welcome walks through it. Once a model works this never triggers again.
   if (!view?.ready && !q.c && chats.length === 0) redirect('/welcome');
   const wanted = q.c && isChatId(q.c) ? await getChat(viewer.workspace.id, q.c) : null;
-  const chatId = wanted?.id ?? chats[0]?.id ?? (await createChat(viewer.workspace.id, viewer.id));
+  // Viewers read séances; they never start one or talk to the agent (Req 28.2).
+  const readOnly = !roleAtLeast(viewer.workspace.role, 'editor');
+  const chatId = wanted?.id ?? chats[0]?.id ?? (readOnly ? null : await createChat(viewer.workspace.id, viewer.id));
+  if (!chatId) {
+    return (
+      <p className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground" role="status">
+        No séances in {viewer.workspace.name} yet. You have the viewer role here, so you can read them once someone starts one.
+      </p>
+    );
+  }
   const chat = wanted ?? (await getChat(viewer.workspace.id, chatId));
   const session = chat?.session as { sessionId: string; streamIndex: number } | null;
   return (
@@ -35,9 +45,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       key={chatId}
       chatId={chatId}
       initialEvents={chat?.events ?? []}
-      initialSession={session && typeof session.sessionId === 'string' ? session : null}
-      llmReady={view?.ready ?? false}
-      llmBlocked={view?.blockedReason ?? 'LLM_NOT_CONFIGURED'}
+      initialSession={!readOnly && session && typeof session.sessionId === 'string' ? session : null}
+      llmReady={!readOnly && (view?.ready ?? false)}
+      llmBlocked={readOnly ? 'READ_ONLY' : (view?.blockedReason ?? 'LLM_NOT_CONFIGURED')}
       hasSample={existsSync(join(repoRoot(), 'fixtures', 'sample.mp4'))}
       autoStart={q.try === 'sample'}
       uploadMode={uploadMode()}

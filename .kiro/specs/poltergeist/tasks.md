@@ -323,7 +323,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 28.2, 28.3_
   - [x] 37.3 The viewer carries the current workspace and role; `requireRole` on every route; workspace switcher in the sidebar.
     - _Requirements: 28.1, 28.2_
-  - [ ] 37.4 Servers scoped by `x-poltergeist-workspace` with folder migration; the agent takes the workspace from the channel's membership check; tests that two workspaces never see each other's data and that a removed member is refused.
+  - [x] 37.4 Servers scoped by `x-poltergeist-workspace` with folder migration; the agent takes the workspace from the channel's membership check; tests that two workspaces never see each other's data and that a removed member is refused.
     - _Requirements: 28.4_
 - [ ] 38. Channels
   - [ ] 38.1 `channel` and `channel_account`, channel settings page, séances in channels, sidebar grouped by channel, unsorted group.

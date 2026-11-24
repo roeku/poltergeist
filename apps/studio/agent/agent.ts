@@ -15,7 +15,7 @@ import { DRAFT_TOOLS, draftGate } from './lib/draft-gate.ts';
 import { callTool } from './lib/mcp.ts';
 import { evalModel } from './lib/eval-model.ts';
 import { modelFor } from './lib/model.ts';
-import { currentUser } from './lib/user.ts';
+import { currentUser, currentWorkspace } from './lib/user.ts';
 
 const EVAL_MOCK = process.env.POLTERGEIST_EVAL_MODEL === 'mock' && process.env.VERCEL_ENV !== 'production';
 export default defineAgent({
@@ -30,7 +30,7 @@ export default defineAgent({
     if (!toolAllowed(toolName)) return { type: 'denied', reason: `${toolName} is not available to Poltergeist.` };
     // Drafts that fail the caption check are refused here, whatever the model did before (Req 27.4).
     if (!DRAFT_TOOLS.has(toolName)) return undefined;
-    const user = currentUser({ session });
-    return draftGate(toolName, toolInput, (id, signal) => callTool('social', user, 'get_draft', { draft_id: id }, signal), abortSignal);
+    const scope = currentWorkspace({ session });
+    return draftGate(toolName, toolInput, (id, signal) => callTool('social', scope, 'get_draft', { draft_id: id }, signal), abortSignal);
   },
 });

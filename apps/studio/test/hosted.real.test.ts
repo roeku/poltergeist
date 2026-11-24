@@ -60,7 +60,7 @@ afterAll(() => {
 
 const alice = callerFor('alice');
 const bob = callerFor('bob');
-const aliceClips = join(data, 'users', 'alice', 'clips');
+const aliceClips = join(data, 'workspaces', 'alice', 'clips');
 
 async function newDraft(caption: string): Promise<DraftData> {
   mkdirSync(aliceClips, { recursive: true });
