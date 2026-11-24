@@ -2,7 +2,6 @@ import { approvalInput, approveDraft } from '@/lib/drafts-api';
 import { approvalLimiter, reply } from '@/lib/draft-routes';
 import { jsonError, route } from '@/lib/security/http';
 import { callerFor } from '@/lib/hosted/mcp';
-import { outputDir } from '@/lib/paths';
 
 /** The user's click on Approve. Nothing else in the app can produce an approval. */
 export function POST(req: Request) {
@@ -12,6 +11,6 @@ export function POST(req: Request) {
     const p = approvalInput.safeParse(body);
     if (!p.success) return jsonError(400, 'INVALID_INPUT', 'The approval request is not valid.');
     const c = callerFor(viewer);
-    return reply(await approveDraft(c, process.env.POLTERGEIST_APPROVAL_KEY, p.data, outputDir(), viewer.id), 'draft');
+    return reply(await approveDraft(c, process.env.POLTERGEIST_APPROVAL_KEY, p.data, viewer.id), 'draft');
   });
 }

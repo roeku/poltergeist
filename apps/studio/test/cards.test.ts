@@ -3,18 +3,25 @@ import { cardsFor, clipRelPath, type CardContext } from '../src/lib/agent/cards.
 
 const ctx = (over: Partial<CardContext> = {}, compare: unknown = null): CardContext => ({
   router: { call: async () => (compare ? { ok: true, data: compare as Record<string, unknown> } : { ok: false, error: { code: 'X', message: 'x' } }) } as never,
-  outputDir: '/data/clips',
   knownHooks: () => [],
   ...over,
 });
 
 describe('clipRelPath', () => {
-  it('returns a path inside the output dir, never one outside it', () => {
-    expect(clipRelPath('/data/clips', '/data/clips/a/b.mp4')).toBe('a/b.mp4');
-    expect(clipRelPath('/data/clips', '/data/clips-evil/b.mp4')).toBeNull();
-    expect(clipRelPath('/data/clips', '/etc/passwd')).toBeNull();
-    expect(clipRelPath('/data/clips', '../x.mp4')).toBeNull();
-    expect(clipRelPath('/data/clips', null)).toBeNull();
+  it("returns the path inside the user's clips folder, whatever the server's output setting", () => {
+    expect(clipRelPath('/srv/data/users/local/clips/clip_a.mp4')).toBe('clip_a.mp4');
+    expect(clipRelPath('/Users/me/poltergeist/data/users/b1946ac9-2c0d/clips/sub/clip_a.mp4')).toBe('sub/clip_a.mp4');
+    expect(clipRelPath('clips/clip_a.mp4')).toBe('clip_a.mp4');
+    expect(clipRelPath('clip_a.srt')).toBe('clip_a.srt');
+  });
+  it('refuses anything outside a clips folder or with an unsafe segment', () => {
+    expect(clipRelPath('/data/clips-evil/b.mp4')).toBeNull();
+    expect(clipRelPath('/etc/passwd')).toBeNull();
+    expect(clipRelPath('/data/users/x/clips/')).toBeNull();
+    expect(clipRelPath('../x.mp4')).toBeNull();
+    expect(clipRelPath('clips/../x.mp4')).toBeNull();
+    expect(clipRelPath('/data/users/x/clips/a b.mp4')).toBeNull();
+    expect(clipRelPath(null)).toBeNull();
   });
 });
 

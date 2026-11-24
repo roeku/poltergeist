@@ -68,7 +68,7 @@ async function newDraft(caption: string): Promise<DraftData> {
   writeFileSync(clip, randomBytes(1024));
   const r = await alice.call('social', 'create_draft', { clip_id: 'c1', clip_path: clip, platform: 'youtube', caption, title: 'A title' });
   if (!r.ok) throw new Error(JSON.stringify(r.error));
-  const cards = await cardsFor('create_draft', {}, r.data, { router: alice, outputDir: join(data, 'clips'), knownHooks: () => [] });
+  const cards = await cardsFor('create_draft', {}, r.data, { router: alice, knownHooks: () => [] });
   expect(cards).toHaveLength(1);
   return cards[0]!.data as DraftData;
 }
@@ -101,18 +101,18 @@ describe('the user-click draft path, as the signed-in user', () => {
 
   it('refuses an approval for text the user no longer sees; an edit resets approval', async () => {
     const d = await newDraft('first');
-    const edited = await editDraft(alice, d.draftId, { caption: 'second' }, join(data, 'clips'));
+    const edited = await editDraft(alice, d.draftId, { caption: 'second' });
     expect(edited.ok && edited.value.caption).toBe('second');
-    const stale = await approveDraft(alice, APPROVAL_KEY, { draftId: d.draftId, rev: d.rev, contentHash: d.contentHash }, join(data, 'clips'), 'alice');
+    const stale = await approveDraft(alice, APPROVAL_KEY, { draftId: d.draftId, rev: d.rev, contentHash: d.contentHash }, 'alice');
     expect(stale).toMatchObject({ ok: false, status: 409 });
   });
 
   it('approve, then publish in demo mode; publishing first is refused; a token for another user is refused', async () => {
     const d = await newDraft('go');
     expect(await publishApproved(alice, d.draftId)).toMatchObject({ ok: false, code: 'NOT_APPROVED', status: 409 });
-    const asBob = await approveDraft(alice, APPROVAL_KEY, { draftId: d.draftId, rev: d.rev, contentHash: d.contentHash }, join(data, 'clips'), 'bob');
+    const asBob = await approveDraft(alice, APPROVAL_KEY, { draftId: d.draftId, rev: d.rev, contentHash: d.contentHash }, 'bob');
     expect(asBob.ok).toBe(false);
-    const ok = await approveDraft(alice, APPROVAL_KEY, { draftId: d.draftId, rev: d.rev, contentHash: d.contentHash }, join(data, 'clips'), 'alice');
+    const ok = await approveDraft(alice, APPROVAL_KEY, { draftId: d.draftId, rev: d.rev, contentHash: d.contentHash }, 'alice');
     expect(ok).toMatchObject({ ok: true, value: { state: 'APPROVED' } });
     expect(await publishApproved(alice, d.draftId)).toMatchObject({ ok: true, value: { dryRun: true } });
   });
@@ -125,12 +125,12 @@ describe('the user-click draft path, as the signed-in user', () => {
       expect(t).not.toMatch(/approve/);
     }
     expect(await publishApproved(alice, d.draftId)).toMatchObject({ ok: false, code: 'NOT_APPROVED' });
-    expect(await readDraft(alice, d.draftId, join(data, 'clips'))).toMatchObject({ ok: true, value: { state: 'PENDING_APPROVAL' } });
+    expect(await readDraft(alice, d.draftId)).toMatchObject({ ok: true, value: { state: 'PENDING_APPROVAL' } });
   });
 
   it('keeps users apart: Bob cannot read Alice\'s draft', async () => {
     const d = await newDraft('mine');
-    const r = await readDraft(bob, d.draftId, join(data, 'clips'));
+    const r = await readDraft(bob, d.draftId);
     expect(r).toMatchObject({ ok: false });
   });
 });

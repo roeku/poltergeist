@@ -1,5 +1,4 @@
-import { realpathSync } from 'node:fs';
-import { basename, isAbsolute, relative, sep } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import type { Caller } from '../hosted/mcp.ts';
 import type { PoltergeistDataParts } from '../ui-types.ts';
 
@@ -8,7 +7,6 @@ export type CardPart = { [K in keyof Parts]: { type: `data-${K}`; id: string; da
 
 export interface CardContext {
   router: Pick<Caller, 'call'>;
-  outputDir: string;
   /** Hook ranges shown earlier in this chat, to attach the score to a rendered clip. */
   knownHooks: () => { startS: number; endS: number; score: number }[];
   signal?: AbortSignal;
@@ -19,19 +17,15 @@ const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
 const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/** The path relative to the output directory, as the clip route wants it, or null if the file is not inside it. */
-export function clipRelPath(outputDir: string, absPath: unknown): string | null {
-  if (typeof absPath !== 'string' || !absPath) return null;
-  if (!isAbsolute(absPath)) return cleanRel(absPath);
-  const direct = cleanRel(relative(outputDir, absPath));
-  if (direct) return direct;
-  try {
-    const resolved = cleanRel(relative(realpathSync(outputDir), absPath)); // the server may report the resolved path of a symlinked output dir
-    if (resolved) return resolved;
-  } catch {
-    // fall through
-  }
-  return hostedClipRel(absPath);
+/**
+ * The clip's path inside the user's own `clips/` folder on the media host, which is what the clip route serves, or null.
+ * The media server reports absolute paths such as `<data>/users/<id>/clips/clip_x.mp4`; a relative `clips/clip_x.mp4` or
+ * `clip_x.mp4` is accepted too. Anything with an unsafe segment is refused.
+ */
+export function clipRelPath(path: unknown): string | null {
+  if (typeof path !== 'string' || !path) return null;
+  if (isAbsolute(path)) return hostedClipRel(path);
+  return safeRel(path.replace(/^(?:\.\/)?clips\//, '').split('/'));
 }
 
 /** Hosted clips live on the server host in the user's own `clips/` folder; the clip route serves paths relative to it. */
@@ -39,18 +33,16 @@ export function hostedClipRel(absPath: string): string | null {
   const parts = absPath.split('/');
   const at = parts.lastIndexOf('clips');
   if (at < 0 || at === parts.length - 1) return null;
-  const rest = parts.slice(at + 1);
-  return rest.every((p) => /^[A-Za-z0-9._-]{1,128}$/.test(p) && p !== '.' && p !== '..') ? rest.join('/') : null;
+  return safeRel(parts.slice(at + 1));
 }
-function cleanRel(rel: string): string | null {
-  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  return rel.split(sep).join('/');
+function safeRel(parts: string[]): string | null {
+  return parts.length > 0 && parts.every((p) => /^[A-Za-z0-9._-]{1,128}$/.test(p) && p !== '.' && p !== '..') ? parts.join('/') : null;
 }
 
-export function draftCard(d: Record<string, unknown>, outputDir: string): Extract<CardPart, { type: 'data-draftCard' }> | null {
+export function draftCard(d: Record<string, unknown>): Extract<CardPart, { type: 'data-draftCard' }> | null {
   const platform = d.platform;
   if (typeof d.id !== 'string' || (platform !== 'x' && platform !== 'youtube')) return null;
-  const rel = clipRelPath(outputDir, d.clip_path);
+  const rel = clipRelPath(d.clip_path);
   return {
     type: 'data-draftCard',
     id: `draft-${d.id}`,
@@ -151,8 +143,8 @@ export async function cardsFor(tool: string, input: unknown, output: unknown, ct
           clipId: str(output.clip_id),
           videoId: str(output.video_id),
           title: typeof output.title === 'string' ? output.title : null,
-          fileName: clipRelPath(ctx.outputDir, output.path),
-          srtName: clipRelPath(ctx.outputDir, output.srt_path),
+          fileName: clipRelPath(output.path),
+          srtName: clipRelPath(output.srt_path),
           durationS: num(output.duration_s),
           sizeBytes: num(output.size_bytes),
           startS,
@@ -166,11 +158,11 @@ export async function cardsFor(tool: string, input: unknown, output: unknown, ct
     ];
   }
   if ((tool === 'create_draft' || tool === 'update_draft' || tool === 'get_draft') && output.type === 'draft' && isObj(output.draft)) {
-    const c = draftCard(output.draft, ctx.outputDir);
+    const c = draftCard(output.draft);
     return c ? [c] : [];
   }
   if (tool === 'list_drafts' && output.type === 'draft_list') {
-    return arr(output.drafts).filter(isObj).map((d) => draftCard(d, ctx.outputDir)).filter((c): c is NonNullable<typeof c> => c !== null);
+    return arr(output.drafts).filter(isObj).map((d) => draftCard(d)).filter((c): c is NonNullable<typeof c> => c !== null);
   }
   if (tool === 'publish_draft' && output.type === 'post') {
     const platform = output.platform === 'youtube' ? 'youtube' : 'x';

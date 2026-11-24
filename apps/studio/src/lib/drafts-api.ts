@@ -33,14 +33,14 @@ function fail(o: Extract<ToolOutcome, { ok: false }>): ApiResult<never> {
 }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function asDraft(data: unknown, outputDir: string): ApiResult<DraftData> {
-  const d = isObj(data) && isObj(data.draft) ? draftCard(data.draft, outputDir) : null;
+function asDraft(data: unknown): ApiResult<DraftData> {
+  const d = isObj(data) && isObj(data.draft) ? draftCard(data.draft) : null;
   return d ? { ok: true, value: d.data } : { ok: false, status: 502, code: 'BAD_RESPONSE', message: 'The social server returned something unexpected.' };
 }
 
-export async function readDraft(router: Caller, id: string, outputDir: string): Promise<ApiResult<DraftData>> {
+export async function readDraft(router: Caller, id: string): Promise<ApiResult<DraftData>> {
   const r = await router.call('social', 'get_draft', { draft_id: id });
-  return r.ok ? asDraft(r.data, outputDir) : fail(r);
+  return r.ok ? asDraft(r.data) : fail(r);
 }
 
 export const editInput = z
@@ -52,9 +52,9 @@ export const editInput = z
   })
   .strict();
 
-export async function editDraft(router: Caller, id: string, edit: z.infer<typeof editInput>, outputDir: string): Promise<ApiResult<DraftData>> {
+export async function editDraft(router: Caller, id: string, edit: z.infer<typeof editInput>): Promise<ApiResult<DraftData>> {
   const r = await router.call('social', 'update_draft', { draft_id: id, ...edit });
-  return r.ok ? asDraft(r.data, outputDir) : fail(r);
+  return r.ok ? asDraft(r.data) : fail(r);
 }
 
 export const approvalInput = z
@@ -65,7 +65,7 @@ export const approvalInput = z
  * The only place an approval token is minted. It runs because the user clicked Approve on a card, and it signs what that card showed
  * (draft, revision, content hash). The social server refuses the token if the draft has changed since.
  */
-export async function approveDraft(router: Caller, key: string | undefined, a: z.infer<typeof approvalInput>, outputDir: string, userId = 'local'): Promise<ApiResult<DraftData>> {
+export async function approveDraft(router: Caller, key: string | undefined, a: z.infer<typeof approvalInput>, userId = 'local'): Promise<ApiResult<DraftData>> {
   let k: string;
   try {
     k = parseApprovalKey(key);
@@ -74,7 +74,7 @@ export async function approveDraft(router: Caller, key: string | undefined, a: z
   }
   const { token } = mintApprovalToken(k, { draft: a.draftId, rev: a.rev, h: a.contentHash, sub: userId });
   const r = await router.call('social-studio', 'approve_draft', { token });
-  return r.ok ? asDraft(r.data, outputDir) : fail(r);
+  return r.ok ? asDraft(r.data) : fail(r);
 }
 
 export async function publishApproved(router: Caller, id: string): Promise<ApiResult<PostData>> {
