@@ -1,0 +1,18 @@
+#!/bin/bash
+# Pulls the latest code on the M1 and restarts the servers (task 35.1). Run from the repo checkout:
+#   bash scripts/m1/update.sh
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+eval "$(brew shellenv)"
+git pull --ff-only
+npm ci --no-audit --no-fund
+uv sync --project servers/mcp-media
+for s in media social social-studio analytics; do
+  launchctl kickstart -k "gui/$(id -u)/digital.mainichi.poltergeist.$s"
+  echo "restarted $s"
+done
+sleep 5
+for i in 0 1 2 3; do
+  port=$((7801 + i))
+  curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null && echo "ok: 127.0.0.1:$port" || echo "NOT ANSWERING: 127.0.0.1:$port (see ~/Library/Logs/poltergeist/)"
+done

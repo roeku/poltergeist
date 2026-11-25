@@ -53,7 +53,7 @@ Make sure these three are listed (Login Kit and Content Posting add them):
 
 ## 5. Keys
 
-TikTok is called by the social server on the server host (the M1), not by Vercel, so the keys must be in the server host's environment. The copies in Vercel are not used for posting; keep them as a backup or remove them.
+TikTok is called by the social server on the server host (the M1), not by Vercel, so the keys must be in the server host's environment. `scripts/m1/setup.sh` asks for the sandbox keys and writes them there (see `m1-server.md`); the steps below are for doing it by hand. The copies in Vercel are not used for posting; keep them as a backup or remove them.
 
 On the app page, copy **Client key** and **Client secret**. On the server host, add them to the repo's `.env.local` (never commit it):
 
