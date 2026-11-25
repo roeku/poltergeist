@@ -368,10 +368,11 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [ ] 34.6 Component tests for each editor and a Playwright flow: drag a range, apply, the agent re-renders the new revision.
     - _Requirements: 24, 18.8_
 - [ ] 35. Deploy
-  - [ ] 35.1 Server host: `launchd` services for each server and the render worker, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env` (`POLTERGEIST_CALLBACK_HOSTS=poltergeist.mainichi.digital`), data folder on attached storage, per-user upload and cache caps with cleanup of old uploads and caches.
+  - [x] 35.1 Server host: `launchd` services for each server, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env.local` (`POLTERGEIST_CALLBACK_HOSTS=poltergeist.mainichi.digital`), data folder (`--data` for attached storage). `scripts/m1/setup.sh`, `docs/platform-setup/m1-server.md`.
     - _Requirements: 22.4_
   - [x] 35.2 Vercel (team `mainichi`): root directory, environment variables, functions in `sin1`, domain `poltergeist.mainichi.digital`, deploy.
   - [x] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
+  - [ ] 35.4 Per-workspace upload and cache caps on the server host, with cleanup of old uploads and caches.
 - [ ] 36. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow, including one visual edit and a styled render; neither can see the other's chats, clips or drafts.
 
 ## Traceability Summary
