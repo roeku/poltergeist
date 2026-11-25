@@ -32,7 +32,19 @@ const children = servers.map(([name, port, cmd, args]) => {
   process.stderr.write(`[${name}] http://127.0.0.1:${port}/mcp\n`);
   return child;
 });
+// Scheduled posts (Req 29.4): Vercel Cron runs this in production; locally the Studio's cron route is called every minute.
+// It answers 401 until the Studio is up and running locally without sign-in, which is fine: the next tick tries again.
+const studio = (env.POLTERGEIST_STUDIO_INTERNAL_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const tick = setInterval(() => {
+  fetch(`${studio}/api/cron/publish`, { headers: env.CRON_SECRET ? { authorization: `Bearer ${env.CRON_SECRET}` } : {} })
+    .then(async (r) => {
+      const body = r.ok ? await r.json() : null;
+      if (body?.claimed) process.stderr.write(`[scheduler] ${JSON.stringify(body)}\n`);
+    })
+    .catch(() => undefined);
+}, 60_000);
 const stop = () => {
+  clearInterval(tick);
   for (const c of children) c.kill('SIGTERM');
   process.exit(0);
 };

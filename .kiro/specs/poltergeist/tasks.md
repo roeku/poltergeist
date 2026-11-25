@@ -333,7 +333,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [ ] 39. Accounts and publishing
   - [x] 39.1 Many accounts per platform in `mcp-social`, `account_id` on drafts, Connections lists accounts with Add account, channels link accounts.
     - _Requirements: 29.1, 29.3_
-  - [ ] 39.2 Scheduling: publish now or at a time, cron route, limits, cancel.
+  - [x] 39.2 Scheduling: publish now or at a time, cron route, limits, cancel.
     - _Requirements: 29.4, 29.5_
   - [ ] 39.3 TikTok publisher and connect flow (sandbox keys until the audit), signed media URLs on the media host.
     - _Requirements: 29.2_

@@ -48,6 +48,23 @@ function finalizeTx(ctx: AppContext, d: DraftRow, ref: PostRef, attemptId: numbe
   }).immediate();
 }
 
+/**
+ * Posts each platform allows per account in a rolling 24 hours through its API (Req 29.5). Only platforms that
+ * document a number are listed. Simulated posts do not count.
+ */
+export const DAILY_POST_LIMITS: Partial<Record<string, number>> = { instagram: 100 };
+const DAY_MS = 24 * 3600_000;
+function checkDailyLimit(db: Db, d: DraftRow, now: number): void {
+  const limit = DAILY_POST_LIMITS[d.platform];
+  if (!limit) return;
+  const recent = db
+    .prepare('SELECT p.published_at FROM posts p JOIN drafts x ON x.id = p.draft_id WHERE x.platform = ? AND x.account_id = ? AND p.dry_run = 0 AND p.published_at > ? ORDER BY p.published_at')
+    .all(d.platform, d.account_id, now - DAY_MS) as { published_at: number }[];
+  if (recent.length < limit) return;
+  const retryAfterS = Math.ceil((recent[0]!.published_at + DAY_MS - now) / 1000);
+  throw new ToolError('RATE_LIMITED', `This account already published ${recent.length} posts in the last 24 hours, the most ${d.platform} allows through its API. It can post again in about ${Math.ceil(retryAfterS / 3600)} h.`, { retry_after_s: retryAfterS, limit });
+}
+
 export async function publishDraft(
   ctx: AppContext,
   draftId: string,
@@ -71,6 +88,7 @@ export async function publishDraft(
 
   const publisher = ctx.selectPublisher(d.platform, d.account_id);
   const now = ctx.now();
+  if (!publisher.dryRun) checkDailyLimit(db, d, now);
 
   // Lease: refuse a concurrent publish, reconcile a crashed one.
   const running = db.prepare("SELECT id, lease_until, checkpoint FROM publish_attempts WHERE draft_id=? AND status='running' ORDER BY id DESC LIMIT 1")

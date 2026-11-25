@@ -1,6 +1,6 @@
 'use client';
 import { Check, ExternalLink, LoaderCircle, Lock, Pencil, Send, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { Ghost } from '@/components/brand/Ghost';
 import {
@@ -22,6 +22,7 @@ import { useDrafts, type Draft, type Post } from '@/lib/client/drafts';
 import { cn } from '@/lib/utils';
 import { CardFrame, Chip, cardAnchor, clipUrl } from './frame';
 import { PLATFORM_NAME, PlatformMark } from './platform';
+import { ScheduleControl } from './ScheduleControl';
 
 export const STATE_LABEL = { PENDING_APPROVAL: 'Waiting for your approval', APPROVED: 'Approved, not published', PUBLISHED: 'Published' } as const;
 const hashtagText = (tags: string[]) => tags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ');
@@ -137,6 +138,7 @@ export function DraftCard({ data }: { data: Draft }) {
       toast.success(r.post.dryRun ? 'Simulated post recorded. Nothing was sent.' : `Published to ${name}.`);
     });
 
+  const refreshDraft = useCallback(() => void store.refresh(d.draftId), [store, d.draftId]);
   const over = d.charCount > d.charLimit;
   const needsTitle = d.platform === 'youtube' && !d.title;
   const waiting = d.state !== 'PUBLISHED';
@@ -184,6 +186,7 @@ export function DraftCard({ data }: { data: Draft }) {
     >
       <div className="space-y-4">
         <Stepper state={d.state} />
+        {d.state === 'APPROVED' && <ScheduleControl draftId={d.draftId} approved disabled={working !== null} onPublished={refreshDraft} />}
         {editing ? (
           <form
             className="space-y-3"

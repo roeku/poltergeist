@@ -178,6 +178,31 @@ export const clipSpecs = pgTable(
   (t) => [primaryKey({ columns: [t.clipId, t.rev] }), index('idx_clip_specs_user').on(t.userId, t.createdAt)],
 );
 
+// ----- Scheduled posts (design 15.4, Req 29.4). A cron route publishes due rows whose draft is still the approved text.
+export const SCHEDULE_STATES = ['scheduled', 'running', 'published', 'cancelled', 'failed'] as const;
+export type ScheduleState = (typeof SCHEDULE_STATES)[number];
+export const scheduledPost = pgTable(
+  'scheduled_post',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    draftId: text('draft_id').notNull(),
+    platform: text('platform').notNull(),
+    /** What was approved: the draft's revision and content hash when it was scheduled. */
+    rev: integer('rev').notNull(),
+    contentHash: text('content_hash').notNull(),
+    publishAt: timestamp('publish_at', { withTimezone: true }).notNull(),
+    state: text('state', { enum: SCHEDULE_STATES }).notNull().default('scheduled'),
+    attempts: integer('attempts').notNull().default(0),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    lastError: text('last_error'),
+    postUrl: text('post_url'),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('idx_scheduled_due').on(t.state, t.publishAt), index('idx_scheduled_draft').on(t.workspaceId, t.draftId)],
+);
 // ----- Jobs on the server host (design 14.6). Updated by signed callbacks and polling.
 export const jobs = pgTable(
   'jobs',
@@ -201,7 +226,7 @@ export const jobs = pgTable(
   (t) => [index('idx_jobs_user').on(t.userId, t.updatedAt)],
 );
 
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

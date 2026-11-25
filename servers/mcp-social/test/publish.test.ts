@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { approveWithToken } from '../src/approval.ts';
 import { requireDraft } from '../src/domain/drafts.ts';
 import { PublishFailure } from '../src/platforms/types.ts';
-import { publishDraft } from '../src/publish.ts';
+import { DAILY_POST_LIMITS, publishDraft } from '../src/publish.ts';
 import { APPROVAL_KEY, makeFixture, type Fixture } from './helpers.ts';
 
 const tool = { signal: new AbortController().signal, progress: async () => {} };
@@ -35,6 +35,30 @@ describe('publish_draft', () => {
     expect(f.mock.calls).toBe(0);
   });
 
+  it("holds a post back when the account reached its platform's daily limit (Req 29.5)", async () => {
+    const f = makeFixture();
+    DAILY_POST_LIMITS.x = 2;
+    try {
+      for (const caption of ['one', 'two']) {
+        const d = await f.newDraft({ caption });
+        approve(f, d);
+        await publishDraft(f.ctx, d.id, tool);
+      }
+      const third = await f.newDraft({ caption: 'three' });
+      approve(f, third);
+      let err: { code?: string; details?: { retry_after_s?: number } } = {};
+      try {
+        await publishDraft(f.ctx, third.id, tool);
+      } catch (e) {
+        err = e as typeof err;
+      }
+      expect(err.code).toBe('RATE_LIMITED');
+      expect(err.details?.retry_after_s).toBeGreaterThan(23 * 3600);
+      expect(requireDraft(f.ctx.db, third.id).state).toBe('APPROVED'); // still approved, publishes later
+    } finally {
+      delete DAILY_POST_LIMITS.x;
+    }
+  });
   it('publishes an approved draft once and is idempotent afterwards', async () => {
     const f = makeFixture();
     const d = await f.newDraft();
