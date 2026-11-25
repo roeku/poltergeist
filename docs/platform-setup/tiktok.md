@@ -51,16 +51,24 @@ Make sure these three are listed (Login Kit and Content Posting add them):
 - `video.upload`: sends a video to the creator's TikTok inbox as a draft.
 - `video.publish`: posts directly to the profile, after approval in Poltergeist.
 
-## 5. Keys into Vercel
+## 5. Keys
 
-On the app page, copy **Client key** and **Client secret**. Then, in a terminal at the repo root:
+TikTok is called by the social server on the server host (the M1), not by Vercel, so the keys must be in the server host's environment. The copies in Vercel are not used for posting; keep them as a backup or remove them.
+
+On the app page, copy **Client key** and **Client secret**. On the server host, add them to the repo's `.env.local` (never commit it):
 
 ```
-vercel env add TIKTOK_CLIENT_KEY production --scope mainichi
-vercel env add TIKTOK_CLIENT_SECRET production --scope mainichi
+TIKTOK_CLIENT_KEY=<client key>
+TIKTOK_CLIENT_SECRET=<client secret>
 ```
 
-Each command asks you to paste the value.
+The server host also needs the Studio's public address, so the redirect matches the one registered above:
+
+```
+POLTERGEIST_OAUTH_REDIRECT_BASE=https://poltergeist.mainichi.digital
+```
+
+Restart the social server after changing `.env.local`.
 
 ## 6. Sandbox, for testing before review
 
@@ -71,14 +79,21 @@ The sandbox has its own settings and its own keys, so set it up like the main ap
 3. Under **Products**, add **Login Kit** (Web redirect URI `https://poltergeist.mainichi.digital/auth/callback/tiktok`) and **Content Posting API** (Direct Post on, no domain verification).
 4. Under **Scopes**, make sure `user.info.basic`, `video.upload` and `video.publish` are listed.
 5. Under **Target users**, add the TikTok accounts to test with (up to 10). Only these can connect before review; their posts are private.
-6. Save, then put the sandbox keys in Vercel under their own names, so the main keys stay for after review:
+6. Save, then add the sandbox keys to `.env.local` on the server host, under their own names so the main keys stay for after review:
 
 ```
-vercel env add TIKTOK_SANDBOX_CLIENT_KEY production --scope mainichi
-vercel env add TIKTOK_SANDBOX_CLIENT_SECRET production --scope mainichi
+TIKTOK_SANDBOX_CLIENT_KEY=<sandbox client key>
+TIKTOK_SANDBOX_CLIENT_SECRET=<sandbox client secret>
 ```
 
-Poltergeist uses the sandbox keys until the app passes review, then switches to `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`.
+While the sandbox keys are set, Poltergeist uses them, and the Connections page says "TikTok sandbox". After the app passes review, add `POLTERGEIST_TIKTOK_ENV=production` to switch to `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`, and restart the social server. Accounts connected through the sandbox must connect again after the switch.
+
+### Testing in the sandbox
+
+1. Open **Connections** and press **Connect TikTok**. Sign in with one of the target users from step 5.
+2. Turn on **Post approved videos for real** under TikTok.
+3. In a séance, ask for a TikTok draft of a rendered clip. On the draft card, choose **Only me** under "Who can see this video" (sandbox and unaudited apps can only post privately), then **Approve this text** and **Publish to TikTok**.
+4. The post appears on the TikTok profile as private within a few minutes. To test the inbox instead, choose **Send it to the TikTok inbox** on the card before approving.
 
 ## 7. Submit for review (only after the TikTok integration is built and tested in the sandbox)
 
@@ -111,4 +126,16 @@ Nothing is sent to TikTok without the user's approval.
 
 - The user chooses the privacy level (no default) and sees the creator's nickname before posting.
 - The user explicitly agrees before each post. Poltergeist's Approve button does this.
-- Until the audit passes, every post is private (`SELF_ONLY`).
+- Until the audit passes, every post is private (`SELF_ONLY`). TikTok also refuses Direct Post to a public account from an unaudited app (`unaudited_client_can_only_post_to_private_accounts`); set the test account to private, or use the inbox.
+
+## What the draft card shows (for the review video)
+
+- **Posts to**: the account's TikTok nickname, @username and avatar, read fresh from TikTok when the card opens.
+- **How it goes to TikTok**: post to the profile, or send to the TikTok inbox.
+- **Who can see this video**: only the options this account offers, with nothing chosen. Approve stays disabled until one is chosen.
+- **Allow others to**: Comment, Duet, Stitch, all off until turned on; greyed out where the account's TikTok settings turn them off.
+- **Disclose video content**: off by default; when on, Your brand and/or Branded content, with the label TikTok will show. Branded content can't be private.
+- **Label it as AI-generated**.
+- The consent line: "By posting, you agree to TikTok's Music Usage Confirmation" (and Branded Content Policy when branded content is on).
+- A clip longer than the account's maximum can't be approved.
+- After publishing: "Sent to TikTok. It can take a few minutes to appear on the profile."

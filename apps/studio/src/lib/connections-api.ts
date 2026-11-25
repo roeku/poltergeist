@@ -2,7 +2,7 @@ import * as z from 'zod/v4';
 import type { Caller as HostedCaller } from './hosted/mcp.ts';
 
 type Caller = Pick<HostedCaller, 'call'>;
-export const platformInput = z.enum(['x', 'youtube']);
+export const platformInput = z.enum(['x', 'youtube', 'tiktok']);
 export type Platform = z.infer<typeof platformInput>;
 
 export interface AccountSetup {
@@ -17,6 +17,8 @@ export interface PlatformSetup {
   platform: Platform;
   /** False for X while live X posting is off. */
   available: boolean;
+  /** TikTok's sandbox app is in use: only its test accounts can connect, and their posts are private. */
+  sandbox: boolean;
   /** env: environment variables; saved: the person's own app; bundled: the app that ships with Poltergeist. */
   app: { source: 'env' | 'saved' | 'bundled' | 'none'; clientIdHint: string | null; hasSecret: boolean };
   /** Every connected account on the platform (Req 29.1). */
@@ -44,8 +46,9 @@ export function toSetup(d: Record<string, unknown>): PlatformSetup {
   );
   const first = accounts[0];
   return {
-    platform: d.platform === 'youtube' ? 'youtube' : 'x',
+    platform: d.platform === 'youtube' || d.platform === 'tiktok' ? d.platform : 'x',
     available: d.available === true,
+    sandbox: d.sandbox === true,
     app: { source: app.source === 'env' || app.source === 'saved' || app.source === 'bundled' ? app.source : 'none', clientIdHint: typeof app.client_id_hint === 'string' ? app.client_id_hint : null, hasSecret: app.has_secret === true },
     accounts,
     account: { state: first?.state ?? null, handle: first?.handle ?? null },
@@ -74,8 +77,8 @@ export async function studioCall(router: Caller, tool: string, args: Record<stri
 export const appInput = z.object({ clientId: z.string().trim().min(1).max(200), clientSecret: z.string().trim().min(1).max(500).optional() }).strict();
 export const modeInput = z.object({ simulate: z.boolean() }).strict();
 
-/** Only the host the social server built is ever followed, and only for the two platforms we support. */
-const AUTH_HOSTS = new Set(['x.com', 'twitter.com', 'accounts.google.com']);
+/** Only the host the social server built is ever followed, and only for the platforms we support. */
+const AUTH_HOSTS = new Set(['x.com', 'twitter.com', 'accounts.google.com', 'www.tiktok.com']);
 export function isTrustedAuthorizeUrl(u: string): boolean {
   try {
     const url = new URL(u);

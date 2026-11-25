@@ -8,7 +8,7 @@ import { fetchMetrics } from './fetch-metrics.ts';
 import { metricsOf, timeseries } from './snapshots.ts';
 import { listPosts, withSocial } from './social-reader.ts';
 
-const platform = z.enum(['x', 'youtube']);
+const platform = z.enum(['x', 'youtube', 'tiktok']);
 const draftId = z.string().regex(/^d_[0-9a-f]{10}$/, 'must look like d_0123456789');
 const windowDays = z.number().int().min(1).max(365).default(30);
 const metricSet = z.object({

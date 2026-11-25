@@ -12,7 +12,7 @@ export const AGENT_TOOLS = {
 } as const satisfies Record<string, readonly string[]>;
 
 /** Names that must never reach the model from any server, even if someone adds them to the allowlist by mistake. */
-export const STUDIO_ONLY_TOOLS: ReadonlySet<string> = new Set(['approve_draft', 'auth_begin', 'auth_complete', 'disconnect', 'connection_refresh', 'setup_status', 'save_app_credentials', 'clear_app_credentials', 'set_simulation']);
+export const STUDIO_ONLY_TOOLS: ReadonlySet<string> = new Set(['approve_draft', 'auth_begin', 'auth_complete', 'disconnect', 'connection_refresh', 'setup_status', 'save_app_credentials', 'clear_app_credentials', 'set_simulation', 'tiktok_creator_info']);
 
 /**
  * Tools an agent-role server exposes that only Studio code calls: routes that feed the visual editors, and the authored

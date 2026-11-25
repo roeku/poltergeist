@@ -133,4 +133,10 @@ CREATE VIEW v_connections_v1 AS
   SELECT platform, external_id AS account_id, handle, state, access_token_enc, expires_at, id FROM accounts;
 `,
   },
+  {
+    // Per-platform post settings the person chooses on the draft card (TikTok: privacy level, interactions,
+    // disclosure, direct post or inbox). JSON; part of the content hash once set.
+    version: 4,
+    sql: `ALTER TABLE drafts ADD COLUMN options TEXT NOT NULL DEFAULT '{}';`,
+  },
 ];

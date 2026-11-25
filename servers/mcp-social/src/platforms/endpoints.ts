@@ -6,6 +6,8 @@ export interface Endpoints {
   googleRevoke: string;
   googleApi: string;
   googleUpload: string;
+  tiktokAuthorize: string;
+  tiktokApi: string;
 }
 
 export const DEFAULT_ENDPOINTS: Endpoints = {
@@ -16,4 +18,6 @@ export const DEFAULT_ENDPOINTS: Endpoints = {
   googleRevoke: 'https://oauth2.googleapis.com/revoke',
   googleApi: 'https://www.googleapis.com',
   googleUpload: 'https://www.googleapis.com/upload',
+  tiktokAuthorize: 'https://www.tiktok.com/v2/auth/authorize/',
+  tiktokApi: 'https://open.tiktokapis.com',
 };

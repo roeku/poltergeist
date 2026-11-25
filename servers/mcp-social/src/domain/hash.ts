@@ -9,11 +9,16 @@ export interface HashInput {
   title: string | null;
   privacy: string;
   clip_sha256: string;
+  /** Platform post settings; left out of the hash when empty so older drafts keep their hashes. */
+  options?: Record<string, unknown>;
 }
+const sortKeys = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
 function canonical(v: HashInput): string {
   // Fixed key order so the hash is stable.
-  return JSON.stringify([v.platform, v.account_id, v.caption, v.hashtags, v.title, v.privacy, v.clip_sha256]);
+  const base: unknown[] = [v.platform, v.account_id, v.caption, v.hashtags, v.title, v.privacy, v.clip_sha256];
+  if (v.options && Object.keys(v.options).length) base.push(sortKeys(v.options));
+  return JSON.stringify(base);
 }
 
 export const contentHash = (v: HashInput): string => createHash('sha256').update(canonical(v)).digest('hex');

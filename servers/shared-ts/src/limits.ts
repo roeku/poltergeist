@@ -1,4 +1,5 @@
-export type Platform = 'x' | 'youtube';
+export type Platform = 'x' | 'youtube' | 'tiktok';
+export const PLATFORMS = ['x', 'youtube', 'tiktok'] as const satisfies readonly Platform[];
 
 export interface LimitIssue {
   field: string;
@@ -55,13 +56,23 @@ export function normalizeHashtags(input: string[]): string[] {
   return out;
 }
 
+/** TikTok's caption ("title" in its API), hashtags included, counted in UTF-16 code units. */
+export function composeTikTokCaption(caption: string, hashtags: string[]): string {
+  return composeXText(caption, hashtags);
+}
+
 export interface LimitConfig {
   xCaptionMax: number;
   ytTitleMax: number;
   ytDescriptionMax: number;
+  tiktokCaptionMax: number;
 }
 
-export const DEFAULT_LIMITS: LimitConfig = { xCaptionMax: 280, ytTitleMax: 100, ytDescriptionMax: 5000 };
+export const DEFAULT_LIMITS: LimitConfig = { xCaptionMax: 280, ytTitleMax: 100, ytDescriptionMax: 5000, tiktokCaptionMax: 2200 };
+
+/** The caption limit a draft is counted against. */
+export const captionLimit = (platform: Platform, cfg: LimitConfig): number =>
+  platform === 'x' ? cfg.xCaptionMax : platform === 'tiktok' ? cfg.tiktokCaptionMax : cfg.ytDescriptionMax;
 
 export function limitsFromEnv(env: NodeJS.ProcessEnv): LimitConfig {
   const n = Number(env.POLTERGEIST_X_CHAR_LIMIT);
@@ -77,6 +88,9 @@ export function validateLimits(
   if (platform === 'x') {
     const actual = xWeightedLength(composeXText(f.caption, f.hashtags));
     if (actual > cfg.xCaptionMax) issues.push({ field: 'caption', limit: cfg.xCaptionMax, actual });
+  } else if (platform === 'tiktok') {
+    const actual = composeTikTokCaption(f.caption, f.hashtags).length;
+    if (actual > cfg.tiktokCaptionMax) issues.push({ field: 'caption', limit: cfg.tiktokCaptionMax, actual });
   } else {
     const title = f.title ?? '';
     if ([...title].length > cfg.ytTitleMax) issues.push({ field: 'title', limit: cfg.ytTitleMax, actual: [...title].length });
@@ -88,7 +102,12 @@ export function validateLimits(
 
 export function charCount(platform: Platform, f: { caption: string; hashtags: string[] }): { count: number } {
   return {
-    count: platform === 'x' ? xWeightedLength(composeXText(f.caption, f.hashtags)) : [...composeYouTubeDescription(f.caption, f.hashtags)].length,
+    count:
+      platform === 'x'
+        ? xWeightedLength(composeXText(f.caption, f.hashtags))
+        : platform === 'tiktok'
+          ? composeTikTokCaption(f.caption, f.hashtags).length
+          : [...composeYouTubeDescription(f.caption, f.hashtags)].length,
   };
 }
 

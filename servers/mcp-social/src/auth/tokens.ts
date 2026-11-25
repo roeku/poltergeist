@@ -12,6 +12,8 @@ export interface TokenResponse {
   refresh_token?: string;
   expires_in?: number;
   scope?: string;
+  /** TikTok: the account the token belongs to. */
+  open_id?: string;
 }
 
 export function getVault(ctx: AppContext): Vault {
@@ -25,19 +27,24 @@ export function getVault(ctx: AppContext): Vault {
 
 export const aad = (platform: Platform, accountId: string) => tokenAad(platform, accountId);
 
-/** Form-encoded token endpoint call. Confidential X clients authenticate with Basic auth. */
+/**
+ * Form-encoded token endpoint call. Confidential X clients authenticate with Basic auth; TikTok names the client id
+ * `client_key` and can answer an error with HTTP 200, so a response without an access token counts as rejected.
+ */
 export async function tokenRequest(ctx: AppContext, p: Provider, params: Record<string, string>, signal?: AbortSignal): Promise<TokenResponse> {
   const body = new URLSearchParams(params);
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
   if (p.platform === 'x' && p.clientSecret) {
     headers.authorization = `Basic ${Buffer.from(`${p.clientId}:${p.clientSecret}`).toString('base64')}`;
   } else {
-    body.set('client_id', p.clientId ?? '');
+    body.set(p.clientIdParam, p.clientId ?? '');
     if (p.clientSecret) body.set('client_secret', p.clientSecret);
   }
   const res = await ctx.fetch(p.tokenUrl, { method: 'POST', headers, body, signal });
   if (!res.ok) throw new TokenEndpointError(res.status);
-  return (await res.json()) as TokenResponse;
+  const t = (await res.json().catch(() => ({}))) as Partial<TokenResponse>;
+  if (typeof t.access_token !== 'string' || !t.access_token) throw new TokenEndpointError(400);
+  return t as TokenResponse;
 }
 
 export class TokenEndpointError extends Error {
@@ -125,6 +132,16 @@ export function storeTokens(ctx: AppContext, accountId: string, t: TokenResponse
       ctx.now(),
       accountId,
     );
+}
+/** The stored access token as is, without refreshing it (revoking on disconnect). */
+export function readAccessToken(ctx: AppContext, accountId: string): string | undefined {
+  const row = readRow(ctx, accountId);
+  if (!row?.access_token_enc) return undefined;
+  try {
+    return getVault(ctx).decrypt(row.access_token_enc, PURPOSE, aad(row.platform, row.external_id));
+  } catch {
+    return undefined;
+  }
 }
 export function readRefreshToken(ctx: AppContext, accountId: string): string | undefined {
   const row = readRow(ctx, accountId);

@@ -2,7 +2,7 @@ import * as z from 'zod/v4';
 import { mintApprovalToken, parseApprovalKey } from '@poltergeist/shared/approval-token';
 import type { Caller as HostedCaller } from './hosted/mcp.ts';
 import type { ToolOutcome } from './router/normalize.ts';
-import { draftCard } from './agent/cards.ts';
+import { draftCard, postPlatform } from './agent/cards.ts';
 import type { PoltergeistDataParts } from './ui-types.ts';
 
 type Caller = Pick<HostedCaller, 'call'>;
@@ -49,12 +49,63 @@ export const editInput = z
     hashtags: z.array(z.string().min(1).max(101)).max(30).optional(),
     title: z.string().min(1).max(300).optional(),
     privacy: z.enum(['public', 'unlisted', 'private']).optional(),
+    /** TikTok settings, chosen by the person on the card. Only the studio-role server accepts them. */
+    tiktok: z
+      .object({
+        mode: z.enum(['direct', 'inbox']).optional(),
+        privacyLevel: z.enum(['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']).optional(),
+        allowComment: z.boolean().optional(),
+        allowDuet: z.boolean().optional(),
+        allowStitch: z.boolean().optional(),
+        brandOrganic: z.boolean().optional(),
+        brandContent: z.boolean().optional(),
+        isAigc: z.boolean().optional(),
+      })
+      .strict()
+      .refine((t) => Object.keys(t).length > 0)
+      .optional(),
   })
   .strict();
-
+const TIKTOK_FIELDS = { mode: 'mode', privacyLevel: 'privacy_level', allowComment: 'allow_comment', allowDuet: 'allow_duet', allowStitch: 'allow_stitch', brandOrganic: 'brand_organic', brandContent: 'brand_content', isAigc: 'is_aigc' } as const;
 export async function editDraft(router: Caller, id: string, edit: z.infer<typeof editInput>): Promise<ApiResult<DraftData>> {
-  const r = await router.call('social', 'update_draft', { draft_id: id, ...edit });
+  const { tiktok, ...rest } = edit;
+  const options = tiktok ? Object.fromEntries(Object.entries(tiktok).map(([k, v]) => [TIKTOK_FIELDS[k as keyof typeof TIKTOK_FIELDS], v])) : undefined;
+  // Settings go through the studio-role server: the agent's update_draft has no options field.
+  const r = await router.call(options ? 'social-studio' : 'social', 'update_draft', { draft_id: id, ...rest, ...(options ? { options } : {}) });
   return r.ok ? asDraft(r.data) : fail(r);
+}
+export interface CreatorInfo {
+  simulated: boolean;
+  nickname: string;
+  username: string;
+  avatarUrl: string | null;
+  privacyOptions: ('PUBLIC_TO_EVERYONE' | 'MUTUAL_FOLLOW_FRIENDS' | 'FOLLOWER_OF_CREATOR' | 'SELF_ONLY')[];
+  commentDisabled: boolean;
+  duetDisabled: boolean;
+  stitchDisabled: boolean;
+  maxDurationS: number;
+}
+const PRIVACY = new Set(['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']);
+/** The TikTok account a draft posts to and what it allows, read fresh each time the card opens (TikTok's posting rules). */
+export async function tiktokCreatorInfo(router: Caller, id: string): Promise<ApiResult<CreatorInfo>> {
+  const r = await router.call('social-studio', 'tiktok_creator_info', { draft_id: id });
+  if (!r.ok) return fail(r);
+  const d = r.data;
+  const avatar = typeof d.avatar_url === 'string' && /^https:\/\//.test(d.avatar_url) ? d.avatar_url : null;
+  return {
+    ok: true,
+    value: {
+      simulated: d.simulated === true,
+      nickname: typeof d.nickname === 'string' ? d.nickname : 'TikTok account',
+      username: typeof d.username === 'string' ? d.username : '',
+      avatarUrl: avatar,
+      privacyOptions: (Array.isArray(d.privacy_options) ? d.privacy_options : []).filter((p): p is CreatorInfo['privacyOptions'][number] => typeof p === 'string' && PRIVACY.has(p)),
+      commentDisabled: d.comment_disabled === true,
+      duetDisabled: d.duet_disabled === true,
+      stitchDisabled: d.stitch_disabled === true,
+      maxDurationS: typeof d.max_duration_s === 'number' ? d.max_duration_s : 180,
+    },
+  };
 }
 
 export const approvalInput = z
@@ -84,6 +135,6 @@ export async function publishApproved(router: Caller, id: string): Promise<ApiRe
   if (!isObj(d) || d.type !== 'post') return { ok: false, status: 502, code: 'BAD_RESPONSE', message: 'The social server returned something unexpected.' };
   return {
     ok: true,
-    value: { draftId: String(d.draft_id), platform: d.platform === 'youtube' ? 'youtube' : 'x', url: String(d.url), publishedAt: String(d.published_at), dryRun: d.dry_run === true },
+    value: { draftId: String(d.draft_id), platform: postPlatform(d.platform), url: String(d.url), publishedAt: String(d.published_at), dryRun: d.dry_run === true },
   };
 }

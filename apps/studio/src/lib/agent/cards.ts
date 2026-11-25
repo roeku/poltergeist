@@ -40,10 +40,13 @@ function safeRel(parts: string[]): string | null {
   return parts.length > 0 && parts.every((p) => /^[A-Za-z0-9._-]{1,128}$/.test(p) && p !== '.' && p !== '..') ? parts.join('/') : null;
 }
 
+const TIKTOK_PRIVACY = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'] as const;
+export const postPlatform = (p: unknown): 'x' | 'youtube' | 'tiktok' => (p === 'youtube' || p === 'tiktok' ? p : 'x');
 export function draftCard(d: Record<string, unknown>): Extract<CardPart, { type: 'data-draftCard' }> | null {
   const platform = d.platform;
-  if (typeof d.id !== 'string' || (platform !== 'x' && platform !== 'youtube')) return null;
+  if (typeof d.id !== 'string' || (platform !== 'x' && platform !== 'youtube' && platform !== 'tiktok')) return null;
   const rel = clipRelPath(d.clip_path);
+  const t = isObj(d.tiktok) ? d.tiktok : null;
   return {
     type: 'data-draftCard',
     id: `draft-${d.id}`,
@@ -55,6 +58,19 @@ export function draftCard(d: Record<string, unknown>): Extract<CardPart, { type:
       hashtags: arr(d.hashtags).filter((h): h is string => typeof h === 'string'),
       title: typeof d.title === 'string' ? d.title : null,
       privacy: d.privacy === 'public' || d.privacy === 'unlisted' ? d.privacy : 'private',
+      tiktok:
+        platform === 'tiktok' && t
+          ? {
+              mode: t.mode === 'inbox' ? 'inbox' : 'direct',
+              privacyLevel: TIKTOK_PRIVACY.find((p) => p === t.privacy_level) ?? null,
+              allowComment: t.allow_comment === true,
+              allowDuet: t.allow_duet === true,
+              allowStitch: t.allow_stitch === true,
+              brandOrganic: t.brand_organic === true,
+              brandContent: t.brand_content === true,
+              isAigc: t.is_aigc === true,
+            }
+          : null,
       state: d.state === 'APPROVED' || d.state === 'PUBLISHED' ? d.state : 'PENDING_APPROVAL',
       rev: num(d.rev),
       contentHash: str(d.content_hash),
@@ -166,7 +182,7 @@ export async function cardsFor(tool: string, input: unknown, output: unknown, ct
     return arr(output.drafts).filter(isObj).map((d) => draftCard(d)).filter((c): c is NonNullable<typeof c> => c !== null);
   }
   if (tool === 'publish_draft' && output.type === 'post') {
-    const platform = output.platform === 'youtube' ? 'youtube' : 'x';
+    const platform = postPlatform(output.platform);
     return [
       {
         type: 'data-postCard',

@@ -1,7 +1,7 @@
 import { ToolError } from '@poltergeist/shared';
 import type { AppContext } from '../context.ts';
 import type { Platform } from '../domain/limits.ts';
-import { providerFor, type Provider, type StoredApp } from './providers.ts';
+import { envApp, providerFor, type Provider, type StoredApp } from './providers.ts';
 import { getVault } from './tokens.ts';
 import { bundledApp } from './bundled.ts';
 
@@ -34,7 +34,7 @@ export type AppSource = 'env' | 'saved' | 'bundled' | 'none';
 
 /** Whose app applies, in order: environment variables, the person's own app saved in the Studio, the app that ships with Poltergeist. */
 export function appSource(ctx: AppContext, platform: Platform): AppSource {
-  if (platform === 'x' ? ctx.env.X_CLIENT_ID : ctx.env.GOOGLE_CLIENT_ID) return 'env';
+  if (envApp(platform, ctx.env).id) return 'env';
   if (row(ctx, platform)?.client_id) return 'saved';
   return bundledApp(ctx.env, platform).clientId ? 'bundled' : 'none';
 }
@@ -51,6 +51,7 @@ export const simulating = (ctx: AppContext, platform: Platform): boolean => row(
 const ID_RULES: Record<Platform, { re: RegExp; hint: string }> = {
   x: { re: /^[A-Za-z0-9_-]{10,120}$/, hint: 'An X OAuth 2.0 Client ID is a string of letters, digits, dashes and underscores.' },
   youtube: { re: /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/, hint: 'A Google client ID ends in .apps.googleusercontent.com.' },
+  tiktok: { re: /^[A-Za-z0-9]{10,64}$/, hint: 'A TikTok client key is a string of letters and digits.' },
 };
 
 /** Saves the app's client id and, when given, its secret (encrypted). Changing the app signs the account out, since its tokens belong to the old app. */
@@ -58,8 +59,8 @@ export function saveApp(ctx: AppContext, platform: Platform, clientId: string, c
   const id = clientId.trim();
   const rule = ID_RULES[platform];
   if (!rule.re.test(id)) throw new ToolError('INVALID_INPUT', rule.hint, { fields: [{ field: 'client_id', reason: 'unexpected format' }] });
-  if (platform === 'youtube' && !clientSecret?.trim() && !storedApp(ctx, platform).clientSecret) {
-    throw new ToolError('INVALID_INPUT', 'Google needs the client secret too.', { fields: [{ field: 'client_secret', reason: 'required' }] });
+  if (platform !== 'x' && !clientSecret?.trim() && !storedApp(ctx, platform).clientSecret) {
+    throw new ToolError('INVALID_INPUT', `${platform === 'tiktok' ? 'TikTok' : 'Google'} needs the client secret too.`, { fields: [{ field: 'client_secret', reason: 'required' }] });
   }
   const vault = getVault(ctx);
   const before = row(ctx, platform);

@@ -33,7 +33,7 @@ describe('setupStatus', () => {
     expect(calls).toEqual(['social-studio']);
     expect(r).toMatchObject({ ok: true, demo: false });
     if (!r.ok) throw new Error('expected ok');
-    expect(r.platforms[0]).toEqual({ platform: 'x', available: true, app: { source: 'saved', clientIdHint: '…abc123', hasSecret: true }, accounts: [{ id: 'acct_00000000000000a1', state: 'connected', handle: '@ghost', live: true }], account: { state: 'connected', handle: '@ghost' }, simulate: false, forcedSimulation: false, live: true, redirectUri: raw.redirect_uri });
+    expect(r.platforms[0]).toEqual({ platform: 'x', available: true, sandbox: false, app: { source: 'saved', clientIdHint: '…abc123', hasSecret: true }, accounts: [{ id: 'acct_00000000000000a1', state: 'connected', handle: '@ghost', live: true }], account: { state: 'connected', handle: '@ghost' }, simulate: false, forcedSimulation: false, live: true, redirectUri: raw.redirect_uri });
     expect(r.platforms[1]).toMatchObject({ available: false, app: { source: 'none', hasSecret: false }, accounts: [], account: { state: null }, live: false });
     expect(toSetup({ app: { source: 'bundled' } }).app.source).toBe('bundled'); // anything odd reads as not live
     const down = { call: async () => ({ ok: false as const, error: { code: 'SERVER_UNAVAILABLE', message: 'down' } }) };

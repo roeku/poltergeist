@@ -3,6 +3,7 @@ import { ToolError, type Db } from '@poltergeist/shared';
 import { contentHash } from './hash.ts';
 import { validateLimits, type LimitConfig, type Platform } from './limits.ts';
 import { nextState, type Actor, type DraftEvent, type DraftState } from './state.ts';
+import { initialOptions, mergeOptions, type DraftOptions } from './options.ts';
 
 export interface DraftRow {
   id: string;
@@ -15,6 +16,8 @@ export interface DraftRow {
   hashtags: string[];
   title: string | null;
   privacy: 'public' | 'unlisted' | 'private';
+  /** Platform post settings chosen on the card (TikTok). */
+  options: DraftOptions;
   state: DraftState;
   rev: number;
   content_hash: string;
@@ -24,7 +27,14 @@ export interface DraftRow {
 }
 
 export function rowToDraft(r: Record<string, unknown>): DraftRow {
-  return { ...(r as unknown as DraftRow), hashtags: JSON.parse(String(r.hashtags)) as string[] };
+  let options: DraftOptions = {};
+  try {
+    const o = JSON.parse(String(r.options ?? '{}')) as unknown;
+    if (o && typeof o === 'object' && !Array.isArray(o)) options = o as DraftOptions;
+  } catch {
+    options = {};
+  }
+  return { ...(r as unknown as DraftRow), hashtags: JSON.parse(String(r.hashtags)) as string[], options };
 }
 
 export function getDraft(db: Db, id: string): DraftRow | undefined {
@@ -74,13 +84,14 @@ export function insertDraft(db: Db, n: NewDraft, limits: LimitConfig, actor: Act
   const issues = validateLimits(n.platform, n, limits);
   if (issues.length) throw limitError(issues);
   const id = `d_${randomBytes(5).toString('hex')}`;
-  const hash = contentHash({ ...n });
+  const options = initialOptions(n.platform);
+  const hash = contentHash({ ...n, options });
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO drafts (id, clip_id, clip_path, clip_sha256, platform, account_id, caption, hashtags, title, privacy,
+      `INSERT INTO drafts (id, clip_id, clip_path, clip_sha256, platform, account_id, caption, hashtags, title, privacy, options,
         state, rev, content_hash, idempotency_key, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING_APPROVAL',1,?,?,?,?)`,
-    ).run(id, n.clip_id, n.clip_path, n.clip_sha256, n.platform, n.account_id, n.caption, JSON.stringify(n.hashtags), n.title, n.privacy,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING_APPROVAL',1,?,?,?,?)`,
+    ).run(id, n.clip_id, n.clip_path, n.clip_sha256, n.platform, n.account_id, n.caption, JSON.stringify(n.hashtags), n.title, n.privacy, JSON.stringify(options),
       hash, `idem_${randomBytes(12).toString('hex')}`, now, now);
     audit(db, id, null, 'PENDING_APPROVAL', actor, 'create', undefined, now);
   }).immediate();
@@ -92,8 +103,9 @@ export interface DraftPatch {
   hashtags?: string[];
   title?: string | null;
   privacy?: 'public' | 'unlisted' | 'private';
+  /** A change to the platform post settings (TikTok), merged into the current ones. */
+  options?: Record<string, unknown>;
 }
-
 /** Edits content, bumps rev, recomputes the hash, and returns an APPROVED draft to PENDING_APPROVAL. */
 export function editDraft(db: Db, id: string, patch: DraftPatch, limits: LimitConfig, actor: Actor, now = Date.now()): DraftRow {
   return db.transaction(() => {
@@ -106,13 +118,14 @@ export function editDraft(db: Db, id: string, patch: DraftPatch, limits: LimitCo
       hashtags: patch.hashtags ?? d.hashtags,
       title: patch.title === undefined ? d.title : patch.title,
       privacy: patch.privacy ?? d.privacy,
+      options: patch.options ? mergeOptions(d.platform, d.options, patch.options) : d.options,
     };
     const issues = validateLimits(next.platform, next, limits);
     if (issues.length) throw limitError(issues);
     const hash = contentHash(next);
     const res = db
-      .prepare('UPDATE drafts SET caption=?, hashtags=?, title=?, privacy=?, content_hash=?, state=?, rev=rev+1, updated_at=? WHERE id=? AND state=? AND rev=?')
-      .run(next.caption, JSON.stringify(next.hashtags), next.title, next.privacy, hash, to, now, id, d.state, d.rev);
+      .prepare('UPDATE drafts SET caption=?, hashtags=?, title=?, privacy=?, options=?, content_hash=?, state=?, rev=rev+1, updated_at=? WHERE id=? AND state=? AND rev=?')
+      .run(next.caption, JSON.stringify(next.hashtags), next.title, next.privacy, JSON.stringify(next.options), hash, to, now, id, d.state, d.rev);
     if (res.changes !== 1) throw new ToolError('INVALID_TRANSITION', `Draft ${id} changed concurrently`);
     audit(db, id, d.state, to, actor, 'edit', { fields: Object.keys(patch) }, now);
     return requireDraft(db, id);

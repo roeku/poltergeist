@@ -29,6 +29,13 @@ describe('checkCaption', () => {
     expect(link).toMatchObject({ ok: true });
     expect(codes(link)).toEqual(['LINK']);
   });
+  it('checks TikTok captions: 2200 characters with hashtags, no title, its own banned phrases', () => {
+    expect(checkCaption('tiktok', { caption: 'The case nobody could close.', hashtags: ['truecrime'] })).toMatchObject({ ok: true, length: { max: DEFAULT_LIMITS.tiktokCaptionMax } });
+    expect(codes(checkCaption('tiktok', { caption: 'a'.repeat(2190), hashtags: ['truecrime'] }))).toContain('TOO_LONG');
+    expect(codes(checkCaption('tiktok', { caption: 'Follow for more cases', hashtags: [] }))).toContain('BANNED_WORD');
+    expect(codes(checkCaption('tiktok', { caption: 'Watch https://example.com', hashtags: [] }))).toContain('LINK');
+    expect(codes(checkCaption('tiktok', { caption: 'x', hashtags: ['a', 'b', 'c', 'd', 'e', 'f'] }))).toContain('TOO_MANY_HASHTAGS');
+  });
   it('checks the YouTube title', () => {
     expect(codes(yt({ title: undefined }))).toContain('TITLE_MISSING');
     expect(codes(yt({ title: '  ' }))).toContain('TITLE_MISSING');

@@ -51,12 +51,25 @@ export const dataSchemas = {
   }),
   draftCard: z.object({
     draftId: z.string(),
-    platform: z.enum(['x', 'youtube']),
+    platform: z.enum(['x', 'youtube', 'tiktok']),
     accountId: z.string(),
     caption: z.string(),
     hashtags: z.array(z.string()),
     title: z.string().nullable(),
     privacy: z.enum(['public', 'unlisted', 'private']),
+    /** TikTok post settings the person chooses on the card; null for other platforms. */
+    tiktok: z
+      .object({
+        mode: z.enum(['direct', 'inbox']),
+        privacyLevel: z.enum(['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY']).nullable(),
+        allowComment: z.boolean(),
+        allowDuet: z.boolean(),
+        allowStitch: z.boolean(),
+        brandOrganic: z.boolean(),
+        brandContent: z.boolean(),
+        isAigc: z.boolean(),
+      })
+      .nullable(),
     state: z.enum(['PENDING_APPROVAL', 'APPROVED', 'PUBLISHED']),
     rev: z.number(),
     contentHash: z.string(),
@@ -69,7 +82,7 @@ export const dataSchemas = {
   }),
   postCard: z.object({
     draftId: z.string(),
-    platform: z.enum(['x', 'youtube']),
+    platform: z.enum(['x', 'youtube', 'tiktok']),
     url: z.string(),
     publishedAt: z.string(),
     dryRun: z.boolean(),

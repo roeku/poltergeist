@@ -23,6 +23,8 @@ import { cn } from '@/lib/utils';
 import { CardFrame, Chip, cardAnchor, clipUrl } from './frame';
 import { PLATFORM_NAME, PlatformMark } from './platform';
 import { ScheduleControl } from './ScheduleControl';
+import { TikTokSettings } from './TikTokSettings';
+import { PRIVACY_LABEL } from '@/lib/tiktok-settings';
 
 export const STATE_LABEL = { PENDING_APPROVAL: 'Waiting for your approval', APPROVED: 'Approved, not published', PUBLISHED: 'Published' } as const;
 const hashtagText = (tags: string[]) => tags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ');
@@ -93,7 +95,9 @@ export function DraftCard({ data }: { data: Draft }) {
   const [ask, setAsk] = useState<null | 'approve' | 'publish'>(null);
   const [working, setWorking] = useState<null | 'save' | 'approve' | 'publish'>(null);
   const [error, setError] = useState<string | null>(null);
-
+  const [tiktokBlocker, setTiktokBlocker] = useState<string | null>(null);
+  const onTiktokBlocker = useCallback((b: string | null) => setTiktokBlocker(b), []);
+  const tk = d.platform === 'tiktok' ? d.tiktok : null;
   const run = async (what: 'save' | 'approve' | 'publish', fn: () => Promise<void>) => {
     setWorking(what);
     setError(null);
@@ -135,7 +139,15 @@ export function DraftCard({ data }: { data: Draft }) {
       const r = await api<{ post: Post }>(`/api/drafts/${d.draftId}/publish`, { method: 'POST', json: {} });
       store.setPost(r.post);
       await store.refresh(d.draftId);
-      toast.success(r.post.dryRun ? 'Simulated post recorded. Nothing was sent.' : `Published to ${name}.`);
+      toast.success(
+        r.post.dryRun
+          ? 'Simulated post recorded. Nothing was sent.'
+          : d.platform === 'tiktok'
+            ? tk?.mode === 'inbox'
+              ? 'Sent to the TikTok inbox. Finish the post in the TikTok app.'
+              : 'Sent to TikTok. It can take a few minutes to appear on the profile.'
+            : `Published to ${name}.`,
+      );
     });
 
   const refreshDraft = useCallback(() => void store.refresh(d.draftId), [store, d.draftId]);
@@ -166,13 +178,13 @@ export function DraftCard({ data }: { data: Draft }) {
             )}
             <span className="flex-1" />
             {d.state === 'PENDING_APPROVAL' && (
-              <Button disabled={working !== null || over || needsTitle} onClick={() => setAsk('approve')} className="gap-1.5 glow-ecto">
+              <Button disabled={working !== null || over || needsTitle || (tk !== null && tiktokBlocker !== null)} onClick={() => setAsk('approve')} className="gap-1.5 glow-ecto">
                 <ShieldCheck /> Approve this text
               </Button>
             )}
             {d.state === 'APPROVED' && (
               <Button disabled={working !== null} onClick={() => setAsk('publish')} className="gap-1.5 glow-ecto">
-                <Send /> {d.simulated ? 'Publish (simulation)' : `Publish to ${name}`}
+                <Send /> {d.simulated ? 'Publish (simulation)' : tk?.mode === 'inbox' ? 'Send to TikTok inbox' : `Publish to ${name}`}
               </Button>
             )}
             {d.state === 'PUBLISHED' && post && !post.dryRun && safeUrl(post.url) && (
@@ -218,9 +230,10 @@ export function DraftCard({ data }: { data: Draft }) {
         ) : (
           <>
             <Preview d={d} />
+            {tk && <TikTokSettings d={d} onSaved={(n) => store.update(n)} onBlocker={onTiktokBlocker} />}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className={cn('font-mono tabular-nums', over && 'text-destructive')}>{d.charCount}/{d.charLimit} characters</span>
-              <span>Privacy: {d.privacy}</span>
+              {!tk && <span>Privacy: {d.privacy}</span>}
               <span>Account: {d.accountId}</span>
             </div>
             {over && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />Too long for {name}. Edit it or ask for a shorter version.</p>}
@@ -253,7 +266,11 @@ export function DraftCard({ data }: { data: Draft }) {
                 ? 'You approve this exact text. If it changes later, it needs your approval again before it can go out.'
                 : d.simulated
                   ? `Simulation is on, so nothing is sent to ${name}. Poltergeist records a fake post you can analyse in a séance.`
-                  : `This posts to ${name} as ${d.accountId}${d.platform === 'youtube' ? ` with privacy “${d.privacy}”` : ''}. Deleting it later has to be done on ${name}.`}
+                  : tk
+                    ? tk.mode === 'inbox'
+                      ? 'This sends the video to the account’s TikTok inbox. Nothing is public until you finish and post it in the TikTok app.'
+                      : `This posts to TikTok, visible to: ${tk.privacyLevel ? PRIVACY_LABEL[tk.privacyLevel] : 'not chosen'}. Deleting it later has to be done in TikTok.`
+                    : `This posts to ${name} as ${d.accountId}${d.platform === 'youtube' ? ` with privacy “${d.privacy}”` : ''}. Deleting it later has to be done on ${name}.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="max-h-56 overflow-y-auto rounded-lg border bg-background/60 p-3 text-sm">

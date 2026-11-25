@@ -5,7 +5,12 @@ import { approveWithToken } from '../approval.ts';
 import { ACCOUNT_ID_RE, listAccounts } from '../auth/accounts.ts';
 import { authBegin, authComplete, connectionRefresh, disconnect } from '../auth/oauth.ts';
 import type { AppContext } from '../context.ts';
-import { draftResult, platformSchema, toDraftOut } from './schemas.ts';
+import { draftIdSchema, draftResult, platformSchema, toDraftOut } from './schemas.ts';
+import { requireDraft } from '../domain/drafts.ts';
+import { PLATFORMS, type Platform } from '../domain/limits.ts';
+import { TIKTOK_PRIVACY } from '../domain/options.ts';
+import { creatorInfoFor } from '../platforms/tiktok.ts';
+import { tiktokEnvApp } from '../auth/providers.ts';
 
 /** Studio-role only. Never registered in the agent role. */
 import { appSource, clearApp, providerOf, saveApp, setSimulate, simulating, storedApp } from '../auth/setup.ts';
@@ -82,6 +87,8 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     platform: platformSchema,
     /** False for X while live X posting is off. */
     available: z.boolean(),
+    /** TikTok: the sandbox app is in use, so posts are visible only to the creator. */
+    sandbox: z.boolean(),
     app: z.object({ source: z.enum(['env', 'saved', 'bundled', 'none']), client_id_hint: z.string().nullable(), has_secret: z.boolean() }),
     /** Every connected account on the platform (Req 29.1). */
     accounts: z.array(z.object({ id: z.string(), state: z.enum(['connected', 'NEEDS_REAUTH']), handle: z.string().nullable(), live: z.boolean() })),
@@ -90,12 +97,13 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     live: z.boolean(),
     redirect_uri: z.string(),
   });
-  const setupOf = (platform: 'x' | 'youtube'): z.infer<typeof setupOut> => {
+  const setupOf = (platform: Platform): z.infer<typeof setupOut> => {
     const p = providerOf(ctx, platform);
     const source = appSource(ctx, platform);
     return {
       platform,
-      available: platform === 'youtube' || ctx.xLive,
+      available: platform !== 'x' || ctx.xLive,
+      sandbox: platform === 'tiktok' && source === 'env' && tiktokEnvApp(ctx.env).sandbox,
       app: { source, client_id_hint: p.clientId ? `…${p.clientId.slice(-6)}` : null, has_secret: Boolean(source === 'saved' ? storedApp(ctx, platform).clientSecret : p.clientSecret) },
       accounts: listAccounts(ctx, platform).map((a) => ({ id: a.id, state: a.state, handle: a.handle, live: !ctx.selectPublisher(platform, a.externalId).dryRun })),
       simulate: simulating(ctx, platform),
@@ -113,7 +121,46 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
       input: z.object({}).strict(),
       output: z.object({ type: z.literal('setup_status'), demo: z.boolean(), platforms: z.array(setupOut) }),
     },
-    async () => ({ type: 'setup_status' as const, demo: ctx.demo, platforms: [setupOf('x'), setupOf('youtube')] }),
+    async () => ({ type: 'setup_status' as const, demo: ctx.demo, platforms: PLATFORMS.map(setupOf) }),
+  );
+  defineTool(
+    server,
+    'tiktok_creator_info',
+    {
+      description: "The TikTok account a draft posts to and what it allows: privacy levels, interaction settings, longest video. The draft card shows these before approval (TikTok's posting rules).",
+      input: z.object({ draft_id: draftIdSchema }).strict(),
+      output: z.object({
+        type: z.literal('tiktok_creator_info'),
+        draft_id: z.string(),
+        simulated: z.boolean(),
+        nickname: z.string(),
+        username: z.string(),
+        avatar_url: z.string().nullable(),
+        privacy_options: z.array(z.enum(TIKTOK_PRIVACY)),
+        comment_disabled: z.boolean(),
+        duet_disabled: z.boolean(),
+        stitch_disabled: z.boolean(),
+        max_duration_s: z.number(),
+      }),
+    },
+    async (a, tool) => {
+      const d = requireDraft(ctx.db, a.draft_id);
+      if (d.platform !== 'tiktok') throw new ToolError('INVALID_INPUT', 'That is not a TikTok draft', { fields: [{ field: 'draft_id', reason: 'not tiktok' }] });
+      const i = await creatorInfoFor(ctx, d, tool.signal);
+      return {
+        type: 'tiktok_creator_info' as const,
+        draft_id: d.id,
+        simulated: i.simulated,
+        nickname: i.nickname,
+        username: i.username,
+        avatar_url: i.avatarUrl,
+        privacy_options: i.privacyOptions,
+        comment_disabled: i.commentDisabled,
+        duet_disabled: i.duetDisabled,
+        stitch_disabled: i.stitchDisabled,
+        max_duration_s: i.maxDurationS,
+      };
+    },
   );
 
   defineTool(

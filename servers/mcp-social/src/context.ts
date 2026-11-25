@@ -8,6 +8,7 @@ import { accountFor, listAccounts } from './auth/accounts.ts';
 import { DryRunPublisher } from './platforms/dryrun.ts';
 import { XPublisher } from './platforms/x.ts';
 import { YouTubePublisher } from './platforms/youtube.ts';
+import { TikTokPublisher } from './platforms/tiktok.ts';
 import { DEFAULT_ENDPOINTS, type Endpoints } from './platforms/endpoints.ts';
 import type { Publisher } from './platforms/types.ts';
 
@@ -78,7 +79,8 @@ function selectPublisher(ctx: AppContext, platform: Platform, forceDry: boolean,
   const provider = providerOf(ctx, platform);
   const connected = externalId !== undefined ? accountFor(ctx, platform, externalId)?.state === 'connected' : listAccounts(ctx, platform).some((a) => a.state === 'connected');
   if (forceDry || (platform === 'x' && !ctx.xLive) || !hasCredentials(provider) || !connected || simulating(ctx, platform)) return new DryRunPublisher(platform);
-  return platform === 'x' ? new XPublisher(ctx) : new YouTubePublisher(ctx);
+  if (platform === 'x') return new XPublisher(ctx);
+  return platform === 'tiktok' ? new TikTokPublisher(ctx) : new YouTubePublisher(ctx);
 }
 
 /** Resolves a clip path and requires it to be inside the output directory (after symlink resolution). */

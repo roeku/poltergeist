@@ -5,7 +5,8 @@ import { ACCOUNT_ID_RE, accountLabel, getAccount, listAccounts, type Account } f
 import { resolveClipPath, type AppContext } from '../context.ts';
 import { editDraft, insertDraft, listDrafts, requireDraft } from '../domain/drafts.ts';
 import { sha256File } from '../domain/hash.ts';
-import { defaultYouTubeTitle, normalizeHashtags, type Platform } from '../domain/limits.ts';
+import { PLATFORMS, defaultYouTubeTitle, normalizeHashtags, type Platform } from '../domain/limits.ts';
+import { tiktokOptionsSchema } from '../domain/options.ts';
 import { publishDraft } from '../publish.ts';
 import { draftIdSchema, draftListResult, draftResult, hashtagsSchema, platformSchema, postResult, privacySchema, toDraftOut } from './schemas.ts';
 
@@ -51,7 +52,7 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
     async () => ({
       type: 'connection_status' as const,
       demo: ctx.demo,
-      connections: (['x', 'youtube'] as const).flatMap((platform): ConnectionRow[] => {
+      connections: PLATFORMS.flatMap((platform): ConnectionRow[] => {
         const accounts = listAccounts(ctx, platform);
         if (!accounts.length) return [{ platform, account_id: null, state: 'simulation' as const, handle: null }];
         return accounts.map((a) => {
@@ -69,6 +70,7 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
       description:
         'Create a platform-specific post draft for a rendered clip. The draft starts as PENDING_APPROVAL and cannot be published until the user approves it on the draft card. ' +
         'X: caption plus hashtags must fit 280 weighted characters. YouTube Shorts: provide a title (max 100 chars); #Shorts is added to the description. ' +
+        'TikTok: caption plus hashtags up to 2200 characters, no title; the user chooses privacy and interaction settings on the card, and privacy here is ignored. ' +
         'Pass account_id (from connection_status or the channel) when the platform has more than one connected account.',
       input: z.object({
         clip_id: z.string().min(1).max(64),
@@ -112,11 +114,13 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
         hashtags: hashtagsSchema.optional(),
         title: z.string().min(1).max(300).optional(),
         privacy: privacySchema.optional(),
+        // TikTok settings are the person's choice (TikTok's posting rules), so only the Studio can change them.
+        ...(ctx.role === 'studio' ? { options: tiktokOptionsSchema.partial().optional() } : {}),
       }).strict(),
       output: draftResult,
     },
     async (a) => {
-      const { draft_id, ...rest } = a;
+      const { draft_id, ...rest } = a as typeof a & { options?: Record<string, unknown> };
       if (Object.values(rest).every((v) => v === undefined)) {
         throw new ToolError('INVALID_INPUT', 'Nothing to update', { fields: [{ field: '(root)', reason: 'provide at least one field to change' }] });
       }
@@ -125,6 +129,7 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
         ...(rest.hashtags !== undefined ? { hashtags: normalizeHashtags(rest.hashtags) } : {}),
         ...(rest.title !== undefined ? { title: rest.title } : {}),
         ...(rest.privacy !== undefined ? { privacy: rest.privacy } : {}),
+        ...(rest.options !== undefined ? { options: rest.options } : {}),
       }, ctx.limits, actor, ctx.now());
       return { type: 'draft' as const, draft: toDraftOut(ctx, d) };
     },

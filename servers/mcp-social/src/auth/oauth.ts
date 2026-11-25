@@ -5,7 +5,8 @@ import type { Platform } from '../domain/limits.ts';
 import { hasCredentials } from './providers.ts';
 import { providerOf } from './setup.ts';
 import { requireAccount, upsertAccount } from './accounts.ts';
-import { TokenEndpointError, getAccessToken, getVault, readRefreshToken, storeTokens, tokenRequest, type TokenResponse } from './tokens.ts';
+import { TokenEndpointError, getAccessToken, getVault, readAccessToken, readRefreshToken, storeTokens, tokenRequest, type TokenResponse } from './tokens.ts';
+const APP_NAME: Record<Platform, string> = { x: 'X', youtube: 'Google', tiktok: 'TikTok' };
 
 const PENDING_TTL_MS = 5 * 60 * 1000;
 const b64u = (b: Buffer) => b.toString('base64url');
@@ -14,7 +15,7 @@ const sha256Hex = (s: string) => createHash('sha256').update(s).digest('hex');
 /**
  * Google: the Studio's origin with no path, which is the loopback form Google documents for Desktop app clients
  * (any port works, nothing to register). The Studio's home page hands the response on to its callback route.
- * X: the fixed callback path, which must be registered exactly in the X app.
+ * X and TikTok: the fixed callback path, which must be registered exactly in the platform's app.
  */
 export function redirectUri(ctx: AppContext, platform: Platform): string {
   const base = ctx.oauthRedirectBase.replace(/\/+$/, '');
@@ -31,7 +32,7 @@ export function authBegin(ctx: AppContext, platform: Platform): { authorizeUrl: 
   }
   const provider = providerOf(ctx, platform);
   if (!hasCredentials(provider)) {
-    throw new ToolError('AUTH_REQUIRED', `No ${platform === 'x' ? 'X' : 'Google'} app is set up yet, so ${platform} stays in simulation mode. Add the app on the Connections page`, { platform, reason: 'no_client_credentials' });
+    throw new ToolError('AUTH_REQUIRED', `No ${APP_NAME[platform]} app is set up yet, so ${platform} stays in simulation mode. Add the app on the Connections page`, { platform, reason: 'no_client_credentials' });
   }
   const vault = getVault(ctx);
   purgeExpired(ctx);
@@ -44,12 +45,11 @@ export function authBegin(ctx: AppContext, platform: Platform): { authorizeUrl: 
   const url = new URL(provider.authorizeUrl);
   const q = {
     response_type: 'code',
-    client_id: provider.clientId!,
+    [provider.clientIdParam]: provider.clientId!,
     redirect_uri: redirectUri(ctx, platform),
-    scope: provider.scopes.join(' '),
+    scope: provider.scopes.join(provider.scopeSeparator),
     state,
-    code_challenge: challenge,
-    code_challenge_method: 'S256',
+    ...(provider.pkce ? { code_challenge: challenge, code_challenge_method: 'S256' } : {}),
     ...provider.extraAuthParams,
   };
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, v);
@@ -64,6 +64,13 @@ async function fetchIdentity(ctx: AppContext, platform: Platform, accessToken: s
     const j = (await res.json()) as { data?: { id: string; username: string } };
     if (!j.data) throw new ToolError('PLATFORM_ERROR', 'X returned no account');
     return { accountId: j.data.id, handle: `@${j.data.username}` };
+  }
+  if (platform === 'tiktok') {
+    const res = await ctx.fetch(`${ctx.endpoints.tiktokApi}/v2/user/info/?fields=open_id,display_name`, { headers, signal });
+    const j = (await res.json().catch(() => ({}))) as { data?: { user?: { open_id?: string; display_name?: string } } };
+    const u = j.data?.user;
+    if (!res.ok || !u?.open_id) throw new ToolError('PLATFORM_ERROR', `Could not read the TikTok account (${res.status})`);
+    return { accountId: u.open_id, handle: u.display_name || 'TikTok account' };
   }
   const res = await ctx.fetch(`${ctx.endpoints.googleApi}/youtube/v3/channels?part=snippet&mine=true`, { headers, signal });
   if (!res.ok) throw new ToolError('PLATFORM_ERROR', `Could not read the YouTube channel (${res.status})`);
@@ -95,7 +102,7 @@ export async function authComplete(ctx: AppContext, input: { state: string; code
       grant_type: 'authorization_code',
       code: input.code,
       redirect_uri: redirectUri(ctx, platform),
-      code_verifier: verifier,
+      ...(provider.pkce ? { code_verifier: verifier } : {}),
     }, signal);
   } catch (e) {
     if (e instanceof TokenEndpointError) throw new ToolError('AUTH_REQUIRED', `The platform rejected the sign-in (${e.status}). Start again.`, { platform, status: e.status });
@@ -120,7 +127,22 @@ export async function disconnect(ctx: AppContext, accountId: string, signal?: Ab
   const provider = providerOf(ctx, platform);
   let revoked = false;
   const refresh = readRefreshToken(ctx, accountId);
-  if (refresh && provider.clientId) {
+  const access = platform === 'tiktok' ? readAccessToken(ctx, accountId) : undefined;
+  if (platform === 'tiktok' && access && provider.clientId && provider.clientSecret) {
+    // TikTok revokes the access token, which ends the whole grant.
+    try {
+      const res = await ctx.fetch(provider.revokeUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_key: provider.clientId, client_secret: provider.clientSecret, token: access }),
+        signal,
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string | { code?: string } };
+      revoked = res.ok && (j.error === undefined || j.error === '' || (typeof j.error === 'object' && (j.error.code ?? 'ok') === 'ok'));
+    } catch {
+      revoked = false;
+    }
+  } else if (refresh && provider.clientId && platform !== 'tiktok') {
     try {
       const res =
         platform === 'x'

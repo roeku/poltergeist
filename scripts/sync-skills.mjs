@@ -22,7 +22,7 @@ const rulesFile = join(root, 'apps/studio/src/lib/captions/rules.generated.ts');
 const check = process.argv.includes('--check');
 const BEGIN = '<!-- BEGIN GENERATED: scripts/sync-skills.mjs. Edit references/style.json instead. -->';
 const END = '<!-- END GENERATED -->';
-const PLATFORMS = new Set(['x', 'youtube']);
+const PLATFORMS = new Set(['x', 'youtube', 'tiktok']);
 
 function fail(msg) {
   console.error(`sync-skills: ${msg}`);
@@ -55,9 +55,9 @@ function readStyle(skill) {
 }
 
 function rulesFor(style) {
-  return style.platform === 'x'
-    ? { ...style, captionMax: DEFAULT_LIMITS.xCaptionMax, titleMax: null }
-    : { ...style, captionMax: DEFAULT_LIMITS.ytDescriptionMax, titleMax: DEFAULT_LIMITS.ytTitleMax };
+  if (style.platform === 'x') return { ...style, captionMax: DEFAULT_LIMITS.xCaptionMax, titleMax: null };
+  if (style.platform === 'tiktok') return { ...style, captionMax: DEFAULT_LIMITS.tiktokCaptionMax, titleMax: null };
+  return { ...style, captionMax: DEFAULT_LIMITS.ytDescriptionMax, titleMax: DEFAULT_LIMITS.ytTitleMax };
 }
 
 function limitsBlock(r) {
@@ -65,7 +65,9 @@ function limitsBlock(r) {
   const lines =
     r.platform === 'x'
       ? [`- Post with hashtags: at most ${r.captionMax} weighted characters (a link counts 23, most emoji and CJK characters count 2).`]
-      : [`- Title: 1 to ${r.titleMax} characters.`, `- Description with hashtags and #Shorts: at most ${r.captionMax} characters.`];
+      : r.platform === 'tiktok'
+        ? [`- Caption with hashtags: at most ${r.captionMax} characters (emoji can count 2).`]
+        : [`- Title: 1 to ${r.titleMax} characters.`, `- Description with hashtags and #Shorts: at most ${r.captionMax} characters.`];
   lines.push(`- Hashtags: at most ${r.hashtagsMax}.`);
   if (words) lines.push(`- Avoid these words and phrases: ${words}.`);
   return [BEGIN, ...lines, END].join('\n');

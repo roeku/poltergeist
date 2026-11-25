@@ -1,10 +1,11 @@
 import * as z from 'zod/v4';
 import type { AppContext } from '../context.ts';
 import { accountFor } from '../auth/accounts.ts';
-import { charCount, hasUrl, normalizeHashtags, type Platform } from '../domain/limits.ts';
+import { captionLimit, charCount, hasUrl, normalizeHashtags, type Platform } from '../domain/limits.ts';
+import { tiktokOptions, tiktokOptionsSchema } from '../domain/options.ts';
 import type { DraftRow } from '../domain/drafts.ts';
 
-export const platformSchema = z.enum(['x', 'youtube']);
+export const platformSchema = z.enum(['x', 'youtube', 'tiktok']);
 export const privacySchema = z.enum(['public', 'unlisted', 'private']);
 export const draftIdSchema = z.string().regex(/^d_[0-9a-f]{10}$/, 'must look like d_0123456789');
 export const hashtagsSchema = z.array(z.string().min(1).max(101)).max(30);
@@ -19,6 +20,8 @@ export const draftOut = z.object({
   hashtags: z.array(z.string()),
   title: z.string().nullable(),
   privacy: privacySchema,
+  /** TikTok post settings chosen on the card; null for other platforms. */
+  tiktok: tiktokOptionsSchema.nullable(),
   state: z.enum(['PENDING_APPROVAL', 'APPROVED', 'PUBLISHED']),
   rev: z.number(),
   content_hash: z.string(),
@@ -46,7 +49,7 @@ export const postResult = z.object({
 });
 
 export function toDraftOut(ctx: AppContext, d: DraftRow): z.infer<typeof draftOut> {
-  const limit = d.platform === 'x' ? ctx.limits.xCaptionMax : ctx.limits.ytDescriptionMax;
+  const limit = captionLimit(d.platform, ctx.limits);
   const warnings: string[] = [];
   if (d.platform === 'x' && hasUrl(d.caption)) warnings.push('x_url_costs_more');
   return {
@@ -61,6 +64,7 @@ export function toDraftOut(ctx: AppContext, d: DraftRow): z.infer<typeof draftOu
     hashtags: d.hashtags,
     title: d.title,
     privacy: d.privacy,
+    tiktok: d.platform === 'tiktok' ? tiktokOptions(d.options) : null,
     state: d.state,
     rev: d.rev,
     content_hash: d.content_hash,

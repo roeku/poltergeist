@@ -17,7 +17,7 @@ describe('migration 3: accounts', () => {
     v2.prepare("INSERT INTO platform_setup (platform, client_id, simulate, updated_at) VALUES ('youtube','cid',1,5)").run();
     v2.close();
     const db = openAndMigrate(path, MIGRATIONS);
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
+    expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.at(-1)!.version);
     const acct = db.prepare('SELECT * FROM accounts').all() as Record<string, unknown>[];
     expect(acct).toHaveLength(1);
     expect(acct[0]).toMatchObject({ platform: 'youtube', external_id: 'UC123', handle: 'My channel', state: 'connected', expires_at: 99, scopes: 's' });

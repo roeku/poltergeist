@@ -1,6 +1,6 @@
 import { ToolError } from '@poltergeist/shared';
 import { getVault, type AppContext } from './context.ts';
-import { PlatformFailure, type MetricSet, type Platform } from './platforms/types.ts';
+import { LIVE_METRICS, PlatformFailure, type MetricSet, type Platform } from './platforms/types.ts';
 import { fetchXMetrics } from './platforms/x.ts';
 import { fetchYouTubeMetrics } from './platforms/youtube.ts';
 import { insertSnapshot, latestSnapshot, metricsOf, type Snapshot } from './snapshots.ts';
@@ -132,6 +132,8 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
         metrics: syntheticMetrics(p.draft_id, p.platform, age), synthetic: true, source: 'synthetic',
       });
       reports.set(p.draft_id, report(p, snap, 'synthetic', { notes: ['synthetic: simulated numbers, not real audience data'] }));
+    } else if (!LIVE_METRICS.has(p.platform)) {
+      reports.set(p.draft_id, report(p, latest, latest ? 'stored' : 'none', { notes: [`live ${p.platform} metrics are not available yet`] }));
     } else {
       reports.set(p.draft_id, report(p, latest, latest ? 'stored' : 'none'));
       const key = connectionKey(p.platform, p.account_id);
