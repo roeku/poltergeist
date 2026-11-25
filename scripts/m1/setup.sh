@@ -164,6 +164,8 @@ push_one() {
 }
 if [ "$PUSH_VERCEL" = 1 ]; then
   npx --yes vercel@latest whoami >/dev/null 2>&1 || npx --yes vercel@latest login
+  # env add needs this checkout linked to the project (writes the git-ignored .vercel/ folder).
+  [ -f .vercel/project.json ] || npx --yes vercel@latest link --yes --project poltergeist --scope mainichi
   for k in "${VERCEL_KEYS[@]}"; do push_one "$k"; done
   printf '%s' "$ORIGIN" | npx --yes vercel@latest env add POLTERGEIST_SERVER_ORIGIN production --force --scope mainichi >/dev/null
   echo "pushed POLTERGEIST_SERVER_ORIGIN=$ORIGIN"
