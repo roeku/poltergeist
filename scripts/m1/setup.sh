@@ -44,7 +44,9 @@ brew link --overwrite --force node@24 >/dev/null 2>&1 || true
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 22 ] || { echo "Node $NODE_MAJOR is too old; need 22 or later."; exit 1; }
 FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg"   # keg-only: the plain ffmpeg formula has no libass
-"$FFMPEG" -hide_banner -filters 2>/dev/null | grep -q ' subtitles ' || { echo "$FFMPEG has no libass (subtitles filter). Run: brew reinstall ffmpeg-full"; exit 1; }
+# Read the whole list first: with pipefail, grep -q closing the pipe early would count as a failure.
+FILTERS="$("$FFMPEG" -hide_banner -filters 2>/dev/null || true)"
+grep -q ' subtitles ' <<<"$FILTERS" || { echo "$FFMPEG has no libass (subtitles filter). Run: brew reinstall ffmpeg-full"; exit 1; }
 TS=""
 for c in tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
   if command -v "$c" >/dev/null 2>&1 || [ -x "$c" ]; then TS="$c"; break; fi
@@ -145,7 +147,8 @@ for s in "${SERVERS[@]}"; do
 done
 
 step "7/8 Keep the M1 awake"
-if pmset -g | grep -qE '^ *sleep +0'; then echo "ok: system sleep is off"; else
+PMSET="$(pmset -g || true)"
+if grep -qE '^ *sleep +0' <<<"$PMSET"; then echo "ok: system sleep is off"; else
   echo "System sleep is on, so the servers stop when the M1 sleeps. Turn it off with:"
   echo "  sudo pmset -a sleep 0 disksleep 0 && sudo pmset -a autorestart 1"
 fi
