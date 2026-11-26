@@ -91,11 +91,8 @@ ask_secret GOOGLE_CLIENT_ID "Google OAuth client ID (YouTube)"
 ask_secret GOOGLE_CLIENT_SECRET "Google OAuth client secret"
 # The upload store is private, so the media server needs the store's token to download what people upload.
 if ! has BLOB_READ_WRITE_TOKEN; then
-  if npx --yes vercel@latest env run -e production --scope mainichi -- sh -c 'test -n "$BLOB_READ_WRITE_TOKEN" && printf %s "$BLOB_READ_WRITE_TOKEN"' 2>/dev/null | node scripts/m1/env-set.mjs BLOB_READ_WRITE_TOKEN - >/dev/null 2>&1; then
-    echo "set BLOB_READ_WRITE_TOKEN (from Vercel)"
-  else
-    ask_secret BLOB_READ_WRITE_TOKEN "Vercel Blob read-write token (Vercel → Storage → poltergeist-uploads → .env.local tab)"
-  fi
+  # Vercel does not hand out secret values, so this is pasted by hand. env-set.mjs refuses anything that is not a Blob token.
+  ask_secret BLOB_READ_WRITE_TOKEN "Vercel Blob read-write token, starts with vercel_blob_rw_ (Vercel → Storage → poltergeist-uploads → .env.local tab)"
 fi
 
 step "4/8 launchd services"

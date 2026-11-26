@@ -34,6 +34,12 @@ if (!value || /[\r\n]/.test(value)) {
   process.stderr.write(`${a}: empty or multi-line value refused.\n`);
   process.exit(65);
 }
+// Known shapes, so a wrong paste or a value a tool could not read is refused instead of saved.
+const SHAPES = { BLOB_READ_WRITE_TOKEN: /^vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]+$/ };
+if (SHAPES[a] && !SHAPES[a].test(value)) {
+  process.stderr.write(`${a}: that does not look like the right value; nothing was saved.\n`);
+  process.exit(65);
+}
 // Quote only when needed, so values read back the same with Node's parser and with shells.
 const out = /^[A-Za-z0-9_./:+=,@-]+$/.test(value) ? value : `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 const re = new RegExp(`^${a}=.*$`, 'm');
