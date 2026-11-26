@@ -246,3 +246,27 @@ def test_files_are_per_user_and_studio_only(hosted):
     shutil.copy(SAMPLE, outside)
     (clips / "link.mp4").symlink_to(outside)
     assert _get(base, "/files/link.mp4", STUDIO_TOKEN, "alice").status_code == 404  # a symlink out of the folder
+
+
+def test_download_that_stops_early_is_reported(tmp_path):
+    """A connection that closes before Content-Length bytes arrived is a failed download, not a broken video."""
+    import socket
+    import threading
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def serve() -> None:
+        conn, _ = srv.accept()
+        conn.recv(65536)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: video/quicktime\r\nContent-Length: 1000\r\n\r\n" + b"x" * 100)
+        conn.close()
+        srv.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    with pytest.raises(MediaError) as e:
+        extras._download(f"http://127.0.0.1:{port}/uploads/u/a.mov", tmp_path / "a.mov", "tok")
+    assert e.value.code == "FILE_NOT_FOUND"
+    assert e.value.details["reason"] == "short_download"

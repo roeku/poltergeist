@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import os
 import re
 import secrets
@@ -57,11 +58,19 @@ def _download(url: str, dest: Path, token: str | None) -> int:
         with opener.open(req, timeout=60) as resp, open(dest, "wb") as out:  # noqa: S310 - host checked above
             if urlsplit(resp.geturl()).hostname != urlsplit(url).hostname:
                 raise MediaError("INVALID_INPUT", "The upload redirected somewhere else", {"fields": [{"field": "blob_url", "reason": "redirected"}]})
+            expected = int(resp.headers.get("Content-Length") or 0) or None
             while chunk := resp.read(1024 * 1024):
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
                     raise MediaError("LIMIT_EXCEEDED", "The upload is larger than 2 GB", {"limit_bytes": MAX_UPLOAD_BYTES})
                 out.write(chunk)
+            # A connection that ends early looks like a normal end of file; compare with what the store said it would send.
+            if expected is not None and size != expected:
+                raise MediaError("FILE_NOT_FOUND", f"The download stopped early ({size} of {expected} bytes). Try again.", {"reason": "short_download", "received": size, "expected": expected})
+    except http.client.IncompleteRead as e:
+        raise MediaError("FILE_NOT_FOUND", "The download stopped early. Try again.", {"reason": "short_download", "received": len(e.partial)}) from None
+    except (TimeoutError, ConnectionError) as e:
+        raise MediaError("FILE_NOT_FOUND", "The download from the upload storage was interrupted. Try again.", {"reason": redact(type(e).__name__)}) from None
     except urllib.error.HTTPError as e:
         raise MediaError("FILE_NOT_FOUND", "Could not download the upload", {"status": e.code}) from None
     except urllib.error.URLError as e:
