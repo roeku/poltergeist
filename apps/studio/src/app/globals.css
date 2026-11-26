@@ -152,18 +152,21 @@
   width: 70vmax;
   height: 70vmax;
   border-radius: 50%;
-  filter: blur(90px);
+  /* No filter: blur here. The radial gradients already fade out, and a 90px blur on layers this size, redrawn on
+     every frame of the drift, made Chrome drop tiles and flash the whole page. Moving them with transform only keeps
+     the drift on the compositor. */
   opacity: 0.55;
+  will-change: transform;
 }
 .haunted-room::before {
   top: -30vmax;
   right: -20vmax;
-  background: radial-gradient(circle, oklch(0.32 0.11 300 / 70%) 0%, transparent 65%);
+  background: radial-gradient(circle, oklch(0.32 0.11 300 / 70%) 0%, oklch(0.32 0.11 300 / 25%) 35%, transparent 70%);
 }
 .haunted-room::after {
   bottom: -35vmax;
   left: -25vmax;
-  background: radial-gradient(circle, oklch(0.34 0.09 160 / 45%) 0%, transparent 65%);
+  background: radial-gradient(circle, oklch(0.34 0.09 160 / 45%) 0%, oklch(0.34 0.09 160 / 16%) 35%, transparent 70%);
 }
 .haunted-grain {
   position: fixed;
@@ -195,8 +198,9 @@
   color: transparent;
 }
 .surface {
-  background: linear-gradient(180deg, oklch(0.19 0.02 295 / 80%) 0%, oklch(0.16 0.018 295 / 80%) 100%);
-  backdrop-filter: blur(12px);
+  /* Opaque enough to read without backdrop-filter, which Chrome had to recompute for every card on every frame of the
+     background drift. */
+  background: linear-gradient(180deg, oklch(0.19 0.02 295 / 92%) 0%, oklch(0.16 0.018 295 / 92%) 100%);
 }
 .scrollbar-thin {
   scrollbar-width: thin;

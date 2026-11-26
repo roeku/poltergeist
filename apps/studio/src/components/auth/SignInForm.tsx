@@ -51,7 +51,7 @@ export function SignInForm({ verified, next, invitedEmail, inviteOnly }: { verif
 
   if (sentTo) {
     return (
-      <div role="status" className="space-y-3 rounded-xl border border-border/60 bg-card/60 p-6 text-sm backdrop-blur">
+      <div role="status" className="space-y-3 rounded-xl border border-border/60 bg-card/85 p-6 text-sm">
         <p className="text-foreground">Check your inbox.</p>
         <p className="text-muted-foreground">
           We sent a confirmation link to <span className="text-foreground">{sentTo}</span>. Open it to finish signing in. The link works for 24 hours.{inviteOnly && !invitedEmail && ' Poltergeist is invite-only, so the email only arrives if this address was invited.'}
@@ -64,7 +64,7 @@ export function SignInForm({ verified, next, invitedEmail, inviteOnly }: { verif
   }
 
   return (
-    <form action={submit} className="space-y-4 rounded-xl border border-border/60 bg-card/60 p-6 backdrop-blur" aria-label={mode === 'sign-in' ? 'Sign in' : 'Create an account'}>
+    <form action={submit} className="space-y-4 rounded-xl border border-border/60 bg-card/85 p-6" aria-label={mode === 'sign-in' ? 'Sign in' : 'Create an account'}>
       {verified && (
         <p role="status" className="text-sm text-primary">
           Email confirmed. Sign in to continue.

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authClient } from '@/lib/auth-client';
 
-const box = 'space-y-4 rounded-xl border border-border/60 bg-card/60 p-6 backdrop-blur';
+const box = 'space-y-4 rounded-xl border border-border/60 bg-card/85 p-6';
 
 export function ForgotPasswordForm() {
   const [busy, setBusy] = useState(false);

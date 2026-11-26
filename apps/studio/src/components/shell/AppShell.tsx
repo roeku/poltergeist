@@ -275,7 +275,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   return (
     <div className="relative z-10 flex h-dvh">
-      <aside className="hidden w-68 shrink-0 border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl md:block" aria-label="Studio">
+      <aside className="hidden w-68 shrink-0 border-r border-sidebar-border bg-sidebar/95 md:block" aria-label="Studio">
         <SidebarBody />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">

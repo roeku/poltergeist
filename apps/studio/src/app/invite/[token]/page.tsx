@@ -26,7 +26,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const article = invite.role === 'editor' || invite.role === 'owner' ? 'an' : 'a';
   return (
     <AuthShell subtitle={`You're invited to join ${invite.workspaceName} as ${article} ${invite.role}.`}>
-      <div className="space-y-4 rounded-xl border border-border/60 bg-card/60 p-6 text-sm backdrop-blur">
+      <div className="space-y-4 rounded-xl border border-border/60 bg-card/85 p-6 text-sm">
         <p className="text-muted-foreground">
           The invitation is for <span className="text-foreground">{invite.email}</span>.
         </p>
