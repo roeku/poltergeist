@@ -176,6 +176,12 @@ async def test_ingest_upload_downloads_and_inspects(tmp_path, monkeypatch):
         return dest.stat().st_size
 
     monkeypatch.setattr(extras, "_download", fake_download)
+    # The store is private: without its token the server says so instead of trying a download that gets a 403.
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    with pytest.raises(MediaError) as missing:
+        await extras.ingest_upload(s, Toolchain(s), VideoRegistry(s), f"https://{BLOB_HOST}/uploads/alice/talk.mp4")
+    assert missing.value.code == "DEPENDENCY_MISSING"
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_test_token")
     info = await extras.ingest_upload(s, Toolchain(s), VideoRegistry(s), f"https://{BLOB_HOST}/uploads/alice/talk.mp4")
     assert info.type == "video_info"
     assert (s.data_dir / "uploads" / "talk.mp4").exists()

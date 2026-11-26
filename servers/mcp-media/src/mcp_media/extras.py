@@ -77,8 +77,12 @@ async def ingest_upload(settings: Settings, tc: Toolchain, registry: Any, blob_u
     if final.exists():
         final = folder / f"{final.stem}-{secrets.token_hex(3)}{final.suffix}"
     partial = folder / f".{final.name}.partial"
+    token = os.environ.get("BLOB_READ_WRITE_TOKEN") or None
+    if not token:
+        # The store is private: without the token every download is refused with 403.
+        raise MediaError("DEPENDENCY_MISSING", "Uploads cannot be read on this server: BLOB_READ_WRITE_TOKEN is not set on the server host", {"reason": "blob_token_missing"})
     try:
-        await anyio.to_thread.run_sync(_download, url, partial, os.environ.get("BLOB_READ_WRITE_TOKEN"), abandon_on_cancel=True)
+        await anyio.to_thread.run_sync(_download, url, partial, token, abandon_on_cancel=True)
         os.replace(partial, final)
     finally:
         partial.unlink(missing_ok=True)
