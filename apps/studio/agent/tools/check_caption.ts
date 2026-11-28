@@ -14,10 +14,10 @@ import { currentChannel, currentUser, currentWorkspace } from '../lib/user.ts';
 export default defineTool({
   description:
     'Check a post before you save it as a draft: length limits, hashtag count, banned words, links, and claims of measured retention. ' +
-    'For YouTube pass the title and the description as caption; for X and TikTok pass the post text as caption. Fix every error and check again. ' +
+    'For YouTube pass the title and the description as caption; for X, TikTok, Instagram and Facebook pass the post text as caption. Fix every error and check again. ' +
     'Set judge to true once, on the version you intend to save, for a short style review on the user\'s model.',
   inputSchema: z.object({
-    platform: z.enum(['youtube', 'x', 'tiktok']),
+    platform: z.enum(['youtube', 'x', 'tiktok', 'instagram', 'facebook']),
     caption: z.string().max(10_000),
     title: z.string().max(500).optional(),
     hashtags: z.array(z.string().max(101)).max(30).default([]),

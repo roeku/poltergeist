@@ -9,6 +9,7 @@ import { DryRunPublisher } from './platforms/dryrun.ts';
 import { XPublisher } from './platforms/x.ts';
 import { YouTubePublisher } from './platforms/youtube.ts';
 import { TikTokPublisher } from './platforms/tiktok.ts';
+import { MetaPublisher } from './platforms/meta.ts';
 import { DEFAULT_ENDPOINTS, type Endpoints } from './platforms/endpoints.ts';
 import type { Publisher } from './platforms/types.ts';
 
@@ -80,6 +81,7 @@ function selectPublisher(ctx: AppContext, platform: Platform, forceDry: boolean,
   const connected = externalId !== undefined ? accountFor(ctx, platform, externalId)?.state === 'connected' : listAccounts(ctx, platform).some((a) => a.state === 'connected');
   if (forceDry || (platform === 'x' && !ctx.xLive) || !hasCredentials(provider) || !connected || simulating(ctx, platform)) return new DryRunPublisher(platform);
   if (platform === 'x') return new XPublisher(ctx);
+  if (platform === 'instagram' || platform === 'facebook') return new MetaPublisher(ctx, platform);
   return platform === 'tiktok' ? new TikTokPublisher(ctx) : new YouTubePublisher(ctx);
 }
 

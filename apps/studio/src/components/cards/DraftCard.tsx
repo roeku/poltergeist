@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { CardFrame, Chip, cardAnchor, clipUrl } from './frame';
 import { PLATFORM_NAME, PlatformMark } from './platform';
 import { ScheduleControl } from './ScheduleControl';
+import { MetaSettings } from './MetaSettings';
 import { TikTokSettings } from './TikTokSettings';
 import { PRIVACY_LABEL } from '@/lib/tiktok-settings';
 
@@ -146,7 +147,9 @@ export function DraftCard({ data }: { data: Draft }) {
             ? tk?.mode === 'inbox'
               ? 'Sent to the TikTok inbox. Finish the post in the TikTok app.'
               : 'Sent to TikTok. It can take a few minutes to appear on the profile.'
-            : `Published to ${name}.`,
+            : d.platform === 'instagram' || d.platform === 'facebook'
+              ? `Sent to ${name}. It can take a few minutes to appear.`
+              : `Published to ${name}.`,
       );
     });
 
@@ -230,10 +233,11 @@ export function DraftCard({ data }: { data: Draft }) {
         ) : (
           <>
             <Preview d={d} />
+            {d.meta && <MetaSettings d={d} onSaved={(n) => store.update(n)} />}
             {tk && <TikTokSettings d={d} onSaved={(n) => store.update(n)} onBlocker={onTiktokBlocker} />}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className={cn('font-mono tabular-nums', over && 'text-destructive')}>{d.charCount}/{d.charLimit} characters</span>
-              {!tk && <span>Privacy: {d.privacy}</span>}
+              {!tk && !d.meta && <span>Privacy: {d.privacy}</span>}
               <span>Account: {d.accountId}</span>
             </div>
             {over && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />Too long for {name}. Edit it or ask for a shorter version.</p>}
@@ -270,7 +274,9 @@ export function DraftCard({ data }: { data: Draft }) {
                     ? tk.mode === 'inbox'
                       ? 'This sends the video to the account’s TikTok inbox. Nothing is public until you finish and post it in the TikTok app.'
                       : `This posts to TikTok, visible to: ${tk.privacyLevel ? PRIVACY_LABEL[tk.privacyLevel] : 'not chosen'}. Deleting it later has to be done in TikTok.`
-                    : `This posts to ${name} as ${d.accountId}${d.platform === 'youtube' ? ` with privacy “${d.privacy}”` : ''}. Deleting it later has to be done on ${name}.`}
+                    : d.meta
+                      ? `This posts to ${name} as ${d.accountId}. ${d.meta.aiGenerated ? 'It is labelled as made or edited with AI. ' : ''}It is public. Deleting it later has to be done on ${d.platform === 'instagram' ? 'Instagram' : 'Facebook'}.`
+                      : `This posts to ${name} as ${d.accountId}${d.platform === 'youtube' ? ` with privacy “${d.privacy}”` : ''}. Deleting it later has to be done on ${name}.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="max-h-56 overflow-y-auto rounded-lg border bg-background/60 p-3 text-sm">

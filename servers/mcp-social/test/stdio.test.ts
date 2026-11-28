@@ -59,7 +59,7 @@ describe('role separation', () => {
 describe('invalid input per tool returns INVALID_INPUT', () => {
   const cases: [string, Record<string, unknown>][] = [
     ['create_draft', {}],
-    ['create_draft', { clip_id: 'c', clip_path: clip, platform: 'instagram', caption: 'x' }],
+    ['create_draft', { clip_id: 'c', clip_path: clip, platform: 'myspace', caption: 'x' }],
     ['update_draft', { draft_id: 'nope' }],
     // TikTok settings are the person's choice: the agent's update_draft has no options field.
     ['update_draft', { draft_id: 'd_0123456789', options: { privacy_level: 'PUBLIC_TO_EVERYONE' } }],

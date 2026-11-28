@@ -64,12 +64,18 @@ export const editInput = z
       .strict()
       .refine((t) => Object.keys(t).length > 0)
       .optional(),
+    /** Instagram and Facebook Reels settings, chosen by the person on the card. */
+    meta: z.object({ aiGenerated: z.boolean() }).strict().optional(),
   })
   .strict();
 const TIKTOK_FIELDS = { mode: 'mode', privacyLevel: 'privacy_level', allowComment: 'allow_comment', allowDuet: 'allow_duet', allowStitch: 'allow_stitch', brandOrganic: 'brand_organic', brandContent: 'brand_content', isAigc: 'is_aigc' } as const;
 export async function editDraft(router: Caller, id: string, edit: z.infer<typeof editInput>): Promise<ApiResult<DraftData>> {
-  const { tiktok, ...rest } = edit;
-  const options = tiktok ? Object.fromEntries(Object.entries(tiktok).map(([k, v]) => [TIKTOK_FIELDS[k as keyof typeof TIKTOK_FIELDS], v])) : undefined;
+  const { tiktok, meta, ...rest } = edit;
+  const options = tiktok
+    ? Object.fromEntries(Object.entries(tiktok).map(([k, v]) => [TIKTOK_FIELDS[k as keyof typeof TIKTOK_FIELDS], v]))
+    : meta
+      ? { ai_generated: meta.aiGenerated }
+      : undefined;
   // Settings go through the studio-role server: the agent's update_draft has no options field.
   const r = await router.call(options ? 'social-studio' : 'social', 'update_draft', { draft_id: id, ...rest, ...(options ? { options } : {}) });
   return r.ok ? asDraft(r.data) : fail(r);

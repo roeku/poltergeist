@@ -2,7 +2,7 @@
  * Deterministic caption checks (Req 27.4, design 14.11). The same input always gives the same result; no model runs here.
  * Used by the check_caption tool and by the agent's approval policy, which refuses a draft that has errors.
  */
-import { composeTikTokCaption, composeXText, composeYouTubeDescription, hasUrl, normalizeHashtags, xWeightedLength } from '@poltergeist/shared/limits';
+import { composeMetaCaption, composeTikTokCaption, composeXText, composeYouTubeDescription, hasUrl, normalizeHashtags, xWeightedLength } from '@poltergeist/shared/limits';
 import { PLATFORM_RULES, type CaptionPlatform } from './rules.generated.ts';
 
 export type { CaptionPlatform };
@@ -108,10 +108,16 @@ export function checkCaption(platformIn: unknown, input: CaptionInput, channelBa
       for (const m of MATCHERS[platform]) if (m.re.test(text)) add('BANNED_WORD', 'error', field, `Avoid "${m.word}" in ${rules.label} posts.`);
     }
     if (caption !== undefined) {
-      if (!caption.trim()) add('EMPTY', 'error', 'caption', platform === 'youtube' ? 'The description is empty.' : platform === 'tiktok' ? 'The caption is empty.' : 'The post is empty.');
+      if (!caption.trim()) add('EMPTY', 'error', 'caption', platform === 'youtube' ? 'The description is empty.' : platform !== 'x' ? 'The caption is empty.' : 'The post is empty.');
       const t = tags ?? [];
       const count =
-        platform === 'x' ? xWeightedLength(composeXText(caption, t)) : platform === 'tiktok' ? composeTikTokCaption(caption, t).length : [...composeYouTubeDescription(caption, t)].length;
+        platform === 'x'
+          ? xWeightedLength(composeXText(caption, t))
+          : platform === 'tiktok'
+            ? composeTikTokCaption(caption, t).length
+            : platform === 'instagram' || platform === 'facebook'
+              ? composeMetaCaption(caption, t).length
+              : [...composeYouTubeDescription(caption, t)].length;
       length = { count, max: rules.captionMax };
       if (count > rules.captionMax) {
         add(
@@ -120,8 +126,8 @@ export function checkCaption(platformIn: unknown, input: CaptionInput, channelBa
           'caption',
           platform === 'x'
             ? `The post is ${count} weighted characters with hashtags; X allows ${rules.captionMax}.`
-            : platform === 'tiktok'
-              ? `The caption is ${count} characters with hashtags; TikTok allows ${rules.captionMax}.`
+            : platform === 'tiktok' || platform === 'instagram' || platform === 'facebook'
+              ? `The caption is ${count} characters with hashtags; ${rules.label} allows ${rules.captionMax}.`
               : `The description is ${count} characters with hashtags; YouTube allows ${rules.captionMax}.`,
         );
       }
@@ -132,8 +138,8 @@ export function checkCaption(platformIn: unknown, input: CaptionInput, channelBa
           'caption',
           platform === 'x'
             ? 'The post has a link: it counts 23 characters and costs more to post through the X API.'
-            : platform === 'tiktok'
-              ? 'Links in a TikTok caption are not clickable.'
+            : platform === 'tiktok' || platform === 'instagram'
+              ? `Links in a ${rules.label} caption are not clickable.`
               : 'Links in a Shorts description are not clickable.',
         );
       }

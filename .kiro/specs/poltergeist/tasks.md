@@ -337,7 +337,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 29.4, 29.5_
   - [x] 39.3 TikTok publisher and connect flow (sandbox keys until the audit). Direct Post and inbox with FILE_UPLOAD from the server host, so no signed media URLs are needed; the person's TikTok settings on the card.
     - _Requirements: 29.2_
-  - [ ] 39.4 Instagram and Facebook Pages Reels publisher and connect flow; `docs/platform-setup/meta.md`.
+  - [x] 39.4 Instagram and Facebook Pages Reels publisher and connect flow; `docs/platform-setup/meta.md`.
     - _Requirements: 29.2_
 - [ ] 40. Library and formats
   - [ ] 40.1 `asset` table, registration on upload, import and render, library panel, `search_library` tool.

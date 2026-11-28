@@ -6,7 +6,7 @@ import { resolveClipPath, type AppContext } from '../context.ts';
 import { editDraft, insertDraft, listDrafts, requireDraft } from '../domain/drafts.ts';
 import { sha256File } from '../domain/hash.ts';
 import { PLATFORMS, defaultYouTubeTitle, normalizeHashtags, type Platform } from '../domain/limits.ts';
-import { tiktokOptionsSchema } from '../domain/options.ts';
+import { metaOptionsSchema, tiktokOptionsSchema } from '../domain/options.ts';
 import { publishDraft } from '../publish.ts';
 import { draftIdSchema, draftListResult, draftResult, hashtagsSchema, platformSchema, postResult, privacySchema, toDraftOut } from './schemas.ts';
 
@@ -71,6 +71,7 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
         'Create a platform-specific post draft for a rendered clip. The draft starts as PENDING_APPROVAL and cannot be published until the user approves it on the draft card. ' +
         'X: caption plus hashtags must fit 280 weighted characters. YouTube Shorts: provide a title (max 100 chars); #Shorts is added to the description. ' +
         'TikTok: caption plus hashtags up to 2200 characters, no title; the user chooses privacy and interaction settings on the card, and privacy here is ignored. ' +
+        'Instagram and Facebook Reels: caption plus hashtags up to 2200 characters, no title; the clip must be 9:16, 3 to 90 seconds, 24 to 60 fps. The user decides the AI disclosure on the card. ' +
         'Pass account_id (from connection_status or the channel) when the platform has more than one connected account.',
       input: z.object({
         clip_id: z.string().min(1).max(64),
@@ -115,7 +116,7 @@ export function registerAgentTools(server: McpServer, ctx: AppContext): void {
         title: z.string().min(1).max(300).optional(),
         privacy: privacySchema.optional(),
         // TikTok settings are the person's choice (TikTok's posting rules), so only the Studio can change them.
-        ...(ctx.role === 'studio' ? { options: tiktokOptionsSchema.partial().optional() } : {}),
+        ...(ctx.role === 'studio' ? { options: tiktokOptionsSchema.partial().or(metaOptionsSchema.partial()).optional() } : {}),
       }).strict(),
       output: draftResult,
     },

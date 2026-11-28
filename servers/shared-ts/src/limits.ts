@@ -1,5 +1,5 @@
-export type Platform = 'x' | 'youtube' | 'tiktok';
-export const PLATFORMS = ['x', 'youtube', 'tiktok'] as const satisfies readonly Platform[];
+export type Platform = 'x' | 'youtube' | 'tiktok' | 'instagram' | 'facebook';
+export const PLATFORMS = ['x', 'youtube', 'tiktok', 'instagram', 'facebook'] as const satisfies readonly Platform[];
 
 export interface LimitIssue {
   field: string;
@@ -56,6 +56,11 @@ export function normalizeHashtags(input: string[]): string[] {
   return out;
 }
 
+/** Instagram and Facebook Reels captions: caption plus hashtags, counted in UTF-16 code units (Instagram allows 2,200 characters and 30 hashtags). */
+export function composeMetaCaption(caption: string, hashtags: string[]): string {
+  return composeXText(caption, hashtags);
+}
+export const META_HASHTAG_MAX = 30;
 /** TikTok's caption ("title" in its API), hashtags included, counted in UTF-16 code units. */
 export function composeTikTokCaption(caption: string, hashtags: string[]): string {
   return composeXText(caption, hashtags);
@@ -66,13 +71,23 @@ export interface LimitConfig {
   ytTitleMax: number;
   ytDescriptionMax: number;
   tiktokCaptionMax: number;
+  instagramCaptionMax: number;
+  facebookCaptionMax: number;
 }
 
-export const DEFAULT_LIMITS: LimitConfig = { xCaptionMax: 280, ytTitleMax: 100, ytDescriptionMax: 5000, tiktokCaptionMax: 2200 };
+export const DEFAULT_LIMITS: LimitConfig = { xCaptionMax: 280, ytTitleMax: 100, ytDescriptionMax: 5000, tiktokCaptionMax: 2200, instagramCaptionMax: 2200, facebookCaptionMax: 2200 };
 
 /** The caption limit a draft is counted against. */
 export const captionLimit = (platform: Platform, cfg: LimitConfig): number =>
-  platform === 'x' ? cfg.xCaptionMax : platform === 'tiktok' ? cfg.tiktokCaptionMax : cfg.ytDescriptionMax;
+  platform === 'x'
+    ? cfg.xCaptionMax
+    : platform === 'tiktok'
+      ? cfg.tiktokCaptionMax
+      : platform === 'instagram'
+        ? cfg.instagramCaptionMax
+        : platform === 'facebook'
+          ? cfg.facebookCaptionMax
+          : cfg.ytDescriptionMax;
 
 export function limitsFromEnv(env: NodeJS.ProcessEnv): LimitConfig {
   const n = Number(env.POLTERGEIST_X_CHAR_LIMIT);
@@ -91,6 +106,11 @@ export function validateLimits(
   } else if (platform === 'tiktok') {
     const actual = composeTikTokCaption(f.caption, f.hashtags).length;
     if (actual > cfg.tiktokCaptionMax) issues.push({ field: 'caption', limit: cfg.tiktokCaptionMax, actual });
+  } else if (platform === 'instagram' || platform === 'facebook') {
+    const actual = composeMetaCaption(f.caption, f.hashtags).length;
+    const max = captionLimit(platform, cfg);
+    if (actual > max) issues.push({ field: 'caption', limit: max, actual });
+    if (platform === 'instagram' && f.hashtags.length > META_HASHTAG_MAX) issues.push({ field: 'hashtags', limit: META_HASHTAG_MAX, actual: f.hashtags.length });
   } else {
     const title = f.title ?? '';
     if ([...title].length > cfg.ytTitleMax) issues.push({ field: 'title', limit: cfg.ytTitleMax, actual: [...title].length });
@@ -107,7 +127,9 @@ export function charCount(platform: Platform, f: { caption: string; hashtags: st
         ? xWeightedLength(composeXText(f.caption, f.hashtags))
         : platform === 'tiktok'
           ? composeTikTokCaption(f.caption, f.hashtags).length
-          : [...composeYouTubeDescription(f.caption, f.hashtags)].length,
+          : platform === 'instagram' || platform === 'facebook'
+            ? composeMetaCaption(f.caption, f.hashtags).length
+            : [...composeYouTubeDescription(f.caption, f.hashtags)].length,
   };
 }
 

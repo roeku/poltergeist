@@ -52,7 +52,7 @@ function finalizeTx(ctx: AppContext, d: DraftRow, ref: PostRef, attemptId: numbe
  * Posts each platform allows per account in a rolling 24 hours through its API (Req 29.5). Only platforms that
  * document a number are listed. Simulated posts do not count.
  */
-export const DAILY_POST_LIMITS: Partial<Record<string, number>> = { instagram: 100 };
+export const DAILY_POST_LIMITS: Partial<Record<string, number>> = { instagram: 100, facebook: 30 };
 const DAY_MS = 24 * 3600_000;
 function checkDailyLimit(db: Db, d: DraftRow, now: number): void {
   const limit = DAILY_POST_LIMITS[d.platform];

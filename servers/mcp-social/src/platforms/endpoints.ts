@@ -1,3 +1,5 @@
+/** The Graph API version this code was written against (current in Meta's changelog when written). */
+export const META_GRAPH_VERSION = 'v27.0';
 export interface Endpoints {
   xApi: string;
   xAuthorize: string;
@@ -8,6 +10,10 @@ export interface Endpoints {
   googleUpload: string;
   tiktokAuthorize: string;
   tiktokApi: string;
+  /** Facebook Login dialog, Graph API and the upload host for Reels (Graph API version in META_GRAPH_VERSION). */
+  metaAuthorize: string;
+  metaGraph: string;
+  metaUpload: string;
 }
 
 export const DEFAULT_ENDPOINTS: Endpoints = {
@@ -20,4 +26,7 @@ export const DEFAULT_ENDPOINTS: Endpoints = {
   googleUpload: 'https://www.googleapis.com/upload',
   tiktokAuthorize: 'https://www.tiktok.com/v2/auth/authorize/',
   tiktokApi: 'https://open.tiktokapis.com',
+  metaAuthorize: `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth`,
+  metaGraph: `https://graph.facebook.com/${META_GRAPH_VERSION}`,
+  metaUpload: 'https://rupload.facebook.com',
 };

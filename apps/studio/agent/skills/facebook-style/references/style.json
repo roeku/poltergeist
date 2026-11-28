@@ -1,0 +1,6 @@
+{
+  "platform": "facebook",
+  "label": "Facebook",
+  "hashtagsMax": 3,
+  "bannedWords": ["link in bio", "follow for more", "like and follow", "you won't believe", "game-changer", "delve", "unlock the secret", "wait for it"]
+}

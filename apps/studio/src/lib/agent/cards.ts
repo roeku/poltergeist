@@ -41,10 +41,11 @@ function safeRel(parts: string[]): string | null {
 }
 
 const TIKTOK_PRIVACY = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'] as const;
-export const postPlatform = (p: unknown): 'x' | 'youtube' | 'tiktok' => (p === 'youtube' || p === 'tiktok' ? p : 'x');
+const PLATFORMS = ['x', 'youtube', 'tiktok', 'instagram', 'facebook'] as const;
+export const postPlatform = (p: unknown): (typeof PLATFORMS)[number] => PLATFORMS.find((x) => x === p) ?? 'x';
 export function draftCard(d: Record<string, unknown>): Extract<CardPart, { type: 'data-draftCard' }> | null {
-  const platform = d.platform;
-  if (typeof d.id !== 'string' || (platform !== 'x' && platform !== 'youtube' && platform !== 'tiktok')) return null;
+  const platform = PLATFORMS.find((x) => x === d.platform);
+  if (typeof d.id !== 'string' || !platform) return null;
   const rel = clipRelPath(d.clip_path);
   const t = isObj(d.tiktok) ? d.tiktok : null;
   return {
@@ -71,6 +72,7 @@ export function draftCard(d: Record<string, unknown>): Extract<CardPart, { type:
               isAigc: t.is_aigc === true,
             }
           : null,
+      meta: platform === 'instagram' || platform === 'facebook' ? { aiGenerated: isObj(d.meta) && d.meta.ai_generated === true } : null,
       state: d.state === 'APPROVED' || d.state === 'PUBLISHED' ? d.state : 'PENDING_APPROVAL',
       rev: num(d.rev),
       contentHash: str(d.content_hash),

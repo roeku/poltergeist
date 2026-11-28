@@ -19,7 +19,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
       )}
       {children}
       <footer className="mt-12 border-t border-border pt-6 text-sm text-muted-foreground">
-        <Link href="/privacy">Privacy policy</Link> · <Link href="/terms">Terms of service</Link> · <Link href="/sign-in">Sign in</Link>
+        <Link href="/privacy">Privacy policy</Link> · <Link href="/terms">Terms of service</Link> · <Link href="/data-deletion">Delete your data</Link> · <Link href="/sign-in">Sign in</Link>
       </footer>
     </article>
   );

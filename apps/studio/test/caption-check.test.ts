@@ -84,3 +84,19 @@ describe('channel banned words', () => {
     expect(checkCaption(undefined, { caption: 'Insanely good' }, ['insane']).ok).toBe(true);
   });
 });
+describe('Instagram and Facebook Reels', () => {
+  it('uses the social server limits and the caption wording', () => {
+    expect(PLATFORM_RULES.instagram.captionMax).toBe(DEFAULT_LIMITS.instagramCaptionMax);
+    expect(PLATFORM_RULES.facebook.captionMax).toBe(DEFAULT_LIMITS.facebookCaptionMax);
+    const long = checkCaption('instagram', { caption: 'a'.repeat(2300), hashtags: [] });
+    expect(codes(long)).toContain('TOO_LONG');
+    expect(long.issues[0]!.message).toContain('Instagram allows 2200');
+  });
+  it('flags banned phrases and a link in an Instagram caption', () => {
+    const c = checkCaption('instagram', { caption: 'Link in bio: https://example.com', hashtags: ['editing'] });
+    expect(codes(c)).toEqual(expect.arrayContaining(['BANNED_WORD', 'LINK']));
+  });
+  it('passes a clean Facebook caption', () => {
+    expect(checkCaption('facebook', { caption: 'Most videos lose people in the first second.', hashtags: ['editing'] })).toMatchObject({ ok: true, issues: [] });
+  });
+});

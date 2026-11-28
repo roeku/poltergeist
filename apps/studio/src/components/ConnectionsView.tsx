@@ -6,10 +6,11 @@ import { api } from '@/lib/client/api';
 import type { PlatformSetup, SetupResult } from '@/lib/connections-api';
 import type { DemoState } from '@/lib/demo';
 import { cn } from '@/lib/utils';
+import { MetaConnect } from './connections/MetaConnect';
 import { TikTokConnect } from './connections/TikTokConnect';
 import { XComingLater, YouTubeConnect } from './connections/YouTubeConnect';
-const NAME: Record<string, string> = { youtube: 'Google', tiktok: 'TikTok', x: 'X' };
-const CONNECTED: Record<string, string> = { youtube: 'YouTube is connected.', tiktok: 'TikTok is connected.', x: 'X is connected.' };
+const NAME: Record<string, string> = { youtube: 'Google', tiktok: 'TikTok', x: 'X', facebook: 'Meta', instagram: 'Meta' };
+const CONNECTED: Record<string, string> = { youtube: 'YouTube is connected.', tiktok: 'TikTok is connected.', facebook: 'Your Facebook Pages and Instagram accounts are connected.', instagram: 'Your Facebook Pages and Instagram accounts are connected.', x: 'X is connected.' };
 function reasonText(reason: string | undefined, platform: string | undefined): string {
   const who = NAME[platform ?? ''] ?? 'The platform';
   switch (reason) {
@@ -22,7 +23,9 @@ function reasonText(reason: string | undefined, platform: string | undefined): s
     case 'platform':
       return platform === 'tiktok'
         ? 'TikTok reported an error. While the app is in the sandbox, only the test accounts added in the TikTok developer portal can connect.'
-        : `${who} reported an error. If it said access is blocked, the app owner has to add your account as a test user.`;
+        : platform === 'facebook' || platform === 'instagram'
+          ? 'Meta reported an error. While the app is in development mode, only people with a role on the app (App roles) can sign in.'
+          : `${who} reported an error. If it said access is blocked, the app owner has to add your account as a test user.`;
     case 'failed':
       return 'The sign-in could not be finished. Try again.';
     default:
@@ -50,11 +53,13 @@ export function ConnectionsView({ initial, demo: initialDemo, result, platform, 
   const [demo, setDemo] = useState(initialDemo);
   const youtube = platforms.find((p) => p.platform === 'youtube');
   const tiktok = platforms.find((p) => p.platform === 'tiktok');
+  const facebook = platforms.find((p) => p.platform === 'facebook');
+  const instagram = platforms.find((p) => p.platform === 'instagram');
   const update = (n: PlatformSetup) => setPlatforms((ps) => ps.map((p) => (p.platform === n.platform ? n : p)));
   return (
     <Page>
       <PageHeader eyebrow="Connections" title="Where the posts go">
-        Connect YouTube channels and TikTok accounts to post the clips you approve. Until then, everything is simulated and the rest of the studio works the same.
+        Connect YouTube channels, TikTok accounts, Facebook Pages and Instagram accounts to post the clips you approve. Until then, everything is simulated and the rest of the studio works the same.
       </PageHeader>
       {result === 'connected' && <p className="flex items-center gap-2 rounded-xl border border-primary/40 bg-primary/8 px-4 py-3 text-sm text-primary" role="status"><Check className="size-4" />{CONNECTED[platform ?? ''] ?? 'Connected.'}</p>}
       {result === 'error' && <p className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/8 px-4 py-3 text-sm text-destructive" role="alert"><TriangleAlert className="size-4 shrink-0" />{reasonText(reason, platform)}</p>}
@@ -64,6 +69,7 @@ export function ConnectionsView({ initial, demo: initialDemo, result, platform, 
         <div className="space-y-5">
           {youtube && <YouTubeConnect s={youtube} demo={demo.on} onChange={update} />}
           {tiktok && <TikTokConnect s={tiktok} demo={demo.on} onChange={update} />}
+          {facebook && instagram && <MetaConnect facebook={facebook} instagram={instagram} demo={demo.on} onChange={update} />}
           <DemoSwitch demo={demo} onChange={(d) => {
             setDemo(d);
             void api<{ platforms: PlatformSetup[] }>('/api/connections').then((r) => setPlatforms(r.platforms)).catch(() => undefined);

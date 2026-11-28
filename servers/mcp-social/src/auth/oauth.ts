@@ -2,11 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ToolError } from '@poltergeist/shared';
 import type { AppContext } from '../context.ts';
 import type { Platform } from '../domain/limits.ts';
-import { hasCredentials } from './providers.ts';
+import { hasCredentials, metaPlatform } from './providers.ts';
+import { connectMeta } from '../platforms/meta.ts';
 import { providerOf } from './setup.ts';
 import { requireAccount, upsertAccount } from './accounts.ts';
 import { TokenEndpointError, getAccessToken, getVault, readAccessToken, readRefreshToken, storeTokens, tokenRequest, type TokenResponse } from './tokens.ts';
-const APP_NAME: Record<Platform, string> = { x: 'X', youtube: 'Google', tiktok: 'TikTok' };
+const APP_NAME: Record<Platform, string> = { x: 'X', youtube: 'Google', tiktok: 'TikTok', instagram: 'Meta', facebook: 'Meta' };
 
 const PENDING_TTL_MS = 5 * 60 * 1000;
 const b64u = (b: Buffer) => b.toString('base64url');
@@ -19,14 +20,16 @@ const sha256Hex = (s: string) => createHash('sha256').update(s).digest('hex');
  */
 export function redirectUri(ctx: AppContext, platform: Platform): string {
   const base = ctx.oauthRedirectBase.replace(/\/+$/, '');
-  return platform === 'youtube' ? base : `${base}/auth/callback/${platform}`;
+  // Instagram and Facebook are one Facebook Login flow with one redirect address.
+  return platform === 'youtube' ? base : `${base}/auth/callback/${metaPlatform(platform) ? 'facebook' : platform}`;
 }
 
 function purgeExpired(ctx: AppContext): void {
   ctx.db.prepare('DELETE FROM oauth_pending WHERE expires_at < ?').run(ctx.now() - PENDING_TTL_MS);
 }
 
-export function authBegin(ctx: AppContext, platform: Platform): { authorizeUrl: string; expiresAt: number } {
+export function authBegin(ctx: AppContext, requested: Platform): { authorizeUrl: string; expiresAt: number } {
+  const platform: Platform = metaPlatform(requested) ? 'facebook' : requested;
   if (platform === 'x' && !ctx.xLive) {
     throw new ToolError('AUTH_REQUIRED', 'Posting to X is turned off in this version of Poltergeist. X drafts are simulated.', { platform, reason: 'x_disabled' });
   }
@@ -47,7 +50,7 @@ export function authBegin(ctx: AppContext, platform: Platform): { authorizeUrl: 
     response_type: 'code',
     [provider.clientIdParam]: provider.clientId!,
     redirect_uri: redirectUri(ctx, platform),
-    scope: provider.scopes.join(provider.scopeSeparator),
+    ...(provider.scopes.length ? { scope: provider.scopes.join(provider.scopeSeparator) } : {}),
     state,
     ...(provider.pkce ? { code_challenge: challenge, code_challenge_method: 'S256' } : {}),
     ...provider.extraAuthParams,
@@ -81,7 +84,12 @@ async function fetchIdentity(ctx: AppContext, platform: Platform, accessToken: s
 }
 
 /** Validates state (single use), exchanges the code with the stored verifier, stores encrypted tokens. */
-export async function authComplete(ctx: AppContext, input: { state: string; code: string }, signal?: AbortSignal): Promise<{ platform: Platform; handle: string; accountId: string }> {
+export interface ConnectedAccount {
+  platform: Platform;
+  handle: string;
+  accountId: string;
+}
+export async function authComplete(ctx: AppContext, input: { state: string; code: string }, signal?: AbortSignal): Promise<{ platform: Platform; handle: string; accountId: string; accounts: ConnectedAccount[] }> {
   const vault = getVault(ctx);
   const key = sha256Hex(input.state);
   const row = ctx.db.transaction(() => {
@@ -96,6 +104,10 @@ export async function authComplete(ctx: AppContext, input: { state: string; code
   const platform = row.platform;
   const provider = providerOf(ctx, platform);
   const verifier = vault.decrypt(row.verifier_enc, 'oauth-pending', `pending:${platform}`);
+  if (platform === 'facebook') {
+    const accounts = await connectMeta(ctx, provider, input.code, redirectUri(ctx, platform), signal);
+    return { ...accounts[0]!, accounts };
+  }
   let t: TokenResponse;
   try {
     t = await tokenRequest(ctx, provider, {
@@ -112,7 +124,8 @@ export async function authComplete(ctx: AppContext, input: { state: string; code
   // Another account on the same platform is added beside the others; the same one signing in again is reconnected.
   const acct = upsertAccount(ctx, platform, who.accountId, who.handle);
   storeTokens(ctx, acct.id, t);
-  return { platform, handle: who.handle, accountId: acct.id };
+  const one = { platform, handle: who.handle, accountId: acct.id };
+  return { ...one, accounts: [one] };
 }
 
 /** Forces a refresh so another process (analytics) can use a fresh access token. */
@@ -127,6 +140,11 @@ export async function disconnect(ctx: AppContext, accountId: string, signal?: Ab
   const provider = providerOf(ctx, platform);
   let revoked = false;
   const refresh = readRefreshToken(ctx, accountId);
+  if (metaPlatform(platform)) {
+    // Meta's page tokens cannot be revoked one by one. Removing the app is done in Facebook's settings (docs/platform-setup/meta.md).
+    ctx.db.prepare('DELETE FROM accounts WHERE id=?').run(accountId);
+    return { revoked: false, platform };
+  }
   const access = platform === 'tiktok' ? readAccessToken(ctx, accountId) : undefined;
   if (platform === 'tiktok' && access && provider.clientId && provider.clientSecret) {
     // TikTok revokes the access token, which ends the whole grant.

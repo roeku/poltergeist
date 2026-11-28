@@ -89,6 +89,9 @@ ask_secret TIKTOK_SANDBOX_CLIENT_KEY "TikTok sandbox client key"
 ask_secret TIKTOK_SANDBOX_CLIENT_SECRET "TikTok sandbox client secret"
 ask_secret GOOGLE_CLIENT_ID "Google OAuth client ID (YouTube)"
 ask_secret GOOGLE_CLIENT_SECRET "Google OAuth client secret"
+ask_secret META_APP_ID "Meta App ID (Instagram and Facebook; developers.facebook.com → your app → App settings → Basic)"
+ask_secret META_APP_SECRET "Meta App secret (same page, press Show)"
+ask_secret META_CONFIG_ID "Meta Facebook Login for Business configuration ID (optional)"
 # The upload store is private, so the media server needs the store's token to download what people upload.
 if ! has BLOB_READ_WRITE_TOKEN; then
   # Vercel does not hand out secret values, so this is pasted by hand. env-set.mjs refuses anything that is not a Blob token.

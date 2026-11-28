@@ -62,3 +62,15 @@ describe('cardsFor', () => {
     expect((c as { data: { rows: unknown[]; message: string } }).data).toMatchObject({ rows: [], message: expect.stringContaining('could not') });
   });
 });
+
+describe('draft card for Instagram and Facebook', () => {
+  it('carries the AI label setting and no TikTok settings', async () => {
+    const { draftCard } = await import('../src/lib/agent/cards.ts');
+    const base = { id: 'd_0123456789', account_id: '1789', caption: 'hi', hashtags: [], state: 'PENDING_APPROVAL', rev: 1, content_hash: 'h', clip_id: 'c', clip_path: '/x/clip.mp4', char_count: 2, char_limit: 2200, simulated: true, warnings: [] };
+    const ig = draftCard({ ...base, platform: 'instagram', meta: { ai_generated: true } });
+    expect(ig?.data).toMatchObject({ platform: 'instagram', meta: { aiGenerated: true }, tiktok: null });
+    expect(draftCard({ ...base, platform: 'facebook', meta: {} })?.data.meta).toEqual({ aiGenerated: false });
+    expect(draftCard({ ...base, platform: 'x', meta: null })?.data.meta).toBeNull();
+    expect(draftCard({ ...base, platform: 'myspace' })).toBeNull();
+  });
+});

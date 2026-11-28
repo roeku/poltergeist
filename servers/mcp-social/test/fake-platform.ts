@@ -33,6 +33,18 @@ export class FakePlatform {
   ttInbox = false;
   ttFinal: Record<string, unknown> = { status: 'PUBLISH_COMPLETE', publicaly_available_post_id: [7300000000000001] };
 
+  /** Meta: Pages the sign-in lists, bytes received per upload, status polls before things finish. */
+  metaPages: Record<string, unknown>[] = [
+    { id: '100200300400', name: 'Ghost Page', access_token: 'page-token-1', tasks: ['CREATE_CONTENT', 'MANAGE'], instagram_business_account: { id: '178900000000001', username: 'ghost.ig' } },
+    { id: '100200300500', name: 'Read-only Page', access_token: 'page-token-2', tasks: ['ANALYZE'] },
+  ];
+  metaReceived = 0;
+  metaTotal = 0;
+  metaUploadOffsets: number[] = [];
+  metaIgPolls = 0;
+  metaFbPolls = 0;
+  /** How many bytes Facebook says it already has, for the resume test. */
+  metaFbHas = 0;
   async start(): Promise<this> {
     this.server = createServer(async (req, res) => {
       const body = await readBody(req);
@@ -65,6 +77,9 @@ export class FakePlatform {
       googleUpload: `${this.base}/upload`,
       tiktokAuthorize: `${this.base}/tt/authorize`,
       tiktokApi: `${this.base}/tt`,
+      metaAuthorize: `${this.base}/meta/authorize`,
+      metaGraph: `${this.base}/graph`,
+      metaUpload: `${this.base}/rupload`,
     };
   }
 
@@ -105,6 +120,51 @@ export class FakePlatform {
       if (this.ttStatusPolls < 2) return { status: 200, body: { data: { status: 'PROCESSING_UPLOAD', uploaded_bytes: this.ttReceived }, error: ok } };
       return { status: 200, body: { data: this.ttInbox ? { status: 'SEND_TO_USER_INBOX' } : this.ttFinal, error: ok } };
     }
+    // --- Meta (Facebook Login for Business, Reels) ---
+    if (m === 'POST' && u === '/graph/oauth/access_token') {
+      const params = new URLSearchParams(r.body.toString());
+      this.tokenCounter++;
+      return { status: 200, body: { access_token: params.get('grant_type') === 'fb_exchange_token' ? `long_user_${this.tokenCounter}` : `short_user_${this.tokenCounter}` } };
+    }
+    if (m === 'GET' && u.startsWith('/graph/me/accounts')) return { status: 200, body: { data: this.metaPages } };
+    if (m === 'POST' && u === '/graph/100200300400/video_reels') {
+      const b = JSON.parse(r.body.toString()) as { upload_phase: string };
+      if (b.upload_phase === 'start') {
+        this.metaReceived = 0;
+        this.metaFbPolls = 0;
+        return { status: 200, body: { video_id: '555000111', upload_url: `${this.base}/rupload/video-upload/555000111` } };
+      }
+      return { status: 200, body: { success: true } };
+    }
+    if (m === 'POST' && u.startsWith('/rupload/video-upload/') ) {
+      const offset = Number(r.headers.offset);
+      this.metaTotal = Number(r.headers.file_size);
+      this.metaUploadOffsets.push(offset);
+      if (offset !== this.metaFbHas || offset + r.body.length !== this.metaTotal) return { status: 400, body: { debug_info: { type: 'OffsetInvalidError', message: 'bad offset' } } };
+      this.metaReceived = this.metaTotal;
+      return { status: 200, body: { success: true } };
+    }
+    if (m === 'GET' && u.startsWith('/graph/555000111?fields=status')) {
+      this.metaFbPolls++;
+      if (this.metaReceived < this.metaTotal || this.metaTotal === 0) return { status: 200, body: { status: { video_status: 'uploading', uploading_phase: { status: 'in_progress', bytes_transfered: this.metaFbHas } } } };
+      return { status: 200, body: { status: this.metaFbPolls < 3 ? { video_status: 'processing', publishing_phase: { status: 'in_progress' } } : { video_status: 'ready', publishing_phase: { status: 'complete', publish_status: 'published' } } } };
+    }
+    if (m === 'POST' && u === '/graph/178900000000001/media') {
+      this.metaReceived = 0;
+      this.metaIgPolls = 0;
+      return { status: 200, body: { id: '999000222' } };
+    }
+    if (m === 'POST' && u.startsWith('/rupload/ig-api-upload/')) {
+      this.metaTotal = Number(r.headers.file_size);
+      this.metaReceived = r.body.length;
+      return { status: 200, body: { success: true, message: 'Upload successful.' } };
+    }
+    if (m === 'GET' && u.startsWith('/graph/999000222?fields=status_code')) {
+      this.metaIgPolls++;
+      return { status: 200, body: { status_code: this.metaIgPolls < 3 ? 'IN_PROGRESS' : 'FINISHED' } };
+    }
+    if (m === 'POST' && u === '/graph/178900000000001/media_publish') return { status: 200, body: { id: '17900000000000009' } };
+    if (m === 'GET' && u.startsWith('/graph/17900000000000009?fields=permalink')) return { status: 200, body: { permalink: 'https://www.instagram.com/reel/ABC123/' } };
     if (m === 'GET' && u === '/2/users/me') return { status: 200, body: { data: { id: '42', username: 'ghost' } } };
     if (m === 'GET' && u.startsWith('/youtube/v3/channels')) return { status: 200, body: { items: [{ id: this.youtubeChannel.id, snippet: { title: this.youtubeChannel.title } }] } };
     // --- X ---

@@ -51,7 +51,7 @@ export const dataSchemas = {
   }),
   draftCard: z.object({
     draftId: z.string(),
-    platform: z.enum(['x', 'youtube', 'tiktok']),
+    platform: z.enum(['x', 'youtube', 'tiktok', 'instagram', 'facebook']),
     accountId: z.string(),
     caption: z.string(),
     hashtags: z.array(z.string()),
@@ -70,6 +70,8 @@ export const dataSchemas = {
         isAigc: z.boolean(),
       })
       .nullable(),
+    /** Instagram and Facebook Reels settings the person chooses on the card; null for other platforms. */
+    meta: z.object({ aiGenerated: z.boolean() }).nullable(),
     state: z.enum(['PENDING_APPROVAL', 'APPROVED', 'PUBLISHED']),
     rev: z.number(),
     contentHash: z.string(),
@@ -82,7 +84,7 @@ export const dataSchemas = {
   }),
   postCard: z.object({
     draftId: z.string(),
-    platform: z.enum(['x', 'youtube', 'tiktok']),
+    platform: z.enum(['x', 'youtube', 'tiktok', 'instagram', 'facebook']),
     url: z.string(),
     publishedAt: z.string(),
     dryRun: z.boolean(),

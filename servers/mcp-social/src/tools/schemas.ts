@@ -2,10 +2,10 @@ import * as z from 'zod/v4';
 import type { AppContext } from '../context.ts';
 import { accountFor } from '../auth/accounts.ts';
 import { captionLimit, charCount, hasUrl, normalizeHashtags, type Platform } from '../domain/limits.ts';
-import { tiktokOptions, tiktokOptionsSchema } from '../domain/options.ts';
+import { isMeta, metaOptions, metaOptionsSchema, tiktokOptions, tiktokOptionsSchema } from '../domain/options.ts';
 import type { DraftRow } from '../domain/drafts.ts';
 
-export const platformSchema = z.enum(['x', 'youtube', 'tiktok']);
+export const platformSchema = z.enum(['x', 'youtube', 'tiktok', 'instagram', 'facebook']);
 export const privacySchema = z.enum(['public', 'unlisted', 'private']);
 export const draftIdSchema = z.string().regex(/^d_[0-9a-f]{10}$/, 'must look like d_0123456789');
 export const hashtagsSchema = z.array(z.string().min(1).max(101)).max(30);
@@ -22,6 +22,8 @@ export const draftOut = z.object({
   privacy: privacySchema,
   /** TikTok post settings chosen on the card; null for other platforms. */
   tiktok: tiktokOptionsSchema.nullable(),
+  /** Instagram and Facebook Reels settings chosen on the card (AI disclosure); null for other platforms. */
+  meta: metaOptionsSchema.nullable(),
   state: z.enum(['PENDING_APPROVAL', 'APPROVED', 'PUBLISHED']),
   rev: z.number(),
   content_hash: z.string(),
@@ -65,6 +67,7 @@ export function toDraftOut(ctx: AppContext, d: DraftRow): z.infer<typeof draftOu
     title: d.title,
     privacy: d.privacy,
     tiktok: d.platform === 'tiktok' ? tiktokOptions(d.options) : null,
+    meta: isMeta(d.platform) ? metaOptions(d.options) : null,
     state: d.state,
     rev: d.rev,
     content_hash: d.content_hash,

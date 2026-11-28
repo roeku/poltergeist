@@ -17,6 +17,7 @@ export interface Provider {
   clientSecret?: string;
 }
 
+export const META_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'business_management'];
 export interface StoredApp {
   clientId?: string;
   clientSecret?: string;
@@ -32,7 +33,10 @@ export function tiktokEnvApp(env: NodeJS.ProcessEnv): { id?: string; secret?: st
     ? { id: env.TIKTOK_SANDBOX_CLIENT_KEY, secret: env.TIKTOK_SANDBOX_CLIENT_SECRET, sandbox }
     : { id: env.TIKTOK_CLIENT_KEY, secret: env.TIKTOK_CLIENT_SECRET, sandbox };
 }
+/** Instagram and Facebook are one Meta app and one sign-in. */
+export const metaPlatform = (p: Platform): p is 'instagram' | 'facebook' => p === 'instagram' || p === 'facebook';
 export function envApp(platform: Platform, env: NodeJS.ProcessEnv): { id?: string; secret?: string } {
+  if (metaPlatform(platform)) return { id: env.META_APP_ID, secret: env.META_APP_SECRET };
   if (platform === 'x') return { id: env.X_CLIENT_ID, secret: env.X_CLIENT_SECRET };
   if (platform === 'tiktok') return tiktokEnvApp(env);
   return { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET };
@@ -53,6 +57,24 @@ export function providerFor(platform: Platform, e: Endpoints, env: NodeJS.Proces
       scopeSeparator: ' ',
       clientIdParam: 'client_id',
       pkce: true,
+      clientId,
+      clientSecret,
+    };
+  }
+  if (metaPlatform(platform)) {
+    // One Facebook Login for Business flow lists the person's Pages and the Instagram accounts linked to them.
+    // With META_CONFIG_ID set, the permissions come from that Login configuration instead of the scope list.
+    const config = env.META_CONFIG_ID?.trim();
+    return {
+      platform,
+      authorizeUrl: e.metaAuthorize,
+      tokenUrl: `${e.metaGraph}/oauth/access_token`,
+      revokeUrl: `${e.metaGraph}/me/permissions`,
+      scopes: config ? [] : META_SCOPES,
+      extraAuthParams: config ? { config_id: config, override_default_response_type: 'true' } : {},
+      scopeSeparator: ',',
+      clientIdParam: 'client_id',
+      pkce: false,
       clientId,
       clientSecret,
     };

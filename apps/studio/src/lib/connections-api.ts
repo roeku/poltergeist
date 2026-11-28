@@ -2,7 +2,7 @@ import * as z from 'zod/v4';
 import type { Caller as HostedCaller } from './hosted/mcp.ts';
 
 type Caller = Pick<HostedCaller, 'call'>;
-export const platformInput = z.enum(['x', 'youtube', 'tiktok']);
+export const platformInput = z.enum(['x', 'youtube', 'tiktok', 'instagram', 'facebook']);
 export type Platform = z.infer<typeof platformInput>;
 
 export interface AccountSetup {
@@ -46,7 +46,7 @@ export function toSetup(d: Record<string, unknown>): PlatformSetup {
   );
   const first = accounts[0];
   return {
-    platform: d.platform === 'youtube' || d.platform === 'tiktok' ? d.platform : 'x',
+    platform: d.platform === 'youtube' || d.platform === 'tiktok' || d.platform === 'instagram' || d.platform === 'facebook' ? d.platform : 'x',
     available: d.available === true,
     sandbox: d.sandbox === true,
     app: { source: app.source === 'env' || app.source === 'saved' || app.source === 'bundled' ? app.source : 'none', clientIdHint: typeof app.client_id_hint === 'string' ? app.client_id_hint : null, hasSecret: app.has_secret === true },
@@ -78,7 +78,7 @@ export const appInput = z.object({ clientId: z.string().trim().min(1).max(200), 
 export const modeInput = z.object({ simulate: z.boolean() }).strict();
 
 /** Only the host the social server built is ever followed, and only for the platforms we support. */
-const AUTH_HOSTS = new Set(['x.com', 'twitter.com', 'accounts.google.com', 'www.tiktok.com']);
+const AUTH_HOSTS = new Set(['x.com', 'twitter.com', 'accounts.google.com', 'www.tiktok.com', 'www.facebook.com']);
 export function isTrustedAuthorizeUrl(u: string): boolean {
   try {
     const url = new URL(u);

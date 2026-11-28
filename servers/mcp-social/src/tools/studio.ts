@@ -47,11 +47,19 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     {
       description: 'Finish the OAuth flow with the state and code from the callback. Validates state, exchanges the code, stores encrypted tokens.',
       input: z.object({ state: z.string().min(10).max(500), code: z.string().min(1).max(4000) }).strict(),
-      output: z.object({ type: z.literal('connection'), platform: platformSchema, account_id: z.string(), handle: z.string(), state: z.literal('connected') }),
+      output: z.object({
+        type: z.literal('connection'),
+        platform: platformSchema,
+        account_id: z.string(),
+        handle: z.string(),
+        state: z.literal('connected'),
+        /** Every account the sign-in added. Meta's one sign-in adds each Page and each linked Instagram account. */
+        accounts: z.array(z.object({ platform: platformSchema, account_id: z.string(), handle: z.string() })),
+      }),
     },
     async (a, tool) => {
       const r = await authComplete(ctx, a, tool.signal);
-      return { type: 'connection' as const, platform: r.platform, account_id: r.accountId, handle: r.handle, state: 'connected' as const };
+      return { type: 'connection' as const, platform: r.platform, account_id: r.accountId, handle: r.handle, state: 'connected' as const, accounts: r.accounts.map((x) => ({ platform: x.platform, account_id: x.accountId, handle: x.handle })) };
     },
   );
 
