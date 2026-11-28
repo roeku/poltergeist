@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -50,34 +51,67 @@ def check_upload_url(settings: Settings, url: str) -> tuple[str, str]:
     return url, name
 
 
-def _download(url: str, dest: Path, token: str | None) -> int:
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+DOWNLOAD_ATTEMPTS = 4
+def _short(received: int, expected: int | None) -> MediaError:
+    tail = f" ({received} of {expected} bytes)" if expected else ""
+    return MediaError("FILE_NOT_FOUND", f"The download stopped early{tail}. Try again.", {"reason": "short_download", "received": received, "expected": expected})
+def _download_once(url: str, dest: Path, token: str | None, offset: int) -> tuple[int, int | None]:
+    """One attempt. Resumes at `offset` with a Range request; when the store ignores Range (200), starts over. Returns (bytes in file, expected total)."""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
     opener = urllib.request.build_opener(urllib.request.HTTPRedirectHandler())
-    size = 0
-    try:
-        with opener.open(req, timeout=60) as resp, open(dest, "wb") as out:  # noqa: S310 - host checked above
-            if urlsplit(resp.geturl()).hostname != urlsplit(url).hostname:
-                raise MediaError("INVALID_INPUT", "The upload redirected somewhere else", {"fields": [{"field": "blob_url", "reason": "redirected"}]})
-            expected = int(resp.headers.get("Content-Length") or 0) or None
+    size = offset
+    expected: int | None = None
+    with opener.open(urllib.request.Request(url, headers=headers), timeout=60) as resp:  # noqa: S310 - host checked above
+        if urlsplit(resp.geturl()).hostname != urlsplit(url).hostname:
+            raise MediaError("INVALID_INPUT", "The upload redirected somewhere else", {"fields": [{"field": "blob_url", "reason": "redirected"}]})
+        length = int(resp.headers.get("Content-Length") or 0) or None
+        if offset and resp.status == 206:
+            mode = "ab"
+            expected = offset + length if length else None
+        else:
+            mode, size = "wb", 0  # no resume support (or first attempt): write from the start
+            expected = length
+        with open(dest, mode) as out:
             while chunk := resp.read(1024 * 1024):
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
                     raise MediaError("LIMIT_EXCEEDED", "The upload is larger than 2 GB", {"limit_bytes": MAX_UPLOAD_BYTES})
                 out.write(chunk)
-            # A connection that ends early looks like a normal end of file; compare with what the store said it would send.
-            if expected is not None and size != expected:
-                raise MediaError("FILE_NOT_FOUND", f"The download stopped early ({size} of {expected} bytes). Try again.", {"reason": "short_download", "received": size, "expected": expected})
-    except http.client.IncompleteRead as e:
-        raise MediaError("FILE_NOT_FOUND", "The download stopped early. Try again.", {"reason": "short_download", "received": len(e.partial)}) from None
-    except (TimeoutError, ConnectionError) as e:
-        raise MediaError("FILE_NOT_FOUND", "The download from the upload storage was interrupted. Try again.", {"reason": redact(type(e).__name__)}) from None
-    except urllib.error.HTTPError as e:
-        raise MediaError("FILE_NOT_FOUND", "Could not download the upload", {"status": e.code}) from None
-    except urllib.error.URLError as e:
-        raise MediaError("FILE_NOT_FOUND", "Could not reach the upload storage", {"reason": redact(str(e.reason))}) from None
-    return size
-
-
+    return size, expected
+def _download(url: str, dest: Path, token: str | None) -> int:
+    """Download to `dest`. A connection that ends early is resumed with HTTP Range (up to DOWNLOAD_ATTEMPTS times) and compared with the size the store announced."""
+    dest.write_bytes(b"")
+    size, expected = 0, None
+    last: Exception | None = None
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        if attempt:
+            time.sleep(min(2.0, 0.5 * attempt))
+        try:
+            size, expected = _download_once(url, dest, token, dest.stat().st_size)
+            if expected is None or size == expected:
+                return size
+            last = _short(size, expected)
+        except MediaError:
+            raise
+        except urllib.error.HTTPError as e:
+            if e.code == 416 and dest.stat().st_size:  # asked to resume past the end: the file is whole or the offset is stale
+                dest.write_bytes(b"")
+                continue
+            raise MediaError("FILE_NOT_FOUND", "Could not download the upload", {"status": e.code}) from None
+        except http.client.IncompleteRead as e:
+            last = e
+        except (TimeoutError, ConnectionError, urllib.error.URLError, OSError) as e:
+            last = e
+            if attempt == 0 and not dest.stat().st_size and isinstance(e, urllib.error.URLError):
+                raise MediaError("FILE_NOT_FOUND", "Could not reach the upload storage", {"reason": redact(str(e.reason))}) from None
+    got = dest.stat().st_size
+    if isinstance(last, MediaError):
+        raise last
+    if got:
+        raise _short(got, expected)
+    raise MediaError("FILE_NOT_FOUND", "The download from the upload storage was interrupted. Try again.", {"reason": redact(type(last).__name__)})
 async def ingest_upload(settings: Settings, tc: Toolchain, registry: Any, blob_url: str) -> VideoInfo:
     url, name = check_upload_url(settings, blob_url)
     folder = settings.data_dir / "uploads"

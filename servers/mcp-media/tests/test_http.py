@@ -270,3 +270,58 @@ def test_download_that_stops_early_is_reported(tmp_path):
         extras._download(f"http://127.0.0.1:{port}/uploads/u/a.mov", tmp_path / "a.mov", "tok")
     assert e.value.code == "FILE_NOT_FOUND"
     assert e.value.details["reason"] == "short_download"
+def _range_server(payload: bytes, cut_first_at: int | None, honour_range: bool):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    calls: list[str | None] = []
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): ...
+        def do_GET(self):  # noqa: N802
+            rng = self.headers.get("Range")
+            calls.append(rng)
+            start = int(rng.split("=")[1].rstrip("-")) if rng and honour_range else 0
+            body = payload[start:]
+            self.send_response(206 if rng and honour_range else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if len(calls) == 1 and cut_first_at is not None:
+                self.wfile.write(body[:cut_first_at])
+                self.wfile.flush()
+                self.connection.close()
+                return
+            self.wfile.write(body)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, calls
+def test_download_resumes_with_range(tmp_path):
+    payload = bytes(range(256)) * 400
+    srv, calls = _range_server(payload, 5000, True)
+    try:
+        n = extras._download(f"http://127.0.0.1:{srv.server_address[1]}/uploads/u/a.mov", tmp_path / "a.mov", "tok")
+    finally:
+        srv.shutdown()
+    assert n == len(payload) and (tmp_path / "a.mov").read_bytes() == payload
+    assert calls[0] is None and calls[1] == "bytes=5000-"
+def test_download_restarts_when_the_store_ignores_range(tmp_path):
+    payload = b"abcdefgh" * 2000
+    srv, calls = _range_server(payload, 3000, False)
+    try:
+        n = extras._download(f"http://127.0.0.1:{srv.server_address[1]}/uploads/u/a.mov", tmp_path / "a.mov", "tok")
+    finally:
+        srv.shutdown()
+    assert n == len(payload) and (tmp_path / "a.mov").read_bytes() == payload
+def test_moov_error_tells_what_to_do(tmp_path):
+    """A recording cut off before its index was written gets advice, not an ffprobe dump."""
+    import subprocess
+
+    from mcp_media.ffmpeg import Toolchain, probe
+    from mcp_media.settings import Settings
+    tc = Toolchain(Settings.from_env())
+    whole = tmp_path / "whole.mov"
+    subprocess.run([tc.require_ffmpeg(), "-nostdin", "-v", "error", "-i", str(SAMPLE), "-c", "copy", "-f", "mov", str(whole)], check=True)
+    cut = tmp_path / "cut.mov"
+    cut.write_bytes(whole.read_bytes()[: whole.stat().st_size * 6 // 10])
+    with pytest.raises(MediaError) as e:
+        probe(tc, cut)
+    assert e.value.details["reason"] == "moov_atom_missing"
+    assert "plays to the end" in e.value.message

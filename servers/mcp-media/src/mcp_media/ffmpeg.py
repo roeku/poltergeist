@@ -124,6 +124,13 @@ def probe(tc: Toolchain, path: Path) -> dict[str, Any]:
     except subprocess.TimeoutExpired:
         raise MediaError("UNSUPPORTED_MEDIA", "ffprobe timed out reading this file") from None
     if r.returncode != 0:
+        if "moov atom not found" in r.stderr:
+            raise MediaError(
+                "UNSUPPORTED_MEDIA",
+                "This file has no index (a 'moov atom'), so it cannot be read. This usually means the recording was never finished or the upload was cut short. "
+                "Check that the recording plays to the end on your computer (open it in QuickTime or VLC and skip to the last seconds), then export or re-save it and upload it again.",
+                {"reason": "moov_atom_missing", "hint": "unfinished_recording_or_truncated_upload"},
+            )
         raise MediaError("UNSUPPORTED_MEDIA", "This file could not be read as a video", {"reason": redact(r.stderr.strip()[-300:])})
     try:
         return json.loads(r.stdout)
