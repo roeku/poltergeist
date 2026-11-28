@@ -10,7 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from './db/client.ts';
-import { scheduledPost, type ScheduleState } from './db/schema.ts';
+import { channel, channelAccount, scheduledPost, type ScheduleState } from './db/schema.ts';
 import type { Caller } from './hosted/mcp.ts';
 
 type Call = Pick<Caller, 'call'>;
@@ -89,6 +89,85 @@ export async function cancelSchedule(workspaceId: string, id: string): Promise<b
     .where(and(eq(scheduledPost.id, id), eq(scheduledPost.workspaceId, workspaceId), eq(scheduledPost.state, 'scheduled')))
     .returning({ id: scheduledPost.id });
   return r.length > 0;
+}
+
+export type RescheduleResult = { ok: true; schedule: Schedule } | { ok: false; status: number; code: string; message: string };
+
+/**
+ * Moves a schedule that has not started to another time. The draft must still be the approved text the schedule recorded:
+ * if it changed, the schedule is cancelled instead, exactly as the cron run would do.
+ */
+export async function reschedule(call: Call, workspaceId: string, id: string, publishAt: Date, now = Date.now()): Promise<RescheduleResult> {
+  if (!SCHEDULE_ID_RE.test(id)) return { ok: false, status: 404, code: 'NOT_FOUND', message: 'No such schedule.' };
+  const t = publishAt.getTime();
+  if (!Number.isFinite(t) || t < now + MIN_LEAD_MS) return { ok: false, status: 400, code: 'INVALID_INPUT', message: 'Pick a time at least a minute from now.' };
+  if (t > now + MAX_LEAD_MS) return { ok: false, status: 400, code: 'INVALID_INPUT', message: 'Pick a time within the next 180 days.' };
+  const db = await getDb();
+  const [row] = await db.select().from(scheduledPost).where(and(eq(scheduledPost.id, id), eq(scheduledPost.workspaceId, workspaceId))).limit(1);
+  if (!row) return { ok: false, status: 404, code: 'NOT_FOUND', message: 'No such schedule.' };
+  if (row.state !== 'scheduled') return { ok: false, status: 409, code: 'NOT_CANCELLABLE', message: 'That post already ran or was cancelled.' };
+  const r = await call.call('social', 'get_draft', { draft_id: row.draftId });
+  const d = r.ok ? draftOf(r.data) : null;
+  if (!r.ok && r.error.code !== 'NOT_FOUND') return { ok: false, status: 502, code: r.error.code, message: r.error.message };
+  if (!d || d.state !== 'APPROVED' || Number(d.rev) !== row.rev || d.content_hash !== row.contentHash) {
+    await db.update(scheduledPost).set({ state: 'cancelled', lastError: 'The draft changed after it was scheduled. Approve it again and schedule it again.', updatedAt: new Date() }).where(eq(scheduledPost.id, id));
+    return { ok: false, status: 409, code: 'DRAFT_CHANGED', message: 'The draft changed since it was scheduled, so the schedule was cancelled. Approve it again, then schedule it.' };
+  }
+  const updated = await db
+    .update(scheduledPost)
+    .set({ publishAt, attempts: 0, lastError: null, updatedAt: new Date() })
+    .where(and(eq(scheduledPost.id, id), eq(scheduledPost.workspaceId, workspaceId), eq(scheduledPost.state, 'scheduled')))
+    .returning();
+  return updated[0] ? { ok: true, schedule: toSchedule(updated[0]) } : { ok: false, status: 409, code: 'NOT_CANCELLABLE', message: 'That post started while you were changing it.' };
+}
+
+export interface PlannedPost extends Schedule {
+  caption: string;
+  title: string | null;
+  account: { id: string; handle: string | null } | null;
+  channels: { id: string; name: string }[];
+}
+
+/**
+ * What goes out when: schedules that are waiting or running, and the ones that finished in the last `pastDays` days,
+ * with the draft text and its account, and the channels that post to that account. Workspace-scoped.
+ */
+export async function plannedPosts(call: Call, workspaceId: string, now = new Date(), pastDays = 7): Promise<PlannedPost[]> {
+  const db = await getDb();
+  const since = new Date(now.getTime() - pastDays * 24 * 3600_000);
+  const rows = await db
+    .select()
+    .from(scheduledPost)
+    .where(and(eq(scheduledPost.workspaceId, workspaceId), sql`(${scheduledPost.state} in ('scheduled','running') or ${scheduledPost.publishAt} >= ${since})`))
+    .orderBy(scheduledPost.publishAt)
+    .limit(200);
+  const links = await db
+    .select({ accountId: channelAccount.accountId, channelId: channel.id, name: channel.name })
+    .from(channelAccount)
+    .innerJoin(channel, eq(channel.id, channelAccount.channelId))
+    .where(eq(channel.workspaceId, workspaceId));
+  const drafts = new Map<string, Record<string, unknown> | null>();
+  const ids = [...new Set(rows.map((r) => r.draftId))];
+  for (let i = 0; i < ids.length; i += 8) {
+    await Promise.all(
+      ids.slice(i, i + 8).map(async (id) => {
+        const r = await call.call('social', 'get_draft', { draft_id: id });
+        drafts.set(id, r.ok ? draftOf(r.data) : null);
+      }),
+    );
+  }
+  return rows.map((r) => {
+    const d = drafts.get(r.draftId) ?? null;
+    const a = d && isObj(d.account) && typeof d.account.id === 'string' ? { id: d.account.id, handle: typeof d.account.handle === 'string' ? d.account.handle : null } : null;
+    const seen = new Set<string>();
+    return {
+      ...toSchedule(r),
+      caption: d && typeof d.caption === 'string' ? d.caption : '',
+      title: d && typeof d.title === 'string' ? d.title : null,
+      account: a,
+      channels: a ? links.filter((l) => l.accountId === a.id && !seen.has(l.channelId) && seen.add(l.channelId)).map((l) => ({ id: l.channelId, name: l.name })) : [],
+    };
+  });
 }
 
 export interface RunSummary {

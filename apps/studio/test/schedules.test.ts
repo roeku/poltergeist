@@ -179,3 +179,36 @@ describe('runDue', () => {
     expect(social.publishes).toEqual([]);
   });
 });
+describe('reschedule and the schedule list', () => {
+  it('moves a waiting post, keeps the time rules, and refuses one that already ran', async () => {
+    const id = draft();
+    const sch = await scheduled(id);
+    const moved = await s.reschedule(social.callerFor(WS), WS, sch.id, at(60 * MIN), NOW);
+    expect(moved).toMatchObject({ ok: true, schedule: { publishAt: at(60 * MIN).toISOString(), state: 'scheduled' } });
+    expect(await s.reschedule(social.callerFor(WS), WS, sch.id, at(10), NOW)).toMatchObject({ ok: false, code: 'INVALID_INPUT' });
+    await s.runDue(social.callerFor, at(61 * MIN));
+    expect(await s.reschedule(social.callerFor(WS), WS, sch.id, at(120 * MIN), NOW)).toMatchObject({ ok: false, code: 'NOT_CANCELLABLE' });
+  });
+  it('cancels instead of moving when the draft changed after scheduling', async () => {
+    const id = draft();
+    const sch = await scheduled(id);
+    social.drafts.get(`${WS}/${id}`)!.content_hash = 'edited';
+    expect(await s.reschedule(social.callerFor(WS), WS, sch.id, at(30 * MIN), NOW)).toMatchObject({ ok: false, code: 'DRAFT_CHANGED' });
+    expect((await s.scheduleFor(WS, id))!.state).toBe('cancelled');
+  });
+  it('cannot move or see another workspace schedule', async () => {
+    const id = draft(OTHER);
+    const sch = await scheduled(id, OTHER);
+    expect(await s.reschedule(social.callerFor(WS), WS, sch.id, at(30 * MIN), NOW)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect((await s.plannedPosts(social.callerFor(WS), WS, at(0))).map((p) => p.id)).not.toContain(sch.id);
+  });
+  it('lists waiting posts in time order with their text, plus recent finished ones', async () => {
+    const a = draft(WS, { platform: 'youtube' });
+    const b = draft(WS);
+    await scheduled(b, WS, 90 * MIN);
+    await scheduled(a, WS, 20 * MIN);
+    const list = await s.plannedPosts(social.callerFor(WS), WS, at(0));
+    expect(list.map((p) => p.draftId)).toEqual([a, b]);
+    expect(list[0]).toMatchObject({ state: 'scheduled', platform: 'youtube', caption: '', channels: [] });
+  });
+});

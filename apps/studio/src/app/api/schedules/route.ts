@@ -1,13 +1,14 @@
 import * as z from 'zod/v4';
 import { callerFor } from '@/lib/hosted/mcp';
-import { scheduleDraft, scheduleFor } from '@/lib/schedules';
+import { plannedPosts, scheduleDraft, scheduleFor } from '@/lib/schedules';
 import { jsonError, jsonOk, route } from '@/lib/security/http';
 const DRAFT_ID = /^d_[0-9a-f]{10}$/;
 const input = z.object({ draftId: z.string().regex(DRAFT_ID), publishAt: z.iso.datetime({ offset: true }) }).strict();
-/** The draft's schedule, if it has one. */
+/** With ?draft=: that draft's schedule. Without: everything planned in the workspace (the schedule page). */
 export function GET(req: Request) {
   return route(req, async ({ viewer }) => {
-    const draft = new URL(req.url).searchParams.get('draft') ?? '';
+    const draft = new URL(req.url).searchParams.get('draft');
+    if (draft === null) return jsonOk({ posts: await plannedPosts(callerFor(viewer), viewer.workspace.id), canEdit: viewer.workspace.role === 'publisher' || viewer.workspace.role === 'owner' });
     if (!DRAFT_ID.test(draft)) return jsonError(400, 'INVALID_INPUT', 'Not a draft id.');
     return jsonOk({ schedule: await scheduleFor(viewer.workspace.id, draft) });
   });

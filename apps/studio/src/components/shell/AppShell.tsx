@@ -1,5 +1,5 @@
 'use client';
-import { Activity, Cable, Inbox, LayoutTemplate, Library, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Tv, Users } from 'lucide-react';
+import { Activity, Cable, CalendarClock, Inbox, LayoutTemplate, Library, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Tv, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -29,6 +29,7 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 const NAV = [
   { href: '/', label: 'Studio', icon: MessagesSquare },
   { href: '/review', label: 'Review queue', icon: Inbox },
+  { href: '/schedule', label: 'Schedule', icon: CalendarClock },
   { href: '/channels', label: 'Channels', icon: Tv },
   { href: '/library', label: 'Library', icon: Library },
   { href: '/formats', label: 'Formats', icon: LayoutTemplate },
