@@ -226,7 +226,17 @@ export const jobs = pgTable(
   (t) => [index('idx_jobs_user').on(t.userId, t.updatedAt)],
 );
 
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, chat, chatEvent, userSettings, clipSpecs, jobs };
+// ----- Server host alerts (item 8). One row, id 'host': whether the last check found the servers down, and when the owners were last emailed.
+export const hostAlert = pgTable('host_alert', {
+  id: text('id').primaryKey(),
+  down: boolean('down').notNull().default(false),
+  /** How many checks in a row found a server down. An email goes out only after two, so one slow answer does not page anyone. */
+  failures: integer('failures').notNull().default(0),
+  downSince: timestamp('down_since', { withTimezone: true }),
+  lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

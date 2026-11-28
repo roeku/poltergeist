@@ -22,6 +22,7 @@ import { api } from '@/lib/client/api';
 import type { ChatSummary } from '@/lib/store/pg-chats';
 import { cn } from '@/lib/utils';
 import { CHANNELS_CHANGED, CHATS_CHANGED, announceChatsChanged } from './events';
+import { HostBanner } from './HostBanner';
 import { useStatus } from './useStatus';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
@@ -291,6 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SidebarBody onNavigate={() => setOpen(false)} />
           </SheetContent>
         </Sheet>
+        <HostBanner />
         <main id="main" className="flex min-h-0 flex-1 flex-col">{children}</main>
       </div>
     </div>
