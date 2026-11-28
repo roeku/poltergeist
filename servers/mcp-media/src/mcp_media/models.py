@@ -153,6 +153,37 @@ class ClipResult(Out):
     split: float | None = None
 
 
+class LibraryVideo(Out):
+    video_id: str
+    filename: str
+    origin: Literal["upload", "import", "other"]
+    duration_s: float
+    size_bytes: int
+    has_audio: bool
+    has_video: bool
+    available: bool
+    modified: int
+
+
+class LibraryRender(Out):
+    clip_id: str
+    video_id: str
+    second_video_id: str | None
+    duration_s: float
+    size_bytes: int
+    start_s: float
+    end_s: float
+    layout: Literal["single", "split"]
+    available: bool
+    modified: int
+
+
+class LibrarySnapshot(Out):
+    type: Literal["library"] = "library"
+    videos: list[LibraryVideo]
+    renders: list[LibraryRender]
+
+
 class StorageArea(Out):
     area: Literal["uploads", "clips", "cache"]
     used_bytes: int

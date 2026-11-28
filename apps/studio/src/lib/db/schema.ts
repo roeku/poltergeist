@@ -3,7 +3,7 @@
  * The Better Auth tables follow its Drizzle adapter's expected shape (same as eve's chat template).
  */
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 // ----- Better Auth
 export const user = pgTable('user', {
@@ -226,6 +226,34 @@ export const jobs = pgTable(
   (t) => [index('idx_jobs_user').on(t.userId, t.updatedAt)],
 );
 
+// ----- Library (design 15.5, Req 28.7): every upload, import and render in a workspace, shared by all its channels.
+export const ASSET_KINDS = ['video', 'audio', 'image', 'render', 'other'] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+export const ASSET_ORIGINS = ['upload', 'import', 'render', 'other'] as const;
+export type AssetOrigin = (typeof ASSET_ORIGINS)[number];
+export const asset = pgTable(
+  'asset',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ASSET_KINDS }).notNull(),
+    origin: text('origin', { enum: ASSET_ORIGINS }).notNull().default('other'),
+    name: text('name').notNull(),
+    tags: jsonb('tags').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The id the media server knows it by: a video id for sources, a clip id for renders. */
+    mediaRef: text('media_ref').notNull(),
+    /** Asset ids this one was made from (a render lists its source videos). */
+    derivedFrom: jsonb('derived_from').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    durationS: real('duration_s'),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    /** False once the media server no longer has the file (removed by cleanup, or moved). */
+    available: boolean('available').notNull().default(true),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('idx_asset_workspace_ref').on(t.workspaceId, t.kind, t.mediaRef), index('idx_asset_workspace_created').on(t.workspaceId, t.createdAt)],
+);
 // ----- Server host alerts (item 8). One row, id 'host': whether the last check found the servers down, and when the owners were last emailed.
 export const hostAlert = pgTable('host_alert', {
   id: text('id').primaryKey(),
@@ -236,7 +264,7 @@ export const hostAlert = pgTable('host_alert', {
   lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, asset, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

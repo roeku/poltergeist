@@ -9,7 +9,7 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from mcp_media import extras, housekeeping, imports, ingest, jobs, transcribe
+from mcp_media import extras, housekeeping, imports, ingest, jobs, library, transcribe
 from mcp_media.cache import read_json
 from mcp_media.errors import MediaError
 from mcp_media.models import (
@@ -18,6 +18,7 @@ from mcp_media.models import (
     Frame,
     ImportList,
     Job,
+    LibrarySnapshot,
     MediaHealth,
     SignalAnalysis,
     SignalWindow,
@@ -79,6 +80,10 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     @server.tool(description="Ingest a video the user uploaded to the Studio. Takes the upload URL from the user's message, downloads it into the user's folder and inspects it like inspect_video. Only uploads of the signed-in user are accepted.")
     async def ingest_upload(blob_url: Annotated[str, Field(min_length=10, max_length=2048, description="The https upload URL")]) -> VideoInfo:
         return await extras.ingest_upload(s, tc, deps.registry, blob_url)
+
+    @server.tool(description="Every video this workspace's server has looked at and every clip it rendered, with ids, names, sizes and whether the file is still there. For the Studio's library; read-only.")
+    def list_library() -> LibrarySnapshot:
+        return LibrarySnapshot(**library.snapshot(s))
 
     @server.tool(description="How much disk this workspace uses (uploads, clips, cache, imports) against its caps, and how much a cleanup would free. Read-only: cleanup runs by itself and never removes a clip a draft still needs.")
     def storage_status() -> StorageStatus:
