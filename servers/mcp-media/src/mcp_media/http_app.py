@@ -185,6 +185,16 @@ class HostedMedia:
         response = FileResponse(target, media_type=FILE_TYPES[target.suffix.lower()], headers={"cache-control": "private, max-age=3600", "x-content-type-options": "nosniff"})
         await response(scope, receive, send)
 
+    async def _sweeper(self) -> None:
+        """Applies the disk caps to every workspace at start and every few hours."""
+        from mcp_media import housekeeping
+        while True:
+            try:
+                await anyio.to_thread.run_sync(housekeeping.sweep_all, self.env, user_settings)
+            except Exception:
+                log.exception("storage sweep failed")
+            await anyio.sleep(housekeeping.SWEEP_EVERY_S)
+
     async def _lifespan(self, receive: Receive, send: Send) -> None:
         from mcp_media import jobs
 
@@ -196,6 +206,7 @@ class HostedMedia:
                 callback_key=self.env.get("POLTERGEIST_CALLBACK_KEY") or None,
                 callback_hosts={h.strip() for h in (self.env.get("POLTERGEIST_CALLBACK_HOSTS") or "").split(",")},
             ))
+            tg.start_soon(self._sweeper)
             while True:
                 msg = await receive()
                 if msg["type"] == "lifespan.startup":

@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 import anyio
 import numpy as np
 
-from mcp_media import ingest
+from mcp_media import housekeeping, ingest
 from mcp_media.cache import atomic_write_json, canonical_hash, read_json
 from mcp_media.errors import MediaError
 from mcp_media.ffmpeg import FfmpegFailed, Toolchain, run_ffmpeg
@@ -116,6 +116,7 @@ async def ingest_upload(settings: Settings, tc: Toolchain, registry: Any, blob_u
     url, name = check_upload_url(settings, blob_url)
     folder = settings.data_dir / "uploads"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    await anyio.to_thread.run_sync(housekeeping.make_room, settings, "uploads", 0)
     final = folder / name
     if final.exists():
         final = folder / f"{final.stem}-{secrets.token_hex(3)}{final.suffix}"
@@ -129,6 +130,7 @@ async def ingest_upload(settings: Settings, tc: Toolchain, registry: Any, blob_u
         os.replace(partial, final)
     finally:
         partial.unlink(missing_ok=True)
+    await anyio.to_thread.run_sync(housekeeping.sweep, settings)  # the new file is protected for ten minutes
     try:
         return ingest.inspect(settings, tc, registry, str(final))
     except MediaError:

@@ -13,6 +13,7 @@ const L = (icon: LucideIcon, running: string, done: string): ToolLabel => ({ ico
 export const TOOL_LABELS: Record<string, ToolLabel> = {
   media_health: L(Stethoscope, 'Checking the studio’s instruments', 'Checked the studio’s instruments'),
   ingest_upload: L(FileSearch, 'Fetching the upload', 'Fetched the upload'),
+  storage_status: L(FileSearch, 'Checking disk space', 'Checked disk space'),
   list_imports: L(FileSearch, 'Looking in the imports folder', 'Looked in the imports folder'),
   import_file: L(FileSearch, 'Importing the file', 'Imported the file'),
   inspect_video: L(FileSearch, 'Examining the video', 'Examined the video'),

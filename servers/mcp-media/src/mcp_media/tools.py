@@ -9,7 +9,7 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from mcp_media import extras, imports, ingest, jobs, transcribe
+from mcp_media import extras, housekeeping, imports, ingest, jobs, transcribe
 from mcp_media.cache import read_json
 from mcp_media.errors import MediaError
 from mcp_media.models import (
@@ -21,6 +21,7 @@ from mcp_media.models import (
     MediaHealth,
     SignalAnalysis,
     SignalWindow,
+    StorageStatus,
     TrackOverview,
     TranscriptInfo,
     TranscriptSegment,
@@ -78,6 +79,10 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     @server.tool(description="Ingest a video the user uploaded to the Studio. Takes the upload URL from the user's message, downloads it into the user's folder and inspects it like inspect_video. Only uploads of the signed-in user are accepted.")
     async def ingest_upload(blob_url: Annotated[str, Field(min_length=10, max_length=2048, description="The https upload URL")]) -> VideoInfo:
         return await extras.ingest_upload(s, tc, deps.registry, blob_url)
+
+    @server.tool(description="How much disk this workspace uses (uploads, clips, cache, imports) against its caps, and how much a cleanup would free. Read-only: cleanup runs by itself and never removes a clip a draft still needs.")
+    def storage_status() -> StorageStatus:
+        return StorageStatus(**housekeeping.status(s))
 
     @server.tool(description=(
         "List the video files in this workspace's imports folder on the server: files the owner put there themselves (Finder, scp, AirDrop, a downloader they run). "
@@ -308,6 +313,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
 
     async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None, mix: clipmod.Mix | None = None) -> ClipResult:
         video, transcript = check_render_input(video_id, transcript_id, captions)
+        await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)  # frees old clips nobody needs, or says what to do
         captions = captions and (transcript is not None or video["info"].get("has_audio", True))
         outcome: dict = {}
         async with anyio.create_task_group() as tg:

@@ -34,6 +34,13 @@ class Settings:
     blob_host: str | None = None
     # Largest file import_file accepts from the workspace's imports folder.
     import_max_bytes: int = 8 * 1024**3
+    # Disk caps per workspace (0 = no cap) and how long old files stay. See housekeeping.py and docs/platform-setup/m1-server.md.
+    uploads_cap_bytes: int = 40 * 1024**3
+    clips_cap_bytes: int = 20 * 1024**3
+    cache_cap_bytes: int = 10 * 1024**3
+    uploads_max_age_days: float = 30.0
+    cache_max_age_days: float = 14.0
+    keep_published_days: float = 7.0
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
@@ -49,6 +56,17 @@ class Settings:
             import_max = int(e.get("POLTERGEIST_IMPORT_MAX_BYTES") or 0) or 8 * 1024**3
         except ValueError:
             import_max = 8 * 1024**3
+        def num(key: str, default: float) -> float:
+            raw = (e.get(key) or "").strip()
+            if not raw:
+                return default
+            try:
+                v = float(raw)
+            except ValueError:
+                return default
+            return v if v >= 0 else default
+
+        gb = 1024**3
         return cls(
             data_dir=data,
             cache_dir=data / "cache",
@@ -62,4 +80,10 @@ class Settings:
             user_id=e.get("POLTERGEIST_USER_ID") or None,
             blob_host=(e.get("POLTERGEIST_BLOB_HOST") or "").strip().lower() or None,
             import_max_bytes=max(1, import_max),
+            uploads_cap_bytes=int(num("POLTERGEIST_UPLOADS_CAP_GB", 40) * gb),
+            clips_cap_bytes=int(num("POLTERGEIST_CLIPS_CAP_GB", 20) * gb),
+            cache_cap_bytes=int(num("POLTERGEIST_CACHE_CAP_GB", 10) * gb),
+            uploads_max_age_days=num("POLTERGEIST_UPLOADS_MAX_AGE_DAYS", 30),
+            cache_max_age_days=num("POLTERGEIST_CACHE_MAX_AGE_DAYS", 14),
+            keep_published_days=num("POLTERGEIST_KEEP_PUBLISHED_DAYS", 7),
         )

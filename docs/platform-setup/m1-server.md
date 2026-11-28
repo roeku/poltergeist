@@ -96,3 +96,30 @@ Each workspace has an `imports/` folder in the server data folder. Put a video t
 4. Tell the agent "import podcast.mov".
 
 Rules the server enforces: video file types only (mp4, mov, mkv, webm, avi, m4v, mpg, mts), names starting with `.` and half-downloaded files (`.part`, `.crdownload`, `.download`, `.tmp`, `.partial`, `.aria2`) are ignored, folders are read two levels deep, a link that leads outside the folder is ignored, and files over 8 GB are refused. Change the limit with `POLTERGEIST_IMPORT_MAX_BYTES` (bytes) in `.env.local`, then run `bash scripts/m1/update.sh`.
+
+## Disk caps and cleanup
+Every workspace has three folders that grow: `uploads/` (videos people uploaded), `clips/` (rendered clips with their `.srt` and `.json` files) and `cache/` (transcripts, analyses, frames). The server keeps each under a cap and removes old files by itself: when the server starts, every 6 hours, and right before an upload or render needs room. `imports/` is yours and is never touched.
+
+| Folder | Default cap | Removed when |
+| --- | --- | --- |
+| `uploads/` | 40 GB | older than 30 days, then oldest first when over the cap |
+| `clips/` | 20 GB | over the cap, oldest first |
+| `cache/` | 10 GB | older than 14 days, then oldest first when over the cap |
+
+What is never removed, whatever the cap says:
+- A clip (and its caption files) that a draft still needs: any draft that is waiting for approval or approved, and a published draft's clip for 7 more days.
+- The upload a protected clip was cut from.
+- Any file changed in the last 10 minutes.
+- If the drafts cannot be read, no clip is removed.
+If the folder is still full after cleaning, the upload or render stops with a message that says what to do (publish or delete drafts, or raise the cap).
+
+To change a cap, add the setting to `.env.local` on the M1, then run `bash scripts/m1/update.sh`:
+```
+node scripts/m1/env-set.mjs POLTERGEIST_UPLOADS_CAP_GB 100
+node scripts/m1/env-set.mjs POLTERGEIST_CLIPS_CAP_GB 50
+node scripts/m1/env-set.mjs POLTERGEIST_CACHE_CAP_GB 20
+node scripts/m1/env-set.mjs POLTERGEIST_UPLOADS_MAX_AGE_DAYS 60
+node scripts/m1/env-set.mjs POLTERGEIST_CACHE_MAX_AGE_DAYS 30
+node scripts/m1/env-set.mjs POLTERGEIST_KEEP_PUBLISHED_DAYS 14
+```
+`0` turns a cap off (for the three `_CAP_GB` settings). In the chat, ask "how full is my disk?": the agent calls `storage_status` and tells you the numbers.

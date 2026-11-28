@@ -31,7 +31,7 @@ describe('agent tool surface', () => {
   it('keeps long media tools off the connection (they run as jobs)', () => {
     for (const t of LONG_TOOLS) expect(connectionTools('media')).not.toContain(t);
     expect(connectionTools('media')).toContain('ingest_upload');
-    expect(connectionTools('media')).toEqual(expect.arrayContaining(['list_imports', 'import_file']));
+    expect(connectionTools('media')).toEqual(expect.arrayContaining(['list_imports', 'import_file', 'storage_status']));
   });
 
   it('declares every memory slot file and no other', () => {

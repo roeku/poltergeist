@@ -153,6 +153,23 @@ class ClipResult(Out):
     split: float | None = None
 
 
+class StorageArea(Out):
+    area: Literal["uploads", "clips", "cache"]
+    used_bytes: int
+    cap_bytes: int
+    protected_bytes: int
+    would_remove_files: int
+    would_remove_bytes: int
+
+
+class StorageStatus(Out):
+    type: Literal["storage_status"] = "storage_status"
+    dry_run: bool
+    areas: list[StorageArea]
+    imports_bytes: int
+    clips_note: str | None = None
+
+
 class ImportedFile(Out):
     name: str
     size_bytes: int
