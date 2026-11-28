@@ -199,7 +199,8 @@ def fit_font_size(longest_line: str, requested: int) -> int:
 _ALIGN = {"bottom": (2, 420), "middle": (5, 0), "top": (8, 300)}
 
 
-def to_ass(cues: list[Cue], clip_duration: float, style: CaptionStyle) -> str:
+def to_ass(cues: list[Cue], clip_duration: float, style: CaptionStyle, seam_y: int | None = None) -> str:
+    """`seam_y` centres every cue on that row (a split-screen's seam) and overrides the position setting."""
     align, margin_v = _ALIGN[style.position]
     outline = max(3, style.font_size // 14)
     header = (
@@ -223,6 +224,7 @@ def to_ass(cues: list[Cue], clip_duration: float, style: CaptionStyle) -> str:
         text = "\\N".join(" ".join(parts[id(w)] for w in line) for line in c.lines)
         longest = max((" ".join(w.text for w in line) for line in c.lines), key=line_width_em)
         size = fit_font_size(longest, style.font_size)
-        prefix = f"{{\\fs{size}}}" if size != style.font_size else ""
+        tags = (f"\\an5\\pos(540,{int(seam_y)})" if seam_y is not None else "") + (f"\\fs{size}" if size != style.font_size else "")
+        prefix = f"{{{tags}}}" if tags else ""
         lines.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Default,,0,0,0,,{prefix}{text}")
     return header + "\n".join(lines) + "\n"

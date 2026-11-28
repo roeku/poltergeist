@@ -29,10 +29,11 @@ describe('vault', () => {
   });
 
   it('supports rotation with the previous key', () => {
-    const oldKey = key();
+    // Fixed keys: the envelope's key id is one byte, so two random keys share it 1 time in 256 and made this test flaky.
+    const oldKey = Buffer.alloc(32, 1).toString('base64');
     const oldVault = createVault({ POLTERGEIST_SECRET_KEY: oldKey });
     const e = oldVault.encrypt('s', 'tokens', 'a');
-    const rotated = createVault({ POLTERGEIST_SECRET_KEY: key(), POLTERGEIST_SECRET_KEY_PREV: oldKey });
+    const rotated = createVault({ POLTERGEIST_SECRET_KEY: Buffer.alloc(32, 2).toString('base64'), POLTERGEIST_SECRET_KEY_PREV: oldKey });
     expect(rotated.decrypt(e, 'tokens', 'a')).toBe('s');
     expect(rotated.needsRotation(e)).toBe(true);
     expect(rotated.needsRotation(rotated.encrypt('s', 'tokens', 'a'))).toBe(false);

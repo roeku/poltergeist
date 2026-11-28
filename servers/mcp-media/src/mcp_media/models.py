@@ -145,6 +145,12 @@ class ClipResult(Out):
     profile: str
     notes: list[str]
     cached: bool
+    layout: Literal["single", "split"] = "single"
+    second_video_id: str | None = None
+    second_start_s: float | None = None
+    volume: float = 1.0
+    second_volume: float | None = None
+    split: float | None = None
 
 
 class WaveformPeaks(Out):

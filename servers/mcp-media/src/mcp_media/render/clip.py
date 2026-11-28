@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from mcp_media.cache import SCHEMA_VERSION, atomic_write_bytes, atomic_write_jso
 from mcp_media.errors import MediaError
 from mcp_media.ffmpeg import FfmpegFailed, Toolchain, probe, run_ffmpeg
 from mcp_media.redact import display_path
-from mcp_media.render import captions, reframe
+from mcp_media.render import captions, gameplay, reframe
 from mcp_media.settings import Settings
 from mcp_media.signals import faces, tracking
 
@@ -23,13 +24,36 @@ MIN_CLIP_S = 1.0
 MAX_CLIP_S = 180.0  # YouTube Shorts limit
 FACE_MIN_COVERAGE = 0.4
 Progress = Callable[[float], Awaitable[None]]
+DEFAULT_SECOND_VOLUME = 0.2
+@dataclass(frozen=True, eq=False)
+class Mix:
+    """Per-source volume and the optional second source of a split-screen clip.
+
+    `volume` scales the main video's sound (1.0 leaves it alone). When `second` is set the frame is two stacked pictures: the main video
+    on top (`split` is its share of the height) and `second` below, with its sound at `second_volume`. `second_start_s` None means
+    "the most active stretch of the second video".
+    """
+    volume: float = 1.0
+    second: dict[str, Any] | None = None
+    second_start_s: float | None = None
+    second_volume: float = DEFAULT_SECOND_VOLUME
+    split: float = 0.5
+    def fingerprint(self) -> dict[str, Any] | None:
+        if self.volume == 1.0 and self.second is None:
+            return None  # same key as before this option existed
+        return {"vol": round(self.volume, 3), "second": self.second["sha256"] if self.second else None, "ss": self.second_start_s,
+                "sv": round(self.second_volume, 3), "split": round(self.split, 3)}
+def _vol(v: float) -> str:
+    return f"{v:.3f}".rstrip("0").rstrip(".") or "0"
 
 
-def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end: float, reframe_req: str, style: captions.CaptionStyle, burn: bool, profile: str) -> str:
-    return canonical_hash({
+def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end: float, reframe_req: str, style: captions.CaptionStyle, burn: bool, profile: str, mix: Mix | None = None) -> str:
+    base = {
         "v": SCHEMA_VERSION, "r": RENDER_VERSION, "sha": video["sha256"], "tr": transcript_id, "s": round(start, 3), "e": round(end, 3),
         "reframe": reframe_req, "style": style.model_dump(), "burn": burn, "profile": profile,
-    })
+    }
+    fp = mix.fingerprint() if mix else None
+    return canonical_hash({**base, "mix": fp} if fp else base)
 
 
 def validate_range(start: float, end: float, duration: float) -> tuple[float, float]:
@@ -83,16 +107,26 @@ async def render(
     profile: str,
     title: str | None,
     on_progress: Progress | None = None,
+    mix: Mix | None = None,
 ) -> dict[str, Any]:
     info = video["info"]
     start, end = validate_range(start, end, float(info["duration_s"]))
     duration = end - start
+    second = mix.second if mix else None
+    if second is not None:
+        s_len = float(second["info"]["duration_s"])
+        if not second["info"].get("has_video", True) or not second["info"].get("width"):
+            raise MediaError("INVALID_INPUT", "The second source has no picture", {"fields": [{"field": "second_video_id", "reason": "no video stream"}]})
+        if s_len + 0.05 < duration:
+            raise MediaError("INVALID_RANGE", f"The second video is {s_len:.1f}s long, shorter than the {duration:.1f}s clip. Pick a shorter moment or a longer second video.", {"second_duration_s": s_len, "clip_s": round(duration, 3)})
+        if mix.second_start_s is not None and mix.second_start_s + duration > s_len + 0.05:
+            raise MediaError("INVALID_RANGE", f"The second video has only {max(0.0, s_len - mix.second_start_s):.1f}s after {mix.second_start_s:g}s, and the clip needs {duration:.1f}s", {"second_start_s": mix.second_start_s, "second_duration_s": s_len, "clip_s": round(duration, 3)})
     if burn_captions:
         tc.require_libass()
     else:
         tc.require_ffmpeg()
     tid = transcript["transcript_id"] if transcript else None
-    key = clip_key(video, tid, start, end, reframe_req, style, burn_captions, profile)
+    key = clip_key(video, tid, start, end, reframe_req, style, burn_captions, profile, mix)
     clip_id = key[:16]
     out_dir = settings.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -105,7 +139,10 @@ async def render(
         return {**meta, "title": title or meta.get("title"), "cached": True}
 
     target = reframe.X_PROFILE if profile == "x" else reframe.DEFAULT
-    mode, samples, note = await decide_reframe(settings, tc, video, reframe_req, start, end, None if on_progress is None else _band(on_progress, 0.0, 0.2))
+    if second is not None:
+        mode, samples, note = "split", None, "Split screen: each half is cropped to fill its area."
+    else:
+        mode, samples, note = await decide_reframe(settings, tc, video, reframe_req, start, end, None if on_progress is None else _band(on_progress, 0.0, 0.2))
     fps = float(info.get("fps") or 30.0)
     final_fps = 60.0 if fps > 60.5 else None
 
@@ -115,27 +152,48 @@ async def render(
     elif burn_captions and not cues:
         note = (note + " " if note else "") + "No speech in this range, so there are no captions."
     subs = bool(cues)
+    second_start: float | None = None
+    top_h = bot_h = 0
+    if second is not None:
+        assert mix is not None
+        second_start = mix.second_start_s
+        if second_start is None:
+            second_start = await gameplay.most_active_start(settings, tc, second, duration)
+        top_h = reframe.even(target.height * mix.split)
+        bot_h = target.height - top_h
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="render-", dir=_tmp_root(settings)))
     tmp_out = out_dir / f"clip_{clip_id}.tmp.mp4"
     try:
         if subs:
-            (tmp_dir / "subs.ass").write_text(captions.to_ass(cues, duration, style), encoding="utf-8")
+            (tmp_dir / "subs.ass").write_text(captions.to_ass(cues, duration, style, seam_y=round(1920 * mix.split) if (second is not None and mix) else None), encoding="utf-8")
         args: list[str] = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", video["path"]]
-        # A source without sound gets a silent track, so every clip has the same layout and plays the same everywhere.
-        audio_in = "0:a:0"
-        if not info.get("has_audio", True):
-            args += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-            audio_in = "1:a:0"
-        if mode == "face":
-            assert samples is not None
-            xs = tracking.crop_x_per_frame(samples, faces.FACE_FPS, start, duration, fps, info["width"], reframe.crop_width(info["height"]))
-            (tmp_dir / "cmds.txt").write_text("".join(f"{i / fps:.4f} crop x {x};\n" for i, x in enumerate(xs)), encoding="utf-8")
-            args += ["-vf", reframe.simple_chain(reframe.face_chain(info["height"], target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
-        elif mode == "blur":
-            args += ["-filter_complex", reframe.blur_graph(target, subs, final_fps), "-map", "[v]", "-map", audio_in]
+        if second is not None:
+            assert mix is not None and second_start is not None
+            args += ["-ss", f"{second_start:.3f}", "-t", f"{duration:.3f}", "-i", second["path"]]
+            main_a, second_a = info.get("has_audio", True), second["info"].get("has_audio", True)
+            fc, amap = split_graph(target, top_h, bot_h, subs, final_fps or 30.0, main_a, second_a, mix.volume, mix.second_volume)
+            if amap is None:  # neither source has sound: a silent track keeps every clip the same shape
+                args += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+                amap = "2:a:0"
+            args += ["-filter_complex", fc, "-map", "[v]", "-map", amap]
         else:
-            args += ["-vf", reframe.simple_chain(reframe.center_chain(target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
+            # A source without sound gets a silent track, so every clip has the same layout and plays the same everywhere.
+            audio_in = "0:a:0"
+            if not info.get("has_audio", True):
+                args += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+                audio_in = "1:a:0"
+            if mode == "face":
+                assert samples is not None
+                xs = tracking.crop_x_per_frame(samples, faces.FACE_FPS, start, duration, fps, info["width"], reframe.crop_width(info["height"]))
+                (tmp_dir / "cmds.txt").write_text("".join(f"{i / fps:.4f} crop x {x};\n" for i, x in enumerate(xs)), encoding="utf-8")
+                args += ["-vf", reframe.simple_chain(reframe.face_chain(info["height"], target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
+            elif mode == "blur":
+                args += ["-filter_complex", reframe.blur_graph(target, subs, final_fps), "-map", "[v]", "-map", audio_in]
+            else:
+                args += ["-vf", reframe.simple_chain(reframe.center_chain(target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
+            if mix is not None and mix.volume != 1.0:
+                args += ["-af", f"volume={_vol(mix.volume)}"]
         args += ["-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
         if profile == "x":
             args += ["-profile:v", "high", "-level", "4.1"]
@@ -160,6 +218,12 @@ async def render(
             "size_bytes": final.stat().st_size, "width": target.width, "height": target.height, "reframe_requested": reframe_req,
             "reframe_used": mode, "caption_cues": len(cues), "start_s": round(start, 3), "end_s": round(end, 3), "profile": profile,
             "notes": [note] if note else [],
+            "layout": "split" if second is not None else "single",
+            "second_video_id": second["video_id"] if second is not None else None,
+            "second_start_s": round(second_start, 3) if second_start is not None else None,
+            "volume": mix.volume if mix else 1.0,
+            "second_volume": mix.second_volume if second is not None and mix else None,
+            "split": mix.split if second is not None and mix else None,
         }
         atomic_write_json(meta_path, result)
         return {**result, "title": title, "cached": False}
@@ -169,6 +233,25 @@ async def render(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def split_graph(t: reframe.Target, top_h: int, bot_h: int, subs: bool, fps: float, main_audio: bool, second_audio: bool, vol: float, second_vol: float) -> tuple[str, str | None]:
+    """Two sources stacked: main on top, second below, each scaled up and cropped to fill its area. Returns (filter graph, audio label or None when neither has sound)."""
+    def fill(i: int, label: str, h: int) -> str:
+        return f"[{i}:v]fps={fps:g},scale={t.width}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={t.width}:{h},setsar=1[{label}]"
+    tail = ",ass=filename=subs.ass" if subs else ""
+    parts = [fill(0, "top", top_h), fill(1, "bot", bot_h), f"[top][bot]vstack=inputs=2{tail}[v]"]
+    chains = []
+    if main_audio:
+        chains.append(f"[0:a]aresample=48000,aformat=channel_layouts=stereo,volume={_vol(vol)}[a0]")
+    if second_audio:
+        chains.append(f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={_vol(second_vol)}[a1]")
+    if len(chains) == 2:
+        # normalize=0 keeps each source at the level asked for; the limiter only catches a sum that would clip.
+        parts += chains + ["[a0][a1]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"]
+    elif chains:
+        parts += [chains[0].replace("[a0]", "[a]").replace("[a1]", "[a]")]
+    else:
+        return ";".join(parts), None
+    return ";".join(parts), "[a]"
 def _tmp_root(settings: Settings) -> Path:
     p = settings.cache_dir / "tmp"
     p.mkdir(parents=True, exist_ok=True)
@@ -182,4 +265,4 @@ def _band(cb: Progress, lo: float, hi: float) -> Progress:
     return inner
 
 
-__all__ = ["render", "validate_range", "clip_key", "display_path", "json"]
+__all__ = ["Mix", "render", "validate_range", "clip_key", "display_path", "json"]

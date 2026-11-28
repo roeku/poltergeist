@@ -240,13 +240,19 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         caption_style: cap.CaptionStyle | None = None,
         profile: Literal["default", "x"] = "default",
         title: Annotated[str | None, Field(max_length=120)] = None,
+        volume: Annotated[float, Field(ge=0, le=2, description="Loudness of the main video's sound: 1 leaves it as it is, 0 mutes it")] = 1.0,
+        second_video_id: Annotated[str | None, Field(pattern=r"^[0-9a-f]{16}$", description="Split screen: a second video (gameplay, a screen recording) shown below the main one")] = None,
+        second_start_s: Annotated[float | None, Field(ge=0, description="Where in the second video to start. Leave out to use its most active stretch")] = None,
+        second_volume: Annotated[float, Field(ge=0, le=2, description="Loudness of the second video's sound (split screen only)")] = clipmod.DEFAULT_SECOND_VOLUME,
+        split: Annotated[float, Field(ge=0.25, le=0.75, description="Share of the height the main video takes (split screen only)")] = 0.5,
         callback_url: CallbackUrl = None,
     ) -> Job:
         m = jobs.manager()
         check_render_input(video_id, transcript_id, captions)
+        mix = build_mix(volume, second_video_id, second_start_s, second_volume, split)
         user, folder = job_scope()
         return Job(**await m.start(user=user, folder=folder, kind="render", label="rendering", callback_url=callback_url,
-                                   runner=lambda p: render_core(p, video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title)))
+                                   runner=lambda p: render_core(p, video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix)))
 
     @server.tool(description="State, progress and, when done, the result of a background job.")
     def get_job(job_id: Annotated[str, Field(pattern=r"^job_[0-9a-f]{16}$")]) -> Job:
@@ -272,6 +278,13 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         w = sig.window(rec, start_s, min(end_s, rec["duration_s"]))
         return SignalWindow(analysis_id=analysis_id, start_s=start_s, end_s=end_s, series_step_s=w["series_step_s"], tracks={k: WindowTrack(**v) for k, v in w["tracks"].items()})
 
+    def build_mix(volume: float, second_video_id: str | None, second_start_s: float | None, second_volume: float, split: float) -> clipmod.Mix | None:
+        second = deps.registry.get(valid_video_id(second_video_id)) if second_video_id else None
+        if second is None and (second_start_s is not None or second_volume != clipmod.DEFAULT_SECOND_VOLUME or split != 0.5):
+            raise MediaError("INVALID_INPUT", "second_start_s, second_volume and split only apply when second_video_id is given", {"fields": [{"field": "second_video_id", "reason": "required for split screen options"}]})
+        if volume == 1.0 and second is None:
+            return None
+        return clipmod.Mix(volume=volume, second=second, second_start_s=second_start_s, second_volume=second_volume, split=split)
     def check_render_input(video_id: str, transcript_id: str | None, captions: bool) -> tuple[dict, dict | None]:
         video = deps.registry.get(valid_video_id(video_id))
         transcript = None
@@ -283,14 +296,14 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             raise MediaError("INVALID_INPUT", "Captions need a transcript. Call transcribe_video first, or pass captions=false.", {"fields": [{"field": "transcript_id", "reason": "required when captions are on"}]})
         return video, transcript
 
-    async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None) -> ClipResult:
+    async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None, mix: clipmod.Mix | None = None) -> ClipResult:
         video, transcript = check_render_input(video_id, transcript_id, captions)
         captions = captions and (transcript is not None or video["info"].get("has_audio", True))
         outcome: dict = {}
         async with anyio.create_task_group() as tg:
             tg.start_soon(progress.heartbeat)
             try:
-                outcome["rec"] = await clipmod.render(s, tc, video, transcript, start_s, end_s, reframe, caption_style or cap.CaptionStyle(), captions, profile, title, progress.report)
+                outcome["rec"] = await clipmod.render(s, tc, video, transcript, start_s, end_s, reframe, caption_style or cap.CaptionStyle(), captions, profile, title, progress.report, mix)
             except Exception as e:  # noqa: BLE001 - re-raised after the group closes
                 outcome["err"] = e
             finally:
@@ -303,7 +316,9 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     @server.tool(description=(
         "Render a vertical 9:16 clip (1080x1920, H.264/AAC) from a time range of a video, with word-highlighted captions burned in and an .srt file written next to it. "
         "reframe: 'auto' follows a face when one is on screen for most of the range, otherwise centre-crops; 'face', 'center' and 'blur' (sharp video over a blurred copy) force a mode. "
-        "Clips must be 1 to 180 seconds. Results are cached by source, range and options. profile 'x' renders 720x1280 for X."
+        "Clips must be 1 to 180 seconds. Results are cached by source, range and options. profile 'x' renders 720x1280 for X. "
+        "Split screen: pass second_video_id (for example gameplay) to stack it below the main video, which keeps its captions at the seam and its sound at full volume; "
+        "split sets the main video's share of the height (default 0.5), second_volume the second sound (default 0.2), second_start_s where to start in it (default: its most active stretch). volume scales the main sound in any layout."
     ))
     async def render_clip(
         video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
@@ -316,5 +331,11 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         caption_style: cap.CaptionStyle | None = None,
         profile: Literal["default", "x"] = "default",
         title: Annotated[str | None, Field(max_length=120)] = None,
+        volume: Annotated[float, Field(ge=0, le=2, description="Loudness of the main video's sound: 1 leaves it as it is, 0 mutes it")] = 1.0,
+        second_video_id: Annotated[str | None, Field(pattern=r"^[0-9a-f]{16}$", description="Split screen: a second video (gameplay, a screen recording) shown below the main one")] = None,
+        second_start_s: Annotated[float | None, Field(ge=0, description="Where in the second video to start. Leave out to use its most active stretch")] = None,
+        second_volume: Annotated[float, Field(ge=0, le=2, description="Loudness of the second video's sound (split screen only)")] = clipmod.DEFAULT_SECOND_VOLUME,
+        split: Annotated[float, Field(ge=0.25, le=0.75, description="Share of the height the main video takes (split screen only)")] = 0.5,
     ) -> ClipResult:
-        return await render_core(Progress(ctx, "rendering"), video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title)
+        mix = build_mix(volume, second_video_id, second_start_s, second_volume, split)
+        return await render_core(Progress(ctx, "rendering"), video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix)
