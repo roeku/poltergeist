@@ -11,6 +11,8 @@ export interface ChannelInfo {
   bannedWords: string[];
   outputShapes: string[];
   accounts: { platform: string; accountId: string; label: string }[];
+  /** Formats this channel uses. Load the skill named format_<slug> for the one the user picks. */
+  formats?: { slug: string; name: string }[];
 }
 const TTL_MS = 30_000;
 const cache = new Map<string, { at: number; value: ChannelInfo | null }>();

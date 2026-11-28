@@ -226,6 +226,40 @@ export const jobs = pgTable(
   (t) => [index('idx_jobs_user').on(t.userId, t.updatedAt)],
 );
 
+// ----- Formats (design 15.5, Req 28.8): a named way of making a video, with the owners' instructions for the agent.
+export const FORMAT_ASPECTS = ['9:16', '16:9', '1:1'] as const;
+export type FormatAspect = (typeof FORMAT_ASPECTS)[number];
+export const FORMAT_TEMPLATES = ['split_screen'] as const;
+export type FormatTemplate = (typeof FORMAT_TEMPLATES)[number];
+export const format = pgTable(
+  'format',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    instructions: text('instructions').notNull().default(''),
+    aspect: text('aspect', { enum: FORMAT_ASPECTS }).notNull().default('9:16'),
+    minLengthS: integer('min_length_s').notNull().default(15),
+    maxLengthS: integer('max_length_s').notNull().default(60),
+    captions: boolean('captions').notNull().default(true),
+    template: text('template', { enum: FORMAT_TEMPLATES }),
+    /** Ships with Poltergeist: its instructions are refreshed from code and cannot be edited or deleted. */
+    builtin: boolean('builtin').notNull().default(false),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('idx_format_workspace_slug').on(t.workspaceId, t.slug)],
+);
+export const channelFormat = pgTable(
+  'channel_format',
+  {
+    channelId: text('channel_id').notNull().references(() => channel.id, { onDelete: 'cascade' }),
+    formatId: text('format_id').notNull().references(() => format.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.formatId] })],
+);
 // ----- Library (design 15.5, Req 28.7): every upload, import and render in a workspace, shared by all its channels.
 export const ASSET_KINDS = ['video', 'audio', 'image', 'render', 'other'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -264,7 +298,7 @@ export const hostAlert = pgTable('host_alert', {
   lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, asset, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, asset, format, channelFormat, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

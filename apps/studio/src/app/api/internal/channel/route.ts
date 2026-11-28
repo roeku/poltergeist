@@ -1,4 +1,5 @@
 import { getChannel } from '@/lib/channels';
+import { formatsOfChannel } from '@/lib/formats';
 import { jsonError, jsonOk } from '@/lib/security/http';
 import { requireInternal } from '@/lib/security/internal';
 import { membership, WORKSPACE_ID_RE } from '@/lib/workspaces';
@@ -10,5 +11,5 @@ export async function GET(req: Request): Promise<Response> {
   const id = new URL(req.url).searchParams.get('id') ?? '';
   if (!WORKSPACE_ID_RE.test(workspaceId) || !(await membership(caller.userId, workspaceId))) return jsonError(403, 'FORBIDDEN', 'Not a member of that workspace.');
   const ch = await getChannel(workspaceId, id);
-  return ch ? jsonOk({ channel: ch }) : jsonError(404, 'NOT_FOUND', 'Unknown channel.');
+  return ch ? jsonOk({ channel: { ...ch, formats: await formatsOfChannel(workspaceId, ch.id) } }) : jsonError(404, 'NOT_FOUND', 'Unknown channel.');
 }

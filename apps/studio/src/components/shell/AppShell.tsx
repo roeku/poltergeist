@@ -1,5 +1,5 @@
 'use client';
-import { Activity, Cable, Library, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Tv, Users } from 'lucide-react';
+import { Activity, Cable, LayoutTemplate, Library, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Tv, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -30,6 +30,7 @@ const NAV = [
   { href: '/', label: 'Studio', icon: MessagesSquare },
   { href: '/channels', label: 'Channels', icon: Tv },
   { href: '/library', label: 'Library', icon: Library },
+  { href: '/formats', label: 'Formats', icon: LayoutTemplate },
   { href: '/connections', label: 'Connections', icon: Cable },
   { href: '/workspace', label: 'Workspace', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings2 },

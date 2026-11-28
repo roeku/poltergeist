@@ -339,10 +339,10 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 29.2_
   - [x] 39.4 Instagram and Facebook Pages Reels publisher and connect flow; `docs/platform-setup/meta.md`.
     - _Requirements: 29.2_
-- [ ] 40. Library and formats
+- [x] 40. Library and formats
   - [x] 40.1 `asset` table, registration on upload, import and render, library panel, `search_library` tool.
     - _Requirements: 28.7_
-  - [ ] 40.2 `format` and `channel_format`, formats page, formats as dynamic skills, `scripts/import-formats.mjs` for `formats-inbox/`.
+  - [x] 40.2 `format` and `channel_format`, formats page, formats as dynamic skills, `scripts/import-formats.mjs` for `formats-inbox/`.
     - _Requirements: 28.8_
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
 - [ ] 33. Clip_Spec and rendering
