@@ -7,6 +7,7 @@ import { Markdown } from '@/lib/client/markdown';
 import type { PoltergeistDataParts, PoltergeistUIMessage } from '@/lib/ui-types';
 import { ClipCard } from '../cards/ClipCard';
 import { DraftCard } from '../cards/DraftCard';
+import { ChoiceCard } from '../cards/ChoiceCard';
 import { HookCard } from '../cards/HookCard';
 import { PostCard } from '../cards/PostCard';
 import { SeanceCard } from '../cards/SeanceCard';
@@ -58,8 +59,10 @@ function ServerNotice({ data }: { data: PoltergeistDataParts['serverStatus'] }) 
   );
 }
 
-function DataPart({ part }: { part: Part }) {
+function DataPart({ part, open }: { part: Part; open: boolean }) {
   switch (part.type) {
+    case 'data-choiceCard':
+      return <ChoiceCard data={part.data} open={open} />;
     case 'data-hookCard':
       return <HookCard data={part.data} />;
     case 'data-clipCard':
@@ -77,7 +80,8 @@ function DataPart({ part }: { part: Part }) {
   }
 }
 
-export function MessageView({ message, progress, live }: { message: PoltergeistUIMessage; progress: Record<string, Progress>; live: boolean }) {
+/** `open` is true only for the newest message while nothing is running, which is when a choice can still be answered. */
+export function MessageView({ message, progress, live, open = false }: { message: PoltergeistUIMessage; progress: Record<string, Progress>; live: boolean; open?: boolean }) {
   if (message.role === 'user') {
     const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
     return (
@@ -106,7 +110,7 @@ export function MessageView({ message, progress, live }: { message: PoltergeistU
           ) : b.kind === 'text' ? (
             <div key={b.key} className="text-foreground/95"><Markdown text={b.text} /></div>
           ) : (
-            <DataPart key={b.key} part={b.part} />
+            <DataPart key={b.key} part={b.part} open={open} />
           ),
         )}
       </MessageContent>

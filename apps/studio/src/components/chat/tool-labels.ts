@@ -18,6 +18,7 @@ export const TOOL_LABELS: Record<string, ToolLabel> = {
   analyze_signals: L(Waves, 'Reading loudness, pace, cuts and faces', 'Read the signals'),
   get_signal_window: L(Radar, 'Studying a moment closely', 'Studied a moment'),
   get_transcript_segment: L(BookOpenText, 'Reading the transcript', 'Read the transcript'),
+  offer_choices: L(ListChecks, 'Asking you to choose', 'Asked you to choose'),
   propose_hooks: L(Sparkles, 'Checking hooks against the transcript', 'Checked the hooks'),
   render_clip: L(Clapperboard, 'Rendering a vertical clip', 'Rendered a clip'),
   connection_status: L(Radar, 'Checking connected accounts', 'Checked connected accounts'),

@@ -234,7 +234,7 @@ export function ChatApp({
     sessionStorage.removeItem(pendingKey(chatId));
     send(text);
   }, [chatId, llmReady, initialEvents.length, send]);
-  const actions = useMemo(() => ({ busy: resuming || !llmReady, send, prefill }), [resuming, llmReady, send, prefill]);
+  const actions = useMemo(() => ({ busy: resuming || !llmReady, readOnly: llmBlocked === 'READ_ONLY', send, prefill }), [resuming, llmReady, llmBlocked, send, prefill]);
   const last = messages.at(-1);
 
   return (
@@ -252,7 +252,7 @@ export function ChatApp({
                   <MessageScrollerContent aria-busy={busy} className="mx-auto w-full max-w-3xl gap-7 px-4 pt-8 pb-10 sm:px-6">
                     {messages.map((m) => (
                       <MessageScrollerItem key={m.id} messageId={m.id} scrollAnchor={m.role === 'user'}>
-                        <MessageView message={m} progress={progress} live={busy && m === last} />
+                        <MessageView message={m} progress={progress} live={busy && m === last} open={!busy && m === last} />
                       </MessageScrollerItem>
                     ))}
                     {busy && last?.role === 'user' && (

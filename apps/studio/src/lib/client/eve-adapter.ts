@@ -11,6 +11,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CardPart } from '@/lib/agent/cards';
+import { choicesFrom } from '@/lib/agent/choices';
 import type { PoltergeistDataParts, PoltergeistUIMessage } from '@/lib/ui-types';
 
 type Progress = PoltergeistDataParts['toolProgress'];
@@ -70,7 +71,11 @@ export function adaptMessages(messages: EveMessageLike[], cards: Map<string, Car
     for (const p of m.parts) {
       if (p.type === 'text' && typeof p.text === 'string') parts.push({ type: 'text', text: p.text });
       else if (p.type === 'reasoning' && typeof p.text === 'string') parts.push({ type: 'reasoning', text: p.text, state: 'done' });
-      else if (isTool(p) && isVisibleTool(p)) {
+      else if (isTool(p) && bareName(p.name) === 'offer_choices') {
+        // Buttons come from the call's own input, the moment it is known; there is no step to show for it.
+        const c = choicesFrom(p.input);
+        if (c) parts.push({ type: 'data-choiceCard', id: `choices-${p.callId}`, data: { callId: p.callId, ...c } } as unknown as PoltergeistUIMessage['parts'][number]);
+      } else if (isTool(p) && isVisibleTool(p)) {
         const { state, done } = toolState(p.state);
         const live = jobProgress(p);
         if (live) progress[p.callId] = live;

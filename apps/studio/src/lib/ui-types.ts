@@ -112,6 +112,11 @@ export const dataSchemas = {
     recommendations: z.array(z.object({ text: z.string(), reason: z.string().nullable() })),
     caveats: z.array(z.string()),
   }),
+  choiceCard: z.object({
+    callId: z.string(),
+    question: z.string(),
+    options: z.array(z.string()),
+  }),
   serverStatus: z.object({
     server: z.string(),
     state: z.enum(SERVER_STATES),
