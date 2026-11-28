@@ -153,6 +153,21 @@ class ClipResult(Out):
     split: float | None = None
 
 
+class ImportedFile(Out):
+    name: str
+    size_bytes: int
+    modified: int
+    status: Literal["ready", "still_copying", "too_large"]
+
+
+class ImportList(Out):
+    type: Literal["import_list"] = "import_list"
+    folder: str
+    files: list[ImportedFile]
+    skipped_links: int
+    max_bytes: int
+
+
 class WaveformPeaks(Out):
     type: Literal["waveform_peaks"] = "waveform_peaks"
     video_id: str

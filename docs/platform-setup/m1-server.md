@@ -83,3 +83,16 @@ vercel deploy --prod --scope mainichi --yes
 - **Logs:** `~/Library/Logs/poltergeist/<server>.log`
 - **Restart one server:** `launchctl kickstart -k gui/$(id -u)/digital.mainichi.poltergeist.media`
 - **Stop everything:** `for s in media social social-studio analytics; do launchctl bootout gui/$(id -u)/digital.mainichi.poltergeist.$s; done`
+
+## Import folder: bringing in big files or files from other tools
+Each workspace has an `imports/` folder in the server data folder. Put a video there and tell the agent "import my file". The agent runs `list_imports` and `import_file`. Poltergeist only reads this folder. It never downloads anything into it, and it never downloads from YouTube. If you want a video from a link, download it yourself with your own tools and drop the file here.
+
+1. Find the folder. In the Studio chat, ask "where is my imports folder?". The agent answers with the path. By default it is `~/poltergeist-data/workspaces/<workspace id>/imports` (or `<your --data folder>/workspaces/<workspace id>/imports`). You can also look in Finder: the `workspaces` folder has one folder per workspace, and each has an `imports` folder.
+2. Put the file in it, with one of these:
+   - **Finder, on the M1:** press Cmd+Shift+G in Finder, paste the folder path, press Enter, and drag the file in.
+   - **scp, from another Mac:** `scp ~/Movies/podcast.mov <user>@<m1 name>.local:"<folder path>/"`. Use the Tailscale name if you are away from home: `<user>@<m1 name>.<tailnet>.ts.net`.
+   - **AirDrop:** AirDrop saves to `~/Downloads` on the M1 by default. Open Finder, go to Downloads, and move the file into the imports folder. (Or: Finder → AirDrop → "Allow me to be discovered by" → Everyone for 10 minutes, send, then move the file.)
+3. Wait until the copy finishes. A file changed in the last 15 seconds is shown as `still_copying` and is refused.
+4. Tell the agent "import podcast.mov".
+
+Rules the server enforces: video file types only (mp4, mov, mkv, webm, avi, m4v, mpg, mts), names starting with `.` and half-downloaded files (`.part`, `.crdownload`, `.download`, `.tmp`, `.partial`, `.aria2`) are ignored, folders are read two levels deep, a link that leads outside the folder is ignored, and files over 8 GB are refused. Change the limit with `POLTERGEIST_IMPORT_MAX_BYTES` (bytes) in `.env.local`, then run `bash scripts/m1/update.sh`.

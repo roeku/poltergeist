@@ -6,7 +6,7 @@
  * which is never given to the model (Req 10.3, 10.4, 10.12).
  */
 export const AGENT_TOOLS = {
-  media: ['media_health', 'inspect_video', 'transcribe_video', 'get_transcript_segment', 'analyze_signals', 'get_signal_window', 'render_clip', 'ingest_upload'],
+  media: ['media_health', 'inspect_video', 'transcribe_video', 'get_transcript_segment', 'analyze_signals', 'get_signal_window', 'render_clip', 'ingest_upload', 'list_imports', 'import_file'],
   social: ['connection_status', 'create_draft', 'update_draft', 'get_draft', 'list_drafts', 'publish_draft'],
   analytics: ['fetch_metrics', 'get_post_timeseries', 'compare_posts', 'log_clip_features', 'save_seance', 'get_seance', 'list_seances'],
 } as const satisfies Record<string, readonly string[]>;

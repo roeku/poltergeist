@@ -59,6 +59,7 @@ def user_settings(base_env: dict[str, str], user: str) -> Settings:
             old.rename(data)
     uploads = data / "uploads"
     uploads.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (data / "imports").mkdir(parents=True, exist_ok=True, mode=0o700)
     roots = [str(uploads)]
     fixtures = base_env.get("POLTERGEIST_FIXTURES_DIR") or str(Path.cwd() / "fixtures")
     if Path(fixtures).is_dir():

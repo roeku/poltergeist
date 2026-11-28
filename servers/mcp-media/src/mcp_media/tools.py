@@ -9,13 +9,14 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import Field
 
-from mcp_media import extras, ingest, jobs, transcribe
+from mcp_media import extras, imports, ingest, jobs, transcribe
 from mcp_media.cache import read_json
 from mcp_media.errors import MediaError
 from mcp_media.models import (
     ClipResult,
     FfmpegHealth,
     Frame,
+    ImportList,
     Job,
     MediaHealth,
     SignalAnalysis,
@@ -78,6 +79,15 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     async def ingest_upload(blob_url: Annotated[str, Field(min_length=10, max_length=2048, description="The https upload URL")]) -> VideoInfo:
         return await extras.ingest_upload(s, tc, deps.registry, blob_url)
 
+    @server.tool(description=(
+        "List the video files in this workspace's imports folder on the server: files the owner put there themselves (Finder, scp, AirDrop, a downloader they run). "
+        "Each has a status: ready, still_copying or too_large. Returns the folder path to tell the user where to drop files. Poltergeist never downloads anything into it."
+    ))
+    def list_imports() -> ImportList:
+        return ImportList(**imports.list_imports(s))
+    @server.tool(description="Bring a file from the imports folder in: inspects it like inspect_video and returns a video_id. Pass the name exactly as list_imports shows it.")
+    def import_file(name: Annotated[str, Field(min_length=1, max_length=300, description="A file name from list_imports")]) -> VideoInfo:
+        return imports.import_file(s, tc, deps.registry, name)
     @server.tool(description="Waveform peaks (0 to 1) for a whole video, for the range editor. Cached by file content and sample count.")
     async def get_waveform_peaks(
         video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],

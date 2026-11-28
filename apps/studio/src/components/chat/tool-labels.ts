@@ -13,6 +13,8 @@ const L = (icon: LucideIcon, running: string, done: string): ToolLabel => ({ ico
 export const TOOL_LABELS: Record<string, ToolLabel> = {
   media_health: L(Stethoscope, 'Checking the studio’s instruments', 'Checked the studio’s instruments'),
   ingest_upload: L(FileSearch, 'Fetching the upload', 'Fetched the upload'),
+  list_imports: L(FileSearch, 'Looking in the imports folder', 'Looked in the imports folder'),
+  import_file: L(FileSearch, 'Importing the file', 'Imported the file'),
   inspect_video: L(FileSearch, 'Examining the video', 'Examined the video'),
   transcribe_video: L(AudioLines, 'Transcribing every word', 'Transcribed the video'),
   analyze_signals: L(Waves, 'Reading loudness, pace, cuts and faces', 'Read the signals'),
@@ -44,6 +46,7 @@ const t = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).pad
 export function detailFor(tool: string, input: unknown): string | undefined {
   if (!isObj(input)) return undefined;
   if (typeof input.start_s === 'number' && typeof input.end_s === 'number') return `${t(input.start_s)}–${t(input.end_s)}`;
+  if (tool === 'import_file' && typeof input.name === 'string') return input.name;
   if (tool === 'inspect_video' && typeof input.path === 'string') return input.path.split('/').pop();
   if (tool === 'create_draft' && typeof input.platform === 'string') return input.platform === 'x' ? 'for X' : 'for YouTube Shorts';
   if (tool === 'transcribe_video' && typeof input.model_size === 'string') return `${input.model_size} model`;
