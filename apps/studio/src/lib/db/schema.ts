@@ -288,6 +288,29 @@ export const asset = pgTable(
   },
   (t) => [uniqueIndex('idx_asset_workspace_ref').on(t.workspaceId, t.kind, t.mediaRef), index('idx_asset_workspace_created').on(t.workspaceId, t.createdAt)],
 );
+// ----- Email notifications (item 13). A row in notification_optout means the user turned that kind off.
+export const NOTIFY_KINDS = ['draft_waiting', 'schedule_failed', 'account_reconnect'] as const;
+export type NotifyKind = (typeof NOTIFY_KINDS)[number];
+export const notificationOptout = pgTable(
+  'notification_optout',
+  {
+    userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: NOTIFY_KINDS }).notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
+/** What was already announced, so each draft, failure or broken account is emailed once. */
+export const notificationSent = pgTable(
+  'notification_sent',
+  {
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: NOTIFY_KINDS }).notNull(),
+    ref: text('ref').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.kind, t.ref] })],
+);
 // ----- Server host alerts (item 8). One row, id 'host': whether the last check found the servers down, and when the owners were last emailed.
 export const hostAlert = pgTable('host_alert', {
   id: text('id').primaryKey(),
@@ -298,7 +321,7 @@ export const hostAlert = pgTable('host_alert', {
   lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, asset, format, channelFormat, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, notificationOptout, notificationSent, asset, format, channelFormat, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

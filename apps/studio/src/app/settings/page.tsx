@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Page, PageHeader, Panel } from '@/components/page/PageHeader';
 import { ModelSetup } from '@/components/setup/ModelSetup';
+import { NotificationSettings } from '@/components/settings/NotificationSettings';
+import { emailConfigured } from '@/lib/email';
 import { Button } from '@/components/ui/button';
 import { setupState } from '@/lib/setup-state';
 
@@ -32,6 +34,9 @@ export default async function SettingsPage() {
       )}
       <Panel title="Language model" description="Saving sends one small request that asks the model to call a tool.">
         <ModelSetup initial={v} providers={s.providers} secretKeyMissing={s.secretKeyMissing} />
+      </Panel>
+      <Panel title="Email" description={`Mails go to ${viewer.email}.`}>
+        <NotificationSettings emailOn={emailConfigured()} />
       </Panel>
     </Page>
   );
