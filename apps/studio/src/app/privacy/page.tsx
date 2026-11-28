@@ -44,6 +44,8 @@ export default function PrivacyPage() {
         <li>
           <strong>YouTube:</strong> Poltergeist uses YouTube API Services. By connecting a YouTube channel you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and Google&apos;s use of data is described in the{' '}
           <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. You can revoke Poltergeist&apos;s access at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
+          Poltergeist&apos;s use and transfer to any other app of information received from Google APIs will adhere to the{' '}
+          <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.
         </li>
         <li><strong>TikTok:</strong> we use your TikTok display name and avatar to show which account is connected, and the Content Posting API to publish videos you approve. You can revoke access in TikTok&apos;s settings under Security, Manage app permissions.</li>
         <li><strong>Instagram and Facebook:</strong> we use the Instagram and Facebook APIs to publish Reels you approve to professional accounts and Pages you connect, and to read their insights. You can remove Poltergeist in your Meta account&apos;s Business Integrations settings.</li>
