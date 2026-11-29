@@ -98,6 +98,19 @@ if ! has BLOB_READ_WRITE_TOKEN; then
   ask_secret BLOB_READ_WRITE_TOKEN "Vercel Blob read-write token, starts with vercel_blob_rw_ (Vercel → Storage → poltergeist-uploads → .env.local tab)"
 fi
 
+# bootout returns before launchd has removed the job; bootstrapping too early fails with "5: Input/output error".
+# Wait until the job is gone, then bootstrap, retrying a few times.
+load_job() {
+  local label="$1" plist="$2" dom
+  dom="gui/$(id -u)"
+  launchctl bootout "$dom/$label" 2>/dev/null || true
+  for _ in $(seq 1 30); do launchctl print "$dom/$label" >/dev/null 2>&1 || break; sleep 0.5; done
+  for attempt in 1 2 3 4 5; do
+    if launchctl bootstrap "$dom" "$plist" 2>/dev/null; then return 0; fi
+    sleep "$attempt"
+  done
+  echo "Could not start $label. Details: launchctl bootstrap $dom $plist"; launchctl bootstrap "$dom" "$plist"
+}
 step "4/8 launchd services"
 mkdir -p "$LOG_DIR" "$AGENTS_DIR"
 NODE_BIN="$(command -v node)"
@@ -124,8 +137,7 @@ for s in "${SERVERS[@]}"; do
 </dict>
 </plist>
 PLIST
-  launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$plist"
+  load_job "$label" "$plist"
   echo "started $label"
 done
 
