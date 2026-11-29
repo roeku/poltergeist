@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
   // A sign-in response carries a one-time code in the address. Keep those requests out of the dev server's log.
   logging: { incomingRequests: { ignore: [/[?&](code|state)=/] } },
   // Native or WebAssembly modules, never bundled.
+  transpilePackages: ['@poltergeist/clip-spec'],
   serverExternalPackages: ['better-sqlite3', '@electric-sql/pglite'],
   turbopack: {
     rules: {

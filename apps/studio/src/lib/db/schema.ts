@@ -260,6 +260,34 @@ export const channelFormat = pgTable(
   },
   (t) => [primaryKey({ columns: [t.channelId, t.formatId] })],
 );
+// ----- Brand kit (item 1): one per channel. Files (logo, fonts) are kept per workspace; the kit points at them by id.
+export const brandKit = pgTable('brand_kit', {
+  channelId: text('channel_id').primaryKey().references(() => channel.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  kit: jsonb('kit').notNull(),
+  updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+export const BRAND_FILE_KINDS = ['logo', 'font'] as const;
+export type BrandFileKind = (typeof BRAND_FILE_KINDS)[number];
+export const brandFile = pgTable(
+  'brand_file',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+    channelId: text('channel_id').notNull().references(() => channel.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: BRAND_FILE_KINDS }).notNull(),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    /** Where the bytes are: a private Blob URL (hosted) or a path in the local data folder. Never shown to the model or the browser. */
+    storageRef: text('storage_ref').notNull(),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('idx_brand_file_channel').on(t.workspaceId, t.channelId)],
+);
 // ----- Library (design 15.5, Req 28.7): every upload, import and render in a workspace, shared by all its channels.
 export const ASSET_KINDS = ['video', 'audio', 'image', 'render', 'other'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -321,7 +349,7 @@ export const hostAlert = pgTable('host_alert', {
   lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
-export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, notificationOptout, notificationSent, asset, format, channelFormat, chat, chatEvent, userSettings, clipSpecs, jobs };
+export const schema = { user, session, account, verification, workspace, workspaceMember, invitation, channel, channelAccount, scheduledPost, hostAlert, notificationOptout, notificationSent, asset, brandKit, brandFile, format, channelFormat, chat, chatEvent, userSettings, clipSpecs, jobs };
 export type Chat = typeof chat.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type ClipSpecRow = typeof clipSpecs.$inferSelect;

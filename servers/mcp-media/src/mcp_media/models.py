@@ -151,8 +151,7 @@ class ClipResult(Out):
     volume: float = 1.0
     second_volume: float | None = None
     split: float | None = None
-
-
+    brand: list[str] | None = None
 class LibraryVideo(Out):
     video_id: str
     filename: str

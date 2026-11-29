@@ -343,6 +343,9 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 28.7_
   - [x] 40.2 `format` and `channel_format`, formats page, formats as dynamic skills, `scripts/import-formats.mjs` for `formats-inbox/`.
     - _Requirements: 28.8_
+- [x] 41. Brand kit per channel
+  - [x] 41.1 `brand_kit` and `brand_file` tables (migration 0008), `@poltergeist/clip-spec/brand` schema, owner-only routes `/api/channels/:id/brand` and `/brand/files`, editor on the channel page, `get_channel` exposes the kit (names and settings only).
+  - [x] 41.2 The ffmpeg render applies the kit (caption font, outline or box, colours, spoken-word highlight, logo, intro and outro) and the Clip_Spec generator takes font and logo; `render_clip` in a channel uses the kit unless `brand: "none"`.
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
 - [ ] 33. Clip_Spec and rendering
   - [x] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.

@@ -8,14 +8,22 @@
  * script files are GSAP (copied next to index.html) and that inline script: no network, no external fonts.
  */
 import { captionGroups, checkSpec, clipSpecSchema, type ClipSpec } from './index.ts';
+import { LOGO_POSITIONS, SAFE_FONTS, type LogoPosition } from './brand.ts';
 
 export interface ComposeAssets {
   /** The footage: a relative path inside the project (render) or a same-origin path (preview). */
   video: string;
   /** Where GSAP is served from, relative to index.html. The caller copies `gsap/dist/gsap.min.js` there. */
   gsap?: string;
+  brand?: ComposeBrand;
 }
 
+/** Brand kit parts the composition can show. `fontFile` is a project-relative path to an uploaded font the renderer copied in. */
+export interface ComposeBrand {
+  captionFont?: string;
+  fontFile?: string;
+  logo?: { src: string; position: LogoPosition; opacity: number; widthPct: number };
+}
 export interface Composition {
   files: Record<string, string>;
   durationS: number;
@@ -31,6 +39,7 @@ export const safeJson = (v: unknown) =>
     .replace(/&/g, '\\u0026')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
+const FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/;
 const n = (x: number, d = 3) => Number(x.toFixed(d));
 
 function checkAsset(p: string, what: string): string {
@@ -58,6 +67,14 @@ export function toComposition(input: ClipSpec, assets: ComposeAssets): Compositi
   const D = n(spec.range.endS - spec.range.startS);
   const W = spec.output.width;
   const H = spec.output.height;
+  const brand = assets.brand;
+  const family = brand?.captionFont ?? 'system-ui';
+  // A family is either on the safe list or one the caller declared together with its font file; nothing else reaches the CSS.
+  if (brand?.captionFont && !(SAFE_FONTS as readonly string[]).includes(brand.captionFont) && !(brand.fontFile && FAMILY_RE.test(brand.captionFont))) throw new Error('captionFont must be a safe font or come with an uploaded font file');
+  if (brand?.captionFont && !FAMILY_RE.test(brand.captionFont)) throw new Error('captionFont has unusual characters');
+  const fontFile = brand?.fontFile ? checkAsset(brand.fontFile, 'fontFile') : null;
+  const logo = brand?.logo ? { ...brand.logo, src: checkAsset(brand.logo.src, 'logo') } : null;
+  if (logo && !(LOGO_POSITIONS as readonly string[]).includes(logo.position)) throw new Error('unknown logo position');
   const crops = cropTrack(spec);
   const blur = spec.reframe.mode === 'blur';
   const groups = spec.captions.enabled ? captionGroups(spec).filter((g) => g.end > 0 && g.start < D) : [];
@@ -86,7 +103,8 @@ export function toComposition(input: ClipSpec, assets: ComposeAssets): Compositi
     <script src="${escAttr(gsap)}"></script>
     <style>
       body { margin: 0; background: #000; }
-      #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+${fontFile ? `      @font-face { font-family: "${family}"; src: url("${escAttr(fontFile)}"); }\n` : ''}      #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "${family}", system-ui, sans-serif; }
+      #logo { position: absolute; margin: 0; ${logo ? `width: ${n(logo.widthPct, 2)}%; opacity: ${n(Math.min(1, Math.max(0.1, logo.opacity)), 2)}; ${logo.position.endsWith('left') ? 'left: 48px;' : 'right: 48px;'} ${logo.position.startsWith('top') ? 'top: 140px;' : 'bottom: 420px;'}` : ''} }
       #frame { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; overflow: hidden; }
       #move { position: absolute; left: 0; top: 0; }
       #footage, #backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; }
@@ -103,7 +121,7 @@ export function toComposition(input: ClipSpec, assets: ComposeAssets): Compositi
 ${blur ? `      <div id="backdrop-wrap"><video id="backdrop" src="${escAttr(video)}" muted playsinline data-start="0" data-duration="${D}" data-media-start="${n(spec.range.startS)}" data-track-index="0"></video></div>\n` : ''}      <div id="frame"><div id="move" data-layout-allow-overflow><video id="footage" src="${escAttr(video)}" playsinline data-has-audio="true" data-volume="1" data-start="0" data-duration="${D}" data-media-start="${n(spec.range.startS)}" data-track-index="1"></video></div></div>
 ${capShells}
 ${ovShells}
-    </div>
+${logo ? `      <img id="logo" src="${escAttr(logo.src)}" alt="" data-layout-ignore />\n` : ''}    </div>
     <script type="application/json" id="clip-data">${safeJson(data)}</script>
     <script>
       (function () {

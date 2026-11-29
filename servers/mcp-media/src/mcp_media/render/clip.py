@@ -15,6 +15,7 @@ from mcp_media.cache import SCHEMA_VERSION, atomic_write_bytes, atomic_write_jso
 from mcp_media.errors import MediaError
 from mcp_media.ffmpeg import FfmpegFailed, Toolchain, probe, run_ffmpeg
 from mcp_media.redact import display_path
+from mcp_media.render import brand as brandmod
 from mcp_media.render import captions, gameplay, reframe
 from mcp_media.settings import Settings
 from mcp_media.signals import faces, tracking
@@ -47,13 +48,18 @@ def _vol(v: float) -> str:
     return f"{v:.3f}".rstrip("0").rstrip(".") or "0"
 
 
-def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end: float, reframe_req: str, style: captions.CaptionStyle, burn: bool, profile: str, mix: Mix | None = None) -> str:
+def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end: float, reframe_req: str, style: captions.CaptionStyle, burn: bool, profile: str, mix: Mix | None = None, brand: brandmod.Brand | None = None) -> str:
     base = {
         "v": SCHEMA_VERSION, "r": RENDER_VERSION, "sha": video["sha256"], "tr": transcript_id, "s": round(start, 3), "e": round(end, 3),
-        "reframe": reframe_req, "style": style.model_dump(), "burn": burn, "profile": profile,
+        "reframe": reframe_req, "style": style.key_dict(), "burn": burn, "profile": profile,
     }
     fp = mix.fingerprint() if mix else None
-    return canonical_hash({**base, "mix": fp} if fp else base)
+    if fp:
+        base = {**base, "mix": fp}
+    bp = brandmod.key_part(brand)
+    if bp:
+        base = {**base, "brand": bp}
+    return canonical_hash(base)
 
 
 def validate_range(start: float, end: float, duration: float) -> tuple[float, float]:
@@ -108,10 +114,15 @@ async def render(
     title: str | None,
     on_progress: Progress | None = None,
     mix: Mix | None = None,
+    brand: brandmod.Brand | None = None,
 ) -> dict[str, Any]:
     info = video["info"]
     start, end = validate_range(start, end, float(info["duration_s"]))
     duration = end - start
+    intro_s = min(brandmod.MAX_BRAND_CLIP_S, float(brand.intro["info"]["duration_s"])) if brand and brand.intro else 0.0
+    outro_s = min(brandmod.MAX_BRAND_CLIP_S, float(brand.outro["info"]["duration_s"])) if brand and brand.outro else 0.0
+    if duration + intro_s + outro_s > MAX_CLIP_S:
+        raise MediaError("INVALID_RANGE", f"With the intro and outro this clip would be {duration + intro_s + outro_s:.0f}s, over the {MAX_CLIP_S:g}s limit. Pick a shorter moment.", {"clip_s": round(duration, 3), "intro_s": intro_s, "outro_s": outro_s})
     second = mix.second if mix else None
     if second is not None:
         s_len = float(second["info"]["duration_s"])
@@ -126,7 +137,7 @@ async def render(
     else:
         tc.require_ffmpeg()
     tid = transcript["transcript_id"] if transcript else None
-    key = clip_key(video, tid, start, end, reframe_req, style, burn_captions, profile, mix)
+    key = clip_key(video, tid, start, end, reframe_req, style, burn_captions, profile, mix, brand)
     clip_id = key[:16]
     out_dir = settings.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -194,6 +205,13 @@ async def render(
                 args += ["-vf", reframe.simple_chain(reframe.center_chain(target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
             if mix is not None and mix.volume != 1.0:
                 args += ["-af", f"volume={_vol(mix.volume)}"]
+        if brand is not None and subs and brand.font_path is not None:
+            fonts = tmp_dir / "fonts"
+            fonts.mkdir()
+            shutil.copyfile(brand.font_path, fonts / ("brand" + brand.font_path.suffix))
+            args = [brandmod.with_fonts_dir(a) if "ass=filename" in a else a for a in args]
+        if brand is not None and brand.logo_path is not None and brand.logo is not None:
+            args = _add_logo_to_args(args, brand, duration, target.width)
         args += ["-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
         if profile == "x":
             args += ["-profile:v", "high", "-level", "4.1"]
@@ -209,9 +227,18 @@ async def render(
         a = next((s for s in out_info["streams"] if s["codec_type"] == "audio"), None)
         if not v or (v["width"], v["height"]) != (target.width, target.height) or not a:
             raise MediaError("RENDER_FAILED", "The rendered file did not have the expected size or an audio track", {"got": [v and v.get("width"), v and v.get("height")], "audio": a is not None})
+        if brand is not None and (brand.intro or brand.outro):
+            joined = out_dir / f"clip_{clip_id}.joined.tmp.mp4"
+            try:
+                await _join(tc, brand, tmp_out, out_info, joined, target, intro_s + duration + outro_s, on_progress)
+                os.replace(joined, tmp_out)
+            finally:
+                joined.unlink(missing_ok=True)
+            out_info = await anyio.to_thread.run_sync(probe, tc, tmp_out)
+            note = (note + " " if note else "") + f"Intro and outro from the brand kit are added ({intro_s:.1f}s and {outro_s:.1f}s)."
         os.replace(tmp_out, final)
         if burn_captions:
-            atomic_write_bytes(srt_path, captions.to_srt(cues, duration).encode("utf-8"))
+            atomic_write_bytes(srt_path, captions.to_srt(cues, duration, offset_s=intro_s).encode("utf-8"))
         result = {
             "clip_id": f"clip_{clip_id}", "video_id": video["video_id"], "transcript_id": tid, "path": str(final),
             "srt_path": str(srt_path) if burn_captions else None, "duration_s": round(float(out_info["format"]["duration"]), 3),
@@ -224,6 +251,7 @@ async def render(
             "volume": mix.volume if mix else 1.0,
             "second_volume": mix.second_volume if second is not None and mix else None,
             "split": mix.split if second is not None and mix else None,
+            "brand": sorted(brandmod.key_part(brand) or {}) or None,
         }
         atomic_write_json(meta_path, result)
         return {**result, "title": title, "cached": False}
@@ -266,3 +294,37 @@ def _band(cb: Progress, lo: float, hi: float) -> Progress:
 
 
 __all__ = ["Mix", "render", "validate_range", "clip_key", "display_path", "json"]
+
+def _add_logo_to_args(args: list[str], brand: brandmod.Brand, duration: float, width: int) -> list[str]:
+    """Adds the logo as a looping image input and puts it over the picture. A plain -vf chain becomes a filter_complex first."""
+    assert brand.logo_path is not None
+    out = list(args)
+    n_inputs = out.count("-i")
+    if "-vf" in out:
+        i = out.index("-vf")
+        chain = out[i + 1]
+        out[i : i + 2] = ["-filter_complex", f"[0:v]{chain}[v]"]
+        j = out.index("-map")  # the first -map is the video
+        if out[j + 1] == "0:v:0":
+            out[j + 1] = "[v]"
+    i = out.index("-filter_complex")
+    out[i + 1] = brandmod.add_logo(out[i + 1], n_inputs, brand, width)
+    out[i:i] = ["-loop", "1", "-t", f"{duration:.3f}", "-i", str(brand.logo_path)]
+    return out
+async def _join(tc: Toolchain, brand: brandmod.Brand, main: Path, main_info: dict[str, Any], dest: Path, t: reframe.Target, total_s: float, on_progress: Progress | None) -> None:
+    from mcp_media.ffmpeg import parse_fraction
+    parts: list[tuple[Path, dict[str, Any] | None, bool]] = []
+    if brand.intro:
+        parts.append((Path(brand.intro["path"]), brand.intro, bool(brand.intro["info"].get("has_audio", True))))
+    parts.append((main, None, True))
+    if brand.outro:
+        parts.append((Path(brand.outro["path"]), brand.outro, bool(brand.outro["info"].get("has_audio", True))))
+    v = next((s for s in main_info["streams"] if s["codec_type"] == "video"), {})
+    fps = 60.0 if (parse_fraction(v.get("avg_frame_rate")) or 30.0) > 45 else 30.0
+    inputs, graph = brandmod.concat_args(parts, t.width, t.height, fps)
+    args = [*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
+    args += ["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", str(dest)]
+    try:
+        await run_ffmpeg(tc, args, cwd=dest.parent, duration_s=total_s, on_progress=None if on_progress is None else _band(on_progress, 0.98, 1.0))
+    except FfmpegFailed as e:
+        raise MediaError("RENDER_FAILED", "ffmpeg could not add the intro or outro", {"exit_code": e.returncode, "ffmpeg_tail": e.tail}) from e

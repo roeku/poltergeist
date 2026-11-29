@@ -26,6 +26,16 @@ class CaptionStyle(BaseModel):
     position: Literal["bottom", "middle", "top"] = "bottom"
     highlight_color: str = Field(default="#FFD84D", pattern=_HEX.pattern, description="Colour of the word being spoken, as #RRGGBB")
     text_color: str = Field(default="#FFFFFF", pattern=_HEX.pattern)
+    # Brand kit options. The defaults are what every render used before they existed.
+    font: str = Field(default="Arial", pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$", description="Font family: one of the safe built-in list or a family read from an uploaded font file")
+    outline: Literal["outline", "box", "none"] = "outline"
+    outline_color: str = Field(default="#000000", pattern=_HEX.pattern)
+    highlight_word: bool = True
+    def key_dict(self) -> dict[str, object]:
+        """Cache-key view: the original four fields always, the brand options only when they differ from the defaults, so old clips keep their keys."""
+        d = self.model_dump()
+        base = CaptionStyle()
+        return {k: v for k, v in d.items() if k in ("font_size", "position", "highlight_color", "text_color") or v != getattr(base, k)}
 
 
 @dataclass(frozen=True)
@@ -131,11 +141,11 @@ def _srt_time(t: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def to_srt(cues: list[Cue], clip_duration: float) -> str:
+def to_srt(cues: list[Cue], clip_duration: float, offset_s: float = 0.0) -> str:
     blocks = []
     for n, (c, (a, b)) in enumerate(zip(cues, cue_times(cues, clip_duration), strict=True), start=1):
         text = "\n".join(" ".join(w.text for w in line) for line in c.lines)
-        blocks.append(f"{n}\n{_srt_time(a)} --> {_srt_time(b)}\n{text}\n")
+        blocks.append(f"{n}\n{_srt_time(a + offset_s)} --> {_srt_time(b + offset_s)}\n{text}\n")
     return "\n".join(blocks)
 
 
@@ -190,9 +200,13 @@ def line_width_em(text: str) -> float:
     return sum(_glyph(c) for c in text) / 1000
 
 
-def fit_font_size(longest_line: str, requested: int) -> int:
+# Widths relative to Arial Bold for the safe fonts. A font that is not listed (an uploaded one) is assumed to be wide, so a line still fits.
+FONT_WIDTH = {"Arial": 1.0, "Helvetica": 1.0, "Impact": 0.88, "Times New Roman": 0.92, "Georgia": 1.08, "Verdana": 1.15, "Trebuchet MS": 1.02, "Tahoma": 0.98, "Courier New": 1.12}
+UNKNOWN_FONT_WIDTH = 1.15
+def fit_font_size(longest_line: str, requested: int, font: str = "Arial") -> int:
     """Largest size up to `requested` at which the line fits the safe width. WrapStyle 2 never wraps, so this matters."""
-    fit = int(SAFE_WIDTH_PX * _ASCENT_PLUS_DESCENT / max(line_width_em(longest_line), 0.01) * 0.97)
+    factor = FONT_WIDTH.get(font, UNKNOWN_FONT_WIDTH)
+    fit = int(SAFE_WIDTH_PX * _ASCENT_PLUS_DESCENT / max(line_width_em(longest_line) * factor, 0.01) * 0.97)
     return max(MIN_FONT, min(requested, fit))
 
 
@@ -202,15 +216,21 @@ _ALIGN = {"bottom": (2, 420), "middle": (5, 0), "top": (8, 300)}
 def to_ass(cues: list[Cue], clip_duration: float, style: CaptionStyle, seam_y: int | None = None) -> str:
     """`seam_y` centres every cue on that row (a split-screen's seam) and overrides the position setting."""
     align, margin_v = _ALIGN[style.position]
-    outline = max(3, style.font_size // 14)
+    outline = max(3, style.font_size // 14) if style.outline != "none" else 0
+    border_style = 3 if style.outline == "box" else 1
+    if style.outline == "box":
+        outline = max(6, style.font_size // 8)  # the padding of the box
+    # With the highlight off the sung and unsung colours are the same, so the word does not change as it is spoken.
+    primary = _ass_color(style.highlight_color if style.highlight_word else style.text_color)
+    font = re.sub(r"[^A-Za-z0-9 ._-]", "", style.font) or "Arial"  # the style line is comma separated: nothing else may reach it
     header = (
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         # Primary is the colour AFTER a word is sung, Secondary before it, so the highlight colour goes in Primary.
-        f"Style: Default,Arial,{style.font_size},{_ass_color(style.highlight_color)},{_ass_color(style.text_color)},&H00000000,&H64000000,"
-        f"-1,0,0,0,100,100,0,0,1,{outline},0,{align},60,60,{margin_v},1\n\n"
+        f"Style: Default,{font},{style.font_size},{primary},{_ass_color(style.text_color)},{_ass_color(style.outline_color)},&H64000000,"
+        f"-1,0,0,0,100,100,0,0,{border_style},{outline},0,{align},60,60,{margin_v},1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
@@ -223,7 +243,7 @@ def to_ass(cues: list[Cue], clip_duration: float, style: CaptionStyle, seam_y: i
             parts[id(w)] = f"{{\\kf{cs}}}{_ass_text(w.text)}"
         text = "\\N".join(" ".join(parts[id(w)] for w in line) for line in c.lines)
         longest = max((" ".join(w.text for w in line) for line in c.lines), key=line_width_em)
-        size = fit_font_size(longest, style.font_size)
+        size = fit_font_size(longest, style.font_size, font)
         tags = (f"\\an5\\pos(540,{int(seam_y)})" if seam_y is not None else "") + (f"\\fs{size}" if size != style.font_size else "")
         prefix = f"{{{tags}}}" if tags else ""
         lines.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Default,,0,0,0,,{prefix}{text}")

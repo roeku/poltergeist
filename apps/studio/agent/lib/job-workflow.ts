@@ -7,8 +7,8 @@
  * task reaches `pollJobStep` in time to cancel the job on the server.
  */
 import { sleep } from 'eve/workflow';
-import { pollJobStep, startJobStep, type JobState } from './job-steps.ts';
-import { currentUser, currentWorkspace } from './user.ts';
+import { brandStep, pollJobStep, startJobStep, type JobState } from './job-steps.ts';
+import { currentChannel, currentUser, currentWorkspace } from './user.ts';
 
 const START_TOOL: Record<string, string> = {
   transcribe_video: 'start_transcription',
@@ -41,12 +41,25 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
   const tool = START_TOOL[ctx.toolName];
   if (!tool) return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
 
-  let started = await startJobStep(scope, tool, input, ctx.abortSignal);
+  let args = input;
+  let brandNote: string | null = null;
+  if (ctx.toolName === 'render_clip') {
+    // `brand` in the model's input is only a choice ('channel' or 'none'); the kit itself always comes from the Studio.
+    const { brand: choice, ...rest } = input as { brand?: unknown } & Record<string, unknown>;
+    args = rest;
+    const channelId = currentChannel(ctx);
+    if (choice !== 'none' && channelId) {
+      const kit = await brandStep(scope, channelId);
+      if (kit.ok && kit.brand) args = { ...rest, brand: kit.brand };
+      else if (!kit.ok) brandNote = 'The channel brand kit could not be read, so this render has no brand kit.';
+    }
+  }
+  let started = await startJobStep(scope, tool, args, ctx.abortSignal);
   // A full queue frees up as earlier jobs finish: wait and try again instead of failing.
   for (let attempt = 1; !started.ok && started.error.code === 'RATE_LIMITED' && attempt < MAX_START_ATTEMPTS; attempt++) {
     yield { job_id: null, state: 'queued', pct: 0, stage: 'Waiting for room in the queue' };
     await sleep(retryAfterMs(started.error.details));
-    started = await startJobStep(scope, tool, input, ctx.abortSignal);
+    started = await startJobStep(scope, tool, args, ctx.abortSignal);
   }
   if (!started.ok) return started.error.code === 'CANCELLED' ? { type: 'cancelled' } : { type: 'error', error: started.error };
   let job = started.job;

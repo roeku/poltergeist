@@ -57,3 +57,20 @@ export async function pollJobStep(scope: JobScope, jobId: string, signal: AbortS
   if (signal.aborted) return asJob(await callTool('media', scope.workspace, 'cancel_job', { job_id: jobId }));
   return asJob(await callTool('media', scope.workspace, 'get_job', { job_id: jobId }));
 }
+
+/**
+ * The channel's brand kit as the media server takes it (file references included), read from the Studio for this turn's
+ * channel. The channel id comes from the turn's auth. A failure means "no kit": the render goes ahead without it and says so.
+ */
+export async function brandStep(scope: JobScope, channelId: string): Promise<{ ok: true; brand: Record<string, unknown> | null } | { ok: false }> {
+  'use step';
+  const token = process.env.POLTERGEIST_INTERNAL_TOKEN;
+  const res = await fetch(`${studioUrl()}/api/internal/brand?channel=${encodeURIComponent(channelId)}`, {
+    headers: { 'x-poltergeist-workspace': scope.workspace, 'x-poltergeist-user': scope.user, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    cache: 'no-store',
+    redirect: 'error',
+  }).catch(() => null);
+  if (!res?.ok) return { ok: false };
+  const body = (await res.json().catch(() => null)) as { brand?: Record<string, unknown> | null } | null;
+  return { ok: true, brand: body?.brand ?? null };
+}

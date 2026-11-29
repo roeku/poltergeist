@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 import { CHANNELS_CHANGED } from '../shell/events';
+import { BrandKitEditor } from './BrandKitEditor';
 
 const PURPOSES = [
   { id: 'mix', label: 'Mix', help: 'New videos made by combining existing clips and footage.' },
@@ -232,6 +233,7 @@ export function ChannelsView() {
                     }}
                   />
                   <ChannelAccounts channel={c} canEdit={data.canEdit} onSaved={load} />
+                  <BrandKitEditor channelId={c.id} canEdit={data.canEdit} />
                 </div>
               )}
             </li>

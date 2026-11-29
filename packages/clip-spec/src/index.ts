@@ -5,6 +5,7 @@
  * turns a spec into a HyperFrames project.
  */
 import * as z from 'zod/v4';
+export * from './brand.ts';
 
 export const OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
 /** Req 25.7: the bottom of the captions stays at least this far above the bottom edge (at 1920 px). */

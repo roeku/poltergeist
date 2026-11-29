@@ -13,6 +13,8 @@ export interface ChannelInfo {
   accounts: { platform: string; accountId: string; label: string }[];
   /** Formats this channel uses. Load the skill named format_<slug> for the one the user picks. */
   formats?: { slug: string; name: string }[];
+  /** The channel's brand kit as settings and names (no file locations), or null when none is saved. */
+  brand?: Record<string, unknown> | null;
 }
 const TTL_MS = 30_000;
 const cache = new Map<string, { at: number; value: ChannelInfo | null }>();
