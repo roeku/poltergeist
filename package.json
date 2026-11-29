@@ -9,7 +9,8 @@
   },
   "workspaces": [
     "apps/*",
-    "servers/*"
+    "servers/*",
+    "packages/*"
   ],
   "scripts": {
     "verify": "node scripts/verify.mjs",

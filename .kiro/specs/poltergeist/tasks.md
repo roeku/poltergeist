@@ -346,9 +346,9 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 28.8_
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
 - [ ] 33. Clip_Spec and rendering
-  - [ ] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.
+  - [x] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.
     - _Requirements: 25.1, 25.7_
-  - [ ] 33.2 Generator `toComposition(spec, { assets })`: footage with `data-media-start`, reframe keyframes, audio, captions sub-composition (groups up to 3, `hf-seek`), escaped text; tests for escaping and for `hyperframes check --json` passing on generated projects.
+  - [x] 33.2 Generator `toComposition(spec, { assets })`: footage with `data-media-start`, reframe keyframes, audio, captions sub-composition (groups up to 3, `hf-seek`), escaped text; tests for escaping and for `hyperframes check --json` passing on generated projects.
     - _Requirements: 25.2, 25.3, 25.5_
   - [ ] 33.3 Render worker (`servers/render-worker`) in a container: pinned HyperFrames, `--no-browser-gpu`, telemetry off, network restricted, per-job folders, `start_render`/`get_job`/`cancel_job`, `.srt` output, proxy media with dense keyframes from `mcp-media`. `fast` quality from the Clip_Spec through the existing ffmpeg path. Check V12 and V14 first.
     - _Requirements: 25.5, 25.6, 25.8, 25.9, 7_

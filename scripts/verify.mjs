@@ -10,7 +10,11 @@ for (const dir of existsSync('servers') ? readdirSync('servers') : []) {
   const p = `servers/${dir}`;
   if (existsSync(`${p}/tsconfig.json`)) add(`tsc ${p}`, 'npx', ['tsc', '--noEmit', '-p', p]);
 }
-add('eslint servers', 'npx', ['eslint', 'servers']);
+for (const dir of existsSync('packages') ? readdirSync('packages') : []) {
+  const p = `packages/${dir}`;
+  if (existsSync(`${p}/tsconfig.json`)) add(`tsc ${p}`, 'npx', ['tsc', '--noEmit', '-p', p]);
+}
+add('eslint servers', 'npx', ['eslint', 'servers', 'packages']);
 add('vitest', 'npx', ['vitest', 'run']);
 if (existsSync('apps/studio/package.json')) {
   add('tsc studio', 'npx', ['tsc', '--noEmit', '-p', 'apps/studio']);

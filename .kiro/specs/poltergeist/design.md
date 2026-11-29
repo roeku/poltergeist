@@ -1008,9 +1008,9 @@ Drizzle with Neon: Better Auth tables, `chat`, `chat_event`, `user_settings (use
 | # | Item | When |
 |---|---|---|
 | V11 | The `useEveAgent` tool part shape for `call.progress` snapshots from `async *task` yields | Before task 32.3 |
-| V12 | HyperFrames render time on the M1 for 30 s and 60 s 1080x1920 clips with footage and captions. Whether chrome-headless-shell exists for Linux arm64 in Docker; otherwise run natively on macOS | Before task 33.3 |
+| V12 | HyperFrames render time on the M1 for 30 s and 60 s 1080x1920 clips with footage and captions. Whether chrome-headless-shell exists for Linux arm64 in Docker; otherwise run natively on macOS | Before task 33.3. Partly checked: on an Apple M5 Pro (the owner's laptop, not the M1) HyperFrames 0.9.104 rendered a generated 15 s 1080x1920 clip with footage, audio and captions in 20.6 s (11.5 s compile, 6.7 s capture, screenshot mode, 8 workers); first run 60 s wall with one-time downloads. Still to measure on the M1, and the Docker arm64 question is open. |
 | V13 | `<hyperframes-player>` with Next.js 16 and React 19; `srcdoc` updates without a full reload | Before task 34.1 |
-| V14 | HyperFrames CLI telemetry and how to turn it off | Before task 33.3 |
+| V14 | HyperFrames CLI telemetry and how to turn it off | Resolved: `HYPERFRAMES_NO_TELEMETRY=1` (or `DO_NOT_TRACK=1`) turns it off; `hyperframes telemetry status --json` reports the source. `hyperframes check` also downloads opencv.js and face cascades once on first run, so a network-restricted worker must have them cached. |
 | V15 | Resolved by design: hooks are not used (polling with durable sleep). Still check that `/api/jobs/callback` is reachable through Deployment Protection | Before task 35.2 |
 | V16 | `@ui-sdk` `ImageCropper` stability (beta) and wavesurfer peaks API with our signal grid | Before task 34.1 |
 
