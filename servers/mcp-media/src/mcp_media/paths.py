@@ -17,6 +17,10 @@ def _roots_hint(settings: Settings) -> list[str]:
 
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mpg", ".mpeg", ".mts", ".m2ts"}
+# Tracks and a still picture for long-form videos (render_lofi) come in through the same folders.
+AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS | IMAGE_EXTS
 
 
 def _inside(p: Path, settings: Settings) -> bool:

@@ -14,6 +14,8 @@ const START_TOOL: Record<string, string> = {
   transcribe_video: 'start_transcription',
   analyze_signals: 'start_signal_analysis',
   render_clip: 'start_render',
+  find_highlights: 'start_highlights',
+  render_lofi: 'start_lofi',
 };
 
 /** Consecutive failed reads before giving up on a job the server no longer answers for. */
@@ -43,7 +45,7 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
 
   let args = input;
   let brandNote: string | null = null;
-  if (ctx.toolName === 'render_clip') {
+  if (ctx.toolName === 'render_clip' || ctx.toolName === 'render_lofi') {
     // `brand` in the model's input is only a choice ('channel' or 'none'); the kit itself always comes from the Studio.
     const { brand: choice, ...rest } = input as { brand?: unknown } & Record<string, unknown>;
     args = rest;

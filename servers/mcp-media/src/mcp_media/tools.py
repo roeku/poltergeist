@@ -16,9 +16,11 @@ from mcp_media.models import (
     ClipResult,
     FfmpegHealth,
     Frame,
+    Highlights,
     ImportList,
     Job,
     LibrarySnapshot,
+    LofiResult,
     MediaHealth,
     SignalAnalysis,
     SignalWindow,
@@ -38,7 +40,9 @@ from mcp_media.redact import display_path
 from mcp_media.render import brand as brandmod
 from mcp_media.render import captions as cap
 from mcp_media.render import clip as clipmod
+from mcp_media.render import lofi as lofimod
 from mcp_media.signals import analyze as sig
+from mcp_media.signals import highlights as hl
 
 if TYPE_CHECKING:
     from mcp_media.server import Deps, MediaServer
@@ -168,6 +172,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
 
     def check_analysis_input(video_id: str, transcript_id: str | None) -> tuple[dict, dict | None]:
         video = deps.registry.get(valid_video_id(video_id))
+        require_picture(video, "analyse signals")
         transcript = None
         if transcript_id:
             transcript = transcribe.load_transcript(s, transcript_id)
@@ -214,6 +219,11 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     ) -> SignalAnalysis:
         return await analyze_core(Progress(ctx, "analyzing signals"), video_id, transcript_id, interval_s, face, tribe_enabled, tribe_lag_seconds, tribe_tier, tribe_allow_cpu)
 
+    def require_picture(video: dict, what: str) -> None:
+        info = video["info"]
+        if not info.get("has_video", True) or info.get("is_image"):
+            kind = "an audio file" if not info.get("has_video", True) else "a still image"
+            raise MediaError("INVALID_INPUT", f"This is {kind}, so it cannot {what}. Audio and images are for long-form videos (render_lofi).", {"fields": [{"field": "video_id", "reason": f"{kind}"}]})
     def job_scope() -> tuple[str, Path]:
         return s.user_id or "local", s.data_dir / "jobs"
 
@@ -256,7 +266,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         start_s: Annotated[float, Field(ge=0)],
         end_s: Annotated[float, Field(gt=0)],
         transcript_id: Annotated[str | None, Field(pattern=r"^tr_[0-9a-f]{16}$")] = None,
-        reframe: Literal["auto", "face", "center", "blur"] = "auto",
+        reframe: Literal["auto", "face", "center", "blur", "speaker"] = "auto",
         captions: bool = True,
         caption_style: cap.CaptionStyle | None = None,
         profile: Literal["default", "x"] = "default",
@@ -276,6 +286,97 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         return Job(**await m.start(user=user, folder=folder, kind="render", label="rendering", callback_url=callback_url,
                                    runner=lambda p: render_core(p, video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix, brand)))
 
+    async def highlights_core(progress: Progress, video_id: str, top_n: int, window_s: float, min_gap_s: float) -> Highlights:
+        video = deps.registry.get(valid_video_id(video_id))
+        outcome: dict = {}
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(progress.heartbeat)
+            try:
+                outcome["rec"] = await hl.find_highlights(s, tc, video, top_n, window_s, min_gap_s, progress.report)
+            except Exception as e:  # noqa: BLE001 - re-raised after the group closes
+                outcome["err"] = e
+            finally:
+                tg.cancel_scope.cancel()
+        if "err" in outcome:
+            raise outcome["err"]
+        r = outcome["rec"]
+        return Highlights(**{k: r.get(k) for k in Highlights.model_fields if k != "type"})
+    @server.tool(description=(
+        "Find the most promising moments in footage with little or no speech (gameplay, screen recordings, sport): windows ranked by loudness peaks against their surroundings, how much the picture moves, and scene changes, measured with ffmpeg. "
+        "Returns the top N windows with start, end, score and why. It finds where the video is loud and busy, not what happens in it, so the user should look at the picks. For talking videos use transcribe_video and analyze_signals instead. "
+        "On long videos this takes minutes; the hosted Studio runs it as a background task."
+    ))
+    async def find_highlights(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        ctx: Context,
+        top_n: Annotated[int, Field(ge=1, le=30)] = 8,
+        window_s: Annotated[float, Field(ge=8, le=60, description="Length of each highlight")] = 20.0,
+        min_gap_s: Annotated[float, Field(ge=0, le=600, description="Smallest distance between two picks; at least window_s")] = 0.0,
+    ) -> Highlights:
+        return await highlights_core(Progress(ctx, "finding highlights"), video_id, top_n, window_s, min_gap_s)
+    @server.tool(description="Start find_highlights as a background job (hosted server). Returns a job id at once. Same options as find_highlights.")
+    async def start_highlights(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        top_n: Annotated[int, Field(ge=1, le=30)] = 8,
+        window_s: Annotated[float, Field(ge=8, le=60)] = 20.0,
+        min_gap_s: Annotated[float, Field(ge=0, le=600)] = 0.0,
+        callback_url: CallbackUrl = None,
+    ) -> Job:
+        m = jobs.manager()
+        deps.registry.get(valid_video_id(video_id))
+        user, folder = job_scope()
+        return Job(**await m.start(user=user, folder=folder, kind="highlights", label="finding highlights", callback_url=callback_url,
+                                   runner=lambda p: highlights_core(p, video_id, top_n, window_s, min_gap_s)))
+    async def lofi_core(progress: Progress, track_ids: list[str], visual_id: str, titles: list[str] | None, crossfade_s: float, brand_spec: brandmod.BrandSpec | None) -> LofiResult:
+        tracks = [deps.registry.get(valid_video_id(t)) for t in track_ids]
+        visual = deps.registry.get(valid_video_id(visual_id))
+        if brand_spec is not None and (brand_spec.intro_video_id or brand_spec.outro_video_id):
+            brand_spec = brand_spec.model_copy(update={"intro_video_id": None, "outro_video_id": None})  # intro and outro are for clips
+        brand = await brandmod.resolve(s, deps.registry, brand_spec)
+        await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
+        outcome: dict = {}
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(progress.heartbeat)
+            try:
+                outcome["rec"] = await lofimod.render(s, tc, tracks, visual, titles, crossfade_s, brand, progress.report)
+            except Exception as e:  # noqa: BLE001 - re-raised after the group closes
+                outcome["err"] = e
+            finally:
+                tg.cancel_scope.cancel()
+        if "err" in outcome:
+            raise outcome["err"]
+        r = outcome["rec"]
+        return LofiResult(**{k: r[k] for k in LofiResult.model_fields if k != "type" and k in r})
+    LOFI_DESC = (
+        "Make a long 16:9 video (1920x1080) from several audio tracks played in order over one looping visual (an image or a short video clip), with the tracklist as YouTube chapter lines (00:00 Title) for the description. "
+        "track_video_ids are audio files (or videos) already ingested, in play order; visual_video_id is an image or clip. crossfade_s (0 to 6) blends tracks and shifts the timestamps by itself. "
+        "titles (one per track) override the file names. 1 to 60 tracks, up to 6 hours. It runs as a background task; the hosted Studio shows progress."
+    )
+    @server.tool(description=LOFI_DESC)
+    async def render_lofi(
+        track_video_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]], Field(min_length=1, max_length=60)],
+        visual_video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        ctx: Context,
+        titles: Annotated[list[Annotated[str, Field(max_length=100)]] | None, Field(max_length=60)] = None,
+        crossfade_s: Annotated[float, Field(ge=0, le=6)] = 0.0,
+        brand: brandmod.BrandSpec | None = None,
+    ) -> LofiResult:
+        return await lofi_core(Progress(ctx, "rendering"), track_video_ids, visual_video_id, titles, crossfade_s, brand)
+    @server.tool(description="Start render_lofi as a background job (hosted server). Returns a job id at once. Same options as render_lofi.")
+    async def start_lofi(
+        track_video_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]], Field(min_length=1, max_length=60)],
+        visual_video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        titles: Annotated[list[Annotated[str, Field(max_length=100)]] | None, Field(max_length=60)] = None,
+        crossfade_s: Annotated[float, Field(ge=0, le=6)] = 0.0,
+        brand: brandmod.BrandSpec | None = None,
+        callback_url: CallbackUrl = None,
+    ) -> Job:
+        m = jobs.manager()
+        for vid in (*track_video_ids, visual_video_id):
+            deps.registry.get(valid_video_id(vid))
+        user, folder = job_scope()
+        return Job(**await m.start(user=user, folder=folder, kind="render", label="rendering", callback_url=callback_url,
+                                   runner=lambda p: lofi_core(p, track_video_ids, visual_video_id, titles, crossfade_s, brand)))
     @server.tool(description="State, progress and, when done, the result of a background job.")
     def get_job(job_id: Annotated[str, Field(pattern=r"^job_[0-9a-f]{16}$")]) -> Job:
         user, folder = job_scope()
@@ -309,6 +410,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         return clipmod.Mix(volume=volume, second=second, second_start_s=second_start_s, second_volume=second_volume, split=split)
     def check_render_input(video_id: str, transcript_id: str | None, captions: bool) -> tuple[dict, dict | None]:
         video = deps.registry.get(valid_video_id(video_id))
+        require_picture(video, "render a clip")
         transcript = None
         if transcript_id:
             transcript = transcribe.load_transcript(s, transcript_id)
@@ -339,7 +441,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
 
     @server.tool(description=(
         "Render a vertical 9:16 clip (1080x1920, H.264/AAC) from a time range of a video, with word-highlighted captions burned in and an .srt file written next to it. "
-        "reframe: 'auto' follows a face when one is on screen for most of the range, otherwise centre-crops; 'face', 'center' and 'blur' (sharp video over a blurred copy) force a mode. "
+        "reframe: 'auto' follows a face when one is on screen for most of the range, otherwise centre-crops; 'face', 'center' and 'blur' (sharp video over a blurred copy) force a mode. 'speaker' follows whoever is talking when two or more faces are on screen (mouth movement matched to the transcript; needs transcript_id) and falls back to 'auto' with a note when it cannot tell. "
         "Clips must be 1 to 180 seconds. Results are cached by source, range and options. profile 'x' renders 720x1280 for X. "
         "Split screen: pass second_video_id (for example gameplay) to stack it below the main video, which keeps its captions at the seam and its sound at full volume; "
         "split sets the main video's share of the height (default 0.5), second_volume the second sound (default 0.2), second_start_s where to start in it (default: its most active stretch). volume scales the main sound in any layout."
@@ -350,7 +452,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         end_s: Annotated[float, Field(gt=0)],
         ctx: Context,
         transcript_id: Annotated[str | None, Field(pattern=r"^tr_[0-9a-f]{16}$", description="Needed for captions")] = None,
-        reframe: Literal["auto", "face", "center", "blur"] = "auto",
+        reframe: Literal["auto", "face", "center", "blur", "speaker"] = "auto",
         captions: bool = True,
         caption_style: cap.CaptionStyle | None = None,
         profile: Literal["default", "x"] = "default",

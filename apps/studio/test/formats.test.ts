@@ -56,6 +56,16 @@ describe('formats in a workspace', () => {
     expect((await f.listFormats('wsA')).filter((x) => x.slug === 'podcast-over-gameplay')).toHaveLength(1);
   });
 
+  it('ships formats for speaker following, gameplay highlights and lo-fi, each saying what it cannot do', async () => {
+    const all = await f.listFormats('wsA');
+    const by = (slug: string) => all.find((x) => x.slug === slug)!;
+    expect(by('podcast-speaker-follow').instructions).toMatch(/reframe: "speaker"/);
+    expect(by('podcast-speaker-follow').instructions).toMatch(/does not recognise voices/);
+    expect(by('gameplay-highlights').instructions).toMatch(/does not know what happens in the game/);
+    expect(by('lofi-longform')).toMatchObject({ aspect: '16:9', builtin: true, captions: false });
+    expect(by('lofi-longform').instructions).toMatch(/tracklist/);
+    for (const x of ['podcast-speaker-follow', 'gameplay-highlights', 'lofi-longform']) expect(by(x).instructions).not.toMatch(/\bretention\b.*(measured|proves)/i);
+  });
   it('creates, updates and deletes owner formats, and refuses a duplicate name', async () => {
     const c = await f.createFormat('wsA', input('Talking head'), 'u1');
     expect(c).toMatchObject({ ok: true, format: { slug: 'talking-head', builtin: false } });
@@ -68,7 +78,7 @@ describe('formats in a workspace', () => {
   });
 
   it('switches a format on for channels of the same workspace only', async () => {
-    const id = (await f.listFormats('wsA'))[0]!.id;
+    const id = (await f.listFormats('wsA')).find((x) => x.slug === 'podcast-over-gameplay')!.id;
     const r = await f.setFormatChannels('wsA', id, [CH_A, CH_B]);
     expect(r).toMatchObject({ ok: true, format: { channelIds: [CH_A] } });
     expect(await f.formatsOfChannel('wsA', CH_A)).toEqual([{ slug: 'podcast-over-gameplay', name: 'Podcast over gameplay' }]);
@@ -80,7 +90,7 @@ describe('formats in a workspace', () => {
   it('keeps workspaces apart', async () => {
     const c = await f.createFormat('wsA', input('Private to A'), 'u1');
     const id = c.ok ? c.format.id : '';
-    expect((await f.listFormats('wsB')).map((x) => x.slug)).toEqual(['podcast-over-gameplay']);
+    expect((await f.listFormats('wsB')).map((x) => x.slug)).toEqual(['gameplay-highlights', 'lofi-longform', 'podcast-over-gameplay', 'podcast-speaker-follow']);
     expect(await f.getFormat('wsB', id)).toBeNull();
     expect(await f.updateFormat('wsB', id, input('Hijack'))).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(await f.deleteFormat('wsB', id)).toMatchObject({ ok: false, code: 'NOT_FOUND' });

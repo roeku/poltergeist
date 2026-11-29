@@ -346,6 +346,11 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [x] 41. Brand kit per channel
   - [x] 41.1 `brand_kit` and `brand_file` tables (migration 0008), `@poltergeist/clip-spec/brand` schema, owner-only routes `/api/channels/:id/brand` and `/brand/files`, editor on the channel page, `get_channel` exposes the kit (names and settings only).
   - [x] 41.2 The ffmpeg render applies the kit (caption font, outline or box, colours, spoken-word highlight, logo, intro and outro) and the Clip_Spec generator takes font and logo; `render_clip` in a channel uses the kit unless `brand: "none"`.
+- [ ] 42. Content workflows (formats on the formats system, 40.2)
+  - [x] 42.1 Podcast speaker following: `reframe: "speaker"` (YuNet faces plus mouth-region activity matched to the transcript, hysteresis, fast cut), falls back to `auto` with a reason; built-in format.
+  - [x] 42.2 Gameplay highlights: `find_highlights` (loudness peaks against surroundings, frame difference, scene changes), job tool `start_highlights`; built-in format.
+  - [x] 42.3 Lo-fi long-form: audio and image ingest, `render_lofi` (16:9, tracks over a looping still or clip, crossfade, tracklist), job tool `start_lofi`, chapters keep `#Shorts` off the YouTube description; built-in format.
+  - [ ] 42.4 Explainer script-to-video with HyperFrames through the render worker (after 33.3).
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
 - [ ] 33. Clip_Spec and rendering
   - [x] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.

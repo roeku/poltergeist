@@ -24,6 +24,8 @@ export const TOOL_LABELS: Record<string, ToolLabel> = {
   get_transcript_segment: L(BookOpenText, 'Reading the transcript', 'Read the transcript'),
   offer_choices: L(ListChecks, 'Asking you to choose', 'Asked you to choose'),
   propose_hooks: L(Sparkles, 'Checking hooks against the transcript', 'Checked the hooks'),
+  render_lofi: L(Clapperboard, 'Making the long video', 'Made the long video'),
+  find_highlights: L(Radar, 'Looking for the loud, busy moments', 'Found highlight candidates'),
   render_clip: L(Clapperboard, 'Rendering a vertical clip', 'Rendered a clip'),
   connection_status: L(Radar, 'Checking connected accounts', 'Checked connected accounts'),
   create_draft: L(PenLine, 'Writing a draft', 'Wrote a draft'),

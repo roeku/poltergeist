@@ -66,7 +66,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer
                 <input
                   ref={file}
                   type="file"
-                  accept="video/*"
+                  accept="video/*,audio/*,image/png,image/jpeg,image/webp"
                   className="sr-only"
                   tabIndex={-1}
                   aria-hidden="true"

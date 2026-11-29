@@ -13,7 +13,7 @@ from typing import Any
 from mcp_media import ingest
 from mcp_media.errors import MediaError
 from mcp_media.models import VideoInfo
-from mcp_media.paths import VIDEO_EXTS
+from mcp_media.paths import MEDIA_EXTS
 from mcp_media.redact import display_path
 from mcp_media.settings import Settings
 
@@ -25,7 +25,7 @@ def _bad(reason: str, message: str, **details: Any) -> MediaError:
     return MediaError("INVALID_INPUT", message, {"fields": [{"field": "name", "reason": reason}], **details})
 def _is_candidate(p: Path) -> bool:
     n = p.name
-    return not n.startswith(".") and p.suffix.lower() in VIDEO_EXTS and not n.lower().endswith(_PARTIAL_SUFFIXES)
+    return not n.startswith(".") and p.suffix.lower() in MEDIA_EXTS and not n.lower().endswith(_PARTIAL_SUFFIXES)
 def _root(settings: Settings) -> Path:
     root = settings.imports_dir
     root.mkdir(parents=True, exist_ok=True, mode=0o700)

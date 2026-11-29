@@ -18,7 +18,7 @@ from mcp_media.redact import display_path
 from mcp_media.render import brand as brandmod
 from mcp_media.render import captions, gameplay, reframe
 from mcp_media.settings import Settings
-from mcp_media.signals import faces, tracking
+from mcp_media.signals import faces, speakers, tracking
 
 RENDER_VERSION = 1
 MIN_CLIP_S = 1.0
@@ -79,12 +79,32 @@ def _face_coverage(samples: list[list[float] | None], fps: float, start: float, 
 
 
 async def decide_reframe(
-    settings: Settings, tc: Toolchain, video: dict[str, Any], requested: str, start: float, end: float, on_progress: Progress | None
-) -> tuple[str, list[list[float] | None] | None, str | None]:
-    """Returns (mode used, face samples, note). `auto` picks a face-following crop only when a face is on screen most of the clip."""
+    settings: Settings, tc: Toolchain, video: dict[str, Any], requested: str, start: float, end: float, on_progress: Progress | None,
+    transcript: dict[str, Any] | None = None,
+) -> tuple[str, Any, str | None]:
+    """Returns (mode used, face samples or a speaker plan, note). `auto` picks a face-following crop only when a face is on screen most of the clip.
+    `speaker` follows whoever is talking when two or more faces are on screen and there is a transcript; otherwise it says why and uses `auto`."""
     info = video["info"]
     if requested in ("center", "blur"):
         return requested, None, None
+    speaker_note: str | None = None
+    if requested == "speaker":
+        speaker_note = "Speaker following was not possible, so the usual reframe is used."
+        if not reframe.can_pan(info["width"], info["height"]):
+            return "center", None, "The video is already about as narrow as 9:16, so there is no one to follow with a crop. A centre crop is used."
+        if not transcript:
+            return "center", None, "Following the speaker needs a transcript of the range. Pass transcript_id. The usual reframe is used."
+        try:
+            data = await speakers.detect_tracks(settings, tc, video, on_progress)
+        except MediaError as e:
+            if e.code != "DEPENDENCY_MISSING":
+                raise
+            return "center", None, "Face tracking is unavailable (model missing), so a centre crop is used."
+        plan, why = speakers.plan_speakers(data, transcript["words"], start, end)
+        if plan is not None:
+            return "speaker", plan, f"Followed {plan.speakers} speaker{'s' if plan.speakers != 1 else ''} among {plan.tracks_used} faces, {max(0, len(plan.switches) - 1)} change{'s' if len(plan.switches) != 2 else ''} of speaker (mouth movement matched to speech)."
+        requested = "auto"
+        speaker_note = f"{why} The usual reframe is used."
     if not reframe.can_pan(info["width"], info["height"]):
         return "center", None, "The video is already about as narrow as 9:16, so a centre crop is used."
     try:
@@ -96,8 +116,8 @@ async def decide_reframe(
     samples = raw["samples"]
     cov = _face_coverage(samples, raw["fps"], start, end)
     if cov < FACE_MIN_COVERAGE:
-        return "center", None, f"A face was visible in only {cov:.0%} of this range, so a centre crop is used."
-    return "face", samples, None
+        return "center", None, (speaker_note + " " if speaker_note else "") + f"A face was visible in only {cov:.0%} of this range, so a centre crop is used."
+    return "face", samples, speaker_note
 
 
 async def render(
@@ -153,7 +173,7 @@ async def render(
     if second is not None:
         mode, samples, note = "split", None, "Split screen: each half is cropped to fill its area."
     else:
-        mode, samples, note = await decide_reframe(settings, tc, video, reframe_req, start, end, None if on_progress is None else _band(on_progress, 0.0, 0.2))
+        mode, samples, note = await decide_reframe(settings, tc, video, reframe_req, start, end, None if on_progress is None else _band(on_progress, 0.0, 0.2), transcript)
     fps = float(info.get("fps") or 30.0)
     final_fps = 60.0 if fps > 60.5 else None
 
@@ -194,9 +214,12 @@ async def render(
             if not info.get("has_audio", True):
                 args += ["-f", "lavfi", "-t", f"{duration:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
                 audio_in = "1:a:0"
-            if mode == "face":
+            if mode in ("face", "speaker"):
                 assert samples is not None
-                xs = tracking.crop_x_per_frame(samples, faces.FACE_FPS, start, duration, fps, info["width"], reframe.crop_width(info["height"]))
+                if mode == "speaker":
+                    xs = speakers.crop_x_per_frame(samples, duration, fps, info["width"], reframe.crop_width(info["height"]))
+                else:
+                    xs = tracking.crop_x_per_frame(samples, faces.FACE_FPS, start, duration, fps, info["width"], reframe.crop_width(info["height"]))
                 (tmp_dir / "cmds.txt").write_text("".join(f"{i / fps:.4f} crop x {x};\n" for i, x in enumerate(xs)), encoding="utf-8")
                 args += ["-vf", reframe.simple_chain(reframe.face_chain(info["height"], target), subs, final_fps), "-map", "0:v:0", "-map", audio_in]
             elif mode == "blur":

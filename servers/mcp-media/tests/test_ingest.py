@@ -62,9 +62,11 @@ async def test_video_id_is_stable_across_paths_with_the_same_content(work: Path,
 
 
 
-async def test_audio_only_file_is_unsupported(work: Path, server):
+async def test_audio_only_file_is_accepted_as_audio_but_has_no_picture(work: Path, server):
+    # Tracks for a long-form video (render_lofi). They cannot be cut as clips: see test_lofi.py.
     f = make_media(work / "videos" / "song.m4a", video=False)
-    assert err(await inspect(server, f))["code"] == "UNSUPPORTED_MEDIA"
+    r = await inspect(server, f)
+    assert not r.is_error and (r.structured_content["has_video"], r.structured_content["has_audio"], r.structured_content["width"]) == (False, True, 0)
 
 
 async def test_corrupt_file_is_unsupported(work: Path, server):

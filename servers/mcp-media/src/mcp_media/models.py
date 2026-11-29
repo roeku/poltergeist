@@ -43,6 +43,7 @@ class VideoInfo(Out):
     has_audio: bool
     has_video: bool
     size_bytes: int
+    is_image: bool = False
 
 
 class Word(Out):
@@ -152,6 +153,33 @@ class ClipResult(Out):
     second_volume: float | None = None
     split: float | None = None
     brand: list[str] | None = None
+class LofiTrack(Out):
+    n: int
+    start_s: float
+    time: str
+    title: str
+class LofiResult(ClipResult):
+    kind: Literal["lofi"] = "lofi"
+    tracks: list[LofiTrack]
+    tracklist: str
+    tracklist_file: str
+class HighlightItem(Out):
+    rank: int
+    start_s: float
+    end_s: float
+    score: float
+    loudness_peak_db: float | None
+    motion: float
+    scene_changes: int
+    reasons: list[str]
+class Highlights(Out):
+    type: Literal["highlights"] = "highlights"
+    video_id: str
+    duration_s: float
+    window_s: float
+    items: list[HighlightItem]
+    notes: list[str]
+    cached: bool
 class LibraryVideo(Out):
     video_id: str
     filename: str
@@ -160,6 +188,7 @@ class LibraryVideo(Out):
     size_bytes: int
     has_audio: bool
     has_video: bool
+    is_image: bool = False
     available: bool
     modified: int
 

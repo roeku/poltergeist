@@ -65,7 +65,7 @@ export async function syncLibrary(caller: Call, workspaceId: string, userId: str
   const videoRows = videos.flatMap((v) => {
     const ref = str(v.video_id);
     if (!/^[0-9a-f]{16}$/.test(ref)) return [];
-    const kind: AssetKind = v.has_video === false ? 'audio' : 'video';
+    const kind: AssetKind = v.has_video === false ? 'audio' : v.is_image === true ? 'image' : 'video';
     const origin: AssetOrigin = v.origin === 'upload' || v.origin === 'import' ? v.origin : 'other';
     return [{ id: newId(), workspaceId, kind, origin, name: str(v.filename).slice(0, 120) || ref, mediaRef: ref, durationS: num(v.duration_s), sizeBytes: Math.round(num(v.size_bytes)), available: v.available === true, createdBy: userId, createdAt: when(v.modified) }];
   });
@@ -76,7 +76,7 @@ export async function syncLibrary(caller: Call, workspaceId: string, userId: str
       .onConflictDoUpdate({ target: [asset.workspaceId, asset.kind, asset.mediaRef], set: { available: sql`excluded.available`, durationS: sql`excluded.duration_s`, sizeBytes: sql`excluded.size_bytes`, updatedAt: now } });
   }
   const idByRef = new Map<string, { id: string; name: string }>();
-  const known = await db.select({ id: asset.id, name: asset.name, mediaRef: asset.mediaRef, kind: asset.kind }).from(asset).where(and(eq(asset.workspaceId, workspaceId), inArray(asset.kind, ['video', 'audio'])));
+  const known = await db.select({ id: asset.id, name: asset.name, mediaRef: asset.mediaRef, kind: asset.kind }).from(asset).where(and(eq(asset.workspaceId, workspaceId), inArray(asset.kind, ['video', 'audio', 'image'])));
   for (const k of known) idByRef.set(k.mediaRef, { id: k.id, name: k.name });
 
   const renderRows = renders.flatMap((c) => {
@@ -99,7 +99,7 @@ export async function syncLibrary(caller: Call, workspaceId: string, userId: str
     await db
       .update(asset)
       .set({ available: false, updatedAt: now })
-      .where(and(eq(asset.workspaceId, workspaceId), inArray(asset.kind, ['video', 'audio']), refs.length ? sql`${asset.mediaRef} not in ${refs}` : sql`true`));
+      .where(and(eq(asset.workspaceId, workspaceId), inArray(asset.kind, ['video', 'audio', 'image']), refs.length ? sql`${asset.mediaRef} not in ${refs}` : sql`true`));
   }
   if (renders.length < 1000) {
     const refs = renderRows.map((v) => v.mediaRef);

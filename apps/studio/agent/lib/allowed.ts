@@ -5,7 +5,7 @@
 import { AGENT_TOOLS, connectionTools, STUDIO_ONLY_TOOLS } from '../../src/lib/router/allowlist.ts';
 
 /** Tools authored in agent/tools/. Keep in step with that folder (the test checks it). */
-export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip', 'check_caption', 'get_channel', 'offer_choices', 'search_library'] as const;
+export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip', 'find_highlights', 'render_lofi', 'check_caption', 'get_channel', 'offer_choices', 'search_library'] as const;
 /** The tools eve gives each memory slot in agent/memory/ (`<slot>__save_memory`, `<slot>__remove_memory`). */
 export const MEMORY_SLOTS = ['preferences'] as const;
 

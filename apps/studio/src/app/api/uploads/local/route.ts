@@ -23,14 +23,14 @@ export async function POST(req: Request): Promise<Response> {
   if (uploadMode() !== 'local' || viewer.mode !== 'local') return jsonError(404, 'NOT_FOUND', 'Not available.');
   const type = req.headers.get('content-type') ?? '';
   const size = Number(req.headers.get('content-length') ?? '0');
-  if (!type.startsWith('video/')) return jsonError(415, 'UNSUPPORTED_MEDIA', 'Upload a video file.');
+  if (!/^(video|audio)\//.test(type) && !['image/png', 'image/jpeg', 'image/webp'].includes(type)) return jsonError(415, 'UNSUPPORTED_MEDIA', 'Upload a video, audio or image file.');
   if (!size || size > MAX_UPLOAD_BYTES) return jsonError(413, 'TOO_LARGE', 'Videos up to 2 GB.');
   const raw = new URL(req.url).searchParams.get('name') ?? 'video.mp4';
   const name = `${raw.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+/, '').slice(0, 100) || 'video'}-${randomBytes(3).toString('hex')}`;
-  const ext = /\.(mp4|mov|m4v|webm|mkv)$/i.exec(raw)?.[0]?.toLowerCase() ?? '.mp4';
+  const ext = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|flac|ogg|aac|png|jpe?g|webp)$/i.exec(raw)?.[0]?.toLowerCase() ?? '.mp4';
   const folder = join(dataDir(), 'workspaces', viewer.workspace.id, 'uploads');
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  const final = join(folder, `${name.replace(/\.(mp4|mov|m4v|webm|mkv)$/i, '')}${ext}`);
+  const final = join(folder, `${name.replace(/\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|flac|ogg|aac|png|jpe?g|webp)$/i, '')}${ext}`);
   const partial = `${final}.partial`;
   try {
     if (!req.body) return jsonError(400, 'BAD_REQUEST', 'No file.');

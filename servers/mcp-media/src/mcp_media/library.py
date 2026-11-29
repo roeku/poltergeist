@@ -48,6 +48,7 @@ def _videos(settings: Settings) -> list[dict[str, Any]]:
             "size_bytes": int(rec.get("size") or 0),
             "has_audio": bool(info.get("has_audio", True)),
             "has_video": bool(info.get("has_video", True)),
+            "is_image": bool(info.get("is_image", False)),
             "available": available,
             "modified": modified,
         })

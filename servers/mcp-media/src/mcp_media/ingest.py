@@ -16,13 +16,20 @@ def describe(tc: Toolchain, path: Path) -> dict[str, Any]:
     streams = data.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
-    if not video:
-        raise MediaError("UNSUPPORTED_MEDIA", "This file has no video stream", {"file": display_path(path)})
     fmt = data.get("format", {})
     try:
-        duration = float(fmt.get("duration") or video.get("duration") or 0)
+        duration = float(fmt.get("duration") or (video or audio or {}).get("duration") or 0)
     except (TypeError, ValueError):
         duration = 0.0
+    if not video:
+        # Audio files (tracks for a long-form video) are accepted; they have no picture, so render_clip refuses them.
+        if audio is None or duration <= 0:
+            raise MediaError("UNSUPPORTED_MEDIA", "This file has no video stream", {"file": display_path(path)})
+        return {"duration_s": round(duration, 3), "width": 0, "height": 0, "fps": None, "video_codec": None, "audio_codec": audio.get("codec_name"), "has_audio": True, "has_video": False, "is_image": False}
+    is_image = duration <= 0 and video.get("codec_name") in ("png", "mjpeg", "webp", "bmp") and audio is None
+    if is_image:
+        # A still picture (the visual of a long-form video). It has one frame, so it gets a nominal length.
+        duration = 0.04
     if duration <= 0:
         raise MediaError("UNSUPPORTED_MEDIA", "Could not determine the video duration", {"file": display_path(path)})
     return {
@@ -35,6 +42,7 @@ def describe(tc: Toolchain, path: Path) -> dict[str, Any]:
         "audio_codec": audio.get("codec_name") if audio else None,
         "has_audio": audio is not None,
         "has_video": True,
+        "is_image": is_image,
     }
 
 

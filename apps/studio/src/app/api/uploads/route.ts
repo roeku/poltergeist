@@ -23,7 +23,7 @@ export async function POST(req: Request): Promise<Response> {
       request: req,
       onBeforeGenerateToken: async (pathname) => {
         if (!allowedUploadPath(pathname, viewer.workspace.id)) throw new Error('Uploads go to your own folder.');
-        return { allowedContentTypes: ['video/*'], maximumSizeInBytes: MAX_UPLOAD_BYTES, addRandomSuffix: true, tokenPayload: JSON.stringify({ workspaceId: viewer.workspace.id, userId: viewer.id }) };
+        return { allowedContentTypes: ['video/*', 'audio/*', 'image/png', 'image/jpeg', 'image/webp'], maximumSizeInBytes: MAX_UPLOAD_BYTES, addRandomSuffix: true, tokenPayload: JSON.stringify({ workspaceId: viewer.workspace.id, userId: viewer.id }) };
       },
       onUploadCompleted: async () => {
         // Nothing to record: the chat message carries the URL, and the media server checks it belongs to this user.

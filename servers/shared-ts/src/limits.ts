@@ -35,9 +35,14 @@ export function composeXText(caption: string, hashtags: string[]): string {
   return hashtags.length ? `${caption}\n\n${hashtags.map((h) => `#${h}`).join(' ')}` : caption;
 }
 
+/** Three or more lines that start with a time (00:00 Title): the chapters of a long video, which is not a Short. */
+export function hasChapters(text: string): boolean {
+  return text.split(/\r?\n/).filter((l) => /^\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\s+\S/.test(l)).length >= 3;
+}
 export function composeYouTubeDescription(caption: string, hashtags: string[]): string {
   const tags = hashtags.map((h) => `#${h}`);
-  if (!tags.some((t) => t.toLowerCase() === '#shorts')) tags.push('#Shorts');
+  // A description with chapters belongs to a long video (item 2c), so it does not get the Shorts tag.
+  if (!hasChapters(caption) && !tags.some((t) => t.toLowerCase() === '#shorts')) tags.push('#Shorts');
   return `${caption}\n\n${tags.join(' ')}`;
 }
 

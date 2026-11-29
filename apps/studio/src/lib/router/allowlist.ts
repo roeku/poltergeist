@@ -6,7 +6,7 @@
  * which is never given to the model (Req 10.3, 10.4, 10.12).
  */
 export const AGENT_TOOLS = {
-  media: ['media_health', 'inspect_video', 'transcribe_video', 'get_transcript_segment', 'analyze_signals', 'get_signal_window', 'render_clip', 'ingest_upload', 'list_imports', 'import_file', 'storage_status'],
+  media: ['media_health', 'inspect_video', 'transcribe_video', 'get_transcript_segment', 'analyze_signals', 'get_signal_window', 'render_clip', 'find_highlights', 'render_lofi', 'ingest_upload', 'list_imports', 'import_file', 'storage_status'],
   social: ['connection_status', 'create_draft', 'update_draft', 'get_draft', 'list_drafts', 'publish_draft'],
   analytics: ['fetch_metrics', 'get_post_timeseries', 'compare_posts', 'log_clip_features', 'save_seance', 'get_seance', 'list_seances'],
 } as const satisfies Record<string, readonly string[]>;
@@ -19,7 +19,7 @@ export const STUDIO_ONLY_TOOLS: ReadonlySet<string> = new Set(['approve_draft', 
  * agent tools that start and wait on jobs. They are deliberately kept from the model. Every tool a server exposes must be in AGENT_TOOLS or here (Req 27.1).
  */
 export const STUDIO_ROUTE_TOOLS = {
-  media: ['get_waveform_peaks', 'extract_frame', 'list_library', 'start_transcription', 'start_signal_analysis', 'start_render', 'get_job', 'cancel_job'],
+  media: ['get_waveform_peaks', 'extract_frame', 'list_library', 'start_transcription', 'start_signal_analysis', 'start_render', 'start_highlights', 'start_lofi', 'get_job', 'cancel_job'],
   social: [],
   analytics: [],
 } as const satisfies Record<keyof typeof AGENT_TOOLS, readonly string[]>;
@@ -28,7 +28,7 @@ export const STUDIO_ROUTE_TOOLS = {
  * Agent tools that run too long for one MCP call from the hosted agent (Vercel Functions stop after about 30 minutes and
  * eve does not forward MCP progress). The hosted agent reaches them through job tools instead (design 14.6).
  */
-export const LONG_TOOLS: ReadonlySet<string> = new Set(['transcribe_video', 'analyze_signals', 'render_clip']);
+export const LONG_TOOLS: ReadonlySet<string> = new Set(['transcribe_video', 'analyze_signals', 'render_clip', 'find_highlights', 'render_lofi']);
 
 /** What the hosted agent's MCP connection to each server allows: the allowlist minus the long tools. */
 export function connectionTools(server: keyof typeof AGENT_TOOLS): string[] {
