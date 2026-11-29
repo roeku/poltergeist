@@ -18,7 +18,7 @@ While you wait you can already publish to production without verification. Googl
 ## 0. Before you start
 - Use the same Google account that owns the Cloud project. Open https://console.cloud.google.com and select the project (called `Poltergeist` in `docs/google-app-setup.md`).
 - Both pages must open without signing in: `https://poltergeist.mainichi.digital/privacy` and `https://poltergeist.mainichi.digital/terms`.
-- The home page `https://poltergeist.mainichi.digital` must describe what the app does and link to the privacy policy. The sign-in page alone is not enough for Google ("can not be only a login page"). If the home page requires sign-in, add a public landing page first (open question for the owner: see the end of this file).
+- The home page `https://poltergeist.mainichi.digital` must describe what the app does and link to the privacy policy. The sign-in page alone is not enough for Google ("can not be only a login page"). Poltergeist's public home page is `https://poltergeist.mainichi.digital/home`; the bare address sends signed-out visitors there.
 - The Poltergeist privacy policy must say how Google user data is used and must contain the Limited Use sentence. The privacy page (`apps/studio/src/app/privacy/page.tsx`) now contains this sentence in its YouTube section. Keep it: "Poltergeist's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements."
 
 ## 1. Verify the domain in Search Console
@@ -37,7 +37,7 @@ Open https://console.cloud.google.com/auth/branding.
 | App name | `Poltergeist` |
 | User support email | `admin@mainichi.digital` |
 | App logo | `apps/studio/public/brand/poltergeist-icon-512.png` (a logo makes Google do the brand check, which takes extra days. It is required for your name to show on the consent screen.) |
-| App home page | `https://poltergeist.mainichi.digital` |
+| App home page | `https://poltergeist.mainichi.digital/home` |
 | App privacy policy link | `https://poltergeist.mainichi.digital/privacy` |
 | App terms of service link | `https://poltergeist.mainichi.digital/terms` |
 | Authorized domains | `mainichi.digital` (Google needs the registered domain, not the subdomain) |
@@ -65,9 +65,8 @@ Google asks for each sensitive scope: how it is used, and why a narrower scope w
 > Used for the "séance" feature: the creator asks Poltergeist to compare the performance of their own Shorts that were uploaded through Poltergeist (views, likes, comments, shares, average view duration and average view percentage from youtubeAnalytics reports.query). Poltergeist shows these numbers next to what was in each clip, so the creator can decide what to make next. The data is read-only, belongs to the creator, is shown only to them (and to members of their own workspace), and is not used for advertising or sold. yt-analytics.readonly is the narrowest scope that grants access to the analytics reports; monetary reports (yt-analytics-monetary.readonly) are not requested.
 
 **"How will the app use, store and share the data?"**
-> The data is used only to provide the features above to the creator who connected the account. OAuth tokens are stored encrypted on the app's server and deleted when the creator disconnects the channel (or deletes the workspace). Analytics numbers are stored in the creator's workspace to build their reports. Data is not shared with third parties, not sold, not used for advertising, and not used to train AI models. Humans do not read it except when the creator asks for support and agrees, or where required for security or by law. Use of data follows the Google API Services User Data Policy, including the Limited Use requirements.
+> The data is used only to provide the features above to the creator who connected the account. OAuth tokens are stored encrypted on the app's server and deleted when the creator disconnects the channel (or deletes the workspace). Analytics numbers are stored in the creator's workspace to build their reports. Analytics numbers for the creator's own videos are included in the prompt to the AI provider that the creator chose themselves, with their own API key, only to write the creator's own report; they are not used to train AI models. Data is not shared with other third parties, not sold and not used for advertising. Humans do not read it except when the creator asks for support and agrees, or where required for security or by law. Use of data follows the Google API Services User Data Policy, including the Limited Use requirements.
 
-(Check the last claim before you submit: Poltergeist sends transcripts and clip metadata to the AI provider the user chose. YouTube account data (tokens, channel name, analytics numbers) is used in séance reports that the user's own AI provider reads. If you want to keep the "not used with AI" wording true, say instead: "Analytics numbers for the creator's own videos are included in the prompt to the AI provider that the creator chose themselves, to write the creator's own report. They are not used to train models." Decide which statement is true for your deployment and keep it consistent with the privacy page.)
 
 ## 4. Demo video script
 Google needs a link (YouTube, unlisted is fine) to a screen recording that shows the whole OAuth flow and every scope in use. Rules from Google's page: show the app with the same name and branding that you submit, show the **complete consent screen with the exact scopes**, set the consent screen language (bottom-left of the Google screen) to **English**, and show the app functions that use each scope. Record in English at 1080p. Show the address bar. About 4 minutes.
@@ -104,7 +103,3 @@ Separate from OAuth verification. The YouTube Data API gives every project a def
 ## 7. After approval
 - Tell the owners of the workspaces that the "7 days" sign-in expiry is gone for new connections. Existing connections made while the app was in Testing keep their 7 day refresh tokens and must be connected again once.
 - Keep `admin@mainichi.digital` monitored. Google can pause access if a notice is ignored.
-
-## Open questions for the owner
-1. Home page: `https://poltergeist.mainichi.digital/` needs sign-in. Google wants a home page that describes the app without a login. Do you want a public landing page at `/`? (A small task; say so and it will be added.)
-2. Which statement about AI providers (step 3, last paragraph) is true for you? It must match the privacy page.

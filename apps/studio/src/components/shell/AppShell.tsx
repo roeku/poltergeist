@@ -266,7 +266,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** Pages anyone may read without signing in. They render without the Studio's sidebar. */
-const PUBLIC_PAGES = new Set(['/sign-in', '/forgot-password', '/reset-password', '/privacy', '/terms', '/data-deletion']);
+const PUBLIC_PAGES = new Set(['/home', '/sign-in', '/forgot-password', '/reset-password', '/privacy', '/terms', '/data-deletion']);
 const isPublic = (path: string) => PUBLIC_PAGES.has(path) || path.startsWith('/invite/');
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);

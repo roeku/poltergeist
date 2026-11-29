@@ -12,7 +12,7 @@ export const LEGAL = {
   /** Courts for disputes, and the place of business. */
   courts: 'the courts of Limburg, Belgium',
   /** The date these documents last changed (ISO). */
-  updated: '2026-11-24',
+  updated: '2026-11-26',
   site: 'https://poltergeist.mainichi.digital',
 };
 export const legalComplete = (): boolean => Boolean(LEGAL.operator && LEGAL.jurisdiction && LEGAL.contactEmail);

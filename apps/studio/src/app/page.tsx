@@ -1,11 +1,12 @@
-import { pageViewer } from '@/lib/page-viewer';
 import { existsSync } from 'node:fs';
+import { headers } from 'next/headers';
 import { join } from 'node:path';
 import { redirect } from 'next/navigation';
 import { ChannelBar } from '@/components/chat/ChannelBar';
 import { ChatApp } from '@/components/chat/ChatApp';
 import { repoRoot } from '@/lib/paths';
 import { llmViewOrNull } from '@/lib/services';
+import { getViewer } from '@/lib/viewer';
 import { roleAtLeast } from '@/lib/workspaces';
 import { createChat, getChat, isChatId, listChats } from '@/lib/store/pg-chats';
 import { uploadMode } from '@/lib/uploads';
@@ -16,7 +17,6 @@ export const dynamic = 'force-dynamic';
 type Search = { c?: string; try?: string; code?: string; state?: string; error?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<Search> }) {
-  const viewer = await pageViewer();
   const q = await searchParams;
   // Google's Desktop-app sign-in returns to the bare origin (local development). Hand it to the callback route,
   // which checks it. Only these three fields are passed on; nothing is read or stored here.
@@ -24,6 +24,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     const fwd = new URLSearchParams({ state: q.state, ...(q.code ? { code: q.code } : {}), ...(q.error ? { error: q.error } : {}) });
     redirect(`/auth/callback/youtube?${fwd}`);
   }
+  const viewer = await getViewer(await headers());
+  // Signed-out visitors get the public home page, which says what Poltergeist is (Google, TikTok and Meta reviews).
+  if (!viewer) redirect('/home');
   const view = await llmViewOrNull(viewer);
   const chats = await listChats(viewer.workspace.id, 2);
   // First visit with nothing set up: the welcome walks through it. Once a model works this never triggers again.
