@@ -275,11 +275,11 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 - [x] 28A. UI rework after review (see design 4.13): shadcn/ui and AI Elements chat, haunted-studio theme, step timeline, waiting-for-you dock, confirm dialogs, `/welcome` onboarding, rebuilt Settings and Diagnostics, guided Connections with saved app credentials, per-platform simulation and a demo-mode switch.
 - [x] 28B. One-click YouTube sign-in with a bundled Google Desktop client, X turned off by default (design 4.14), owner guide in `docs/google-app-setup.md`.
 - [ ] 29. Documentation and submission assets
-  - [ ] 29.1 `README.md`: prerequisites (Node 24, `uv`, ffmpeg with libass), setup, env table, how to start, scripted demo, optional TRIBE install and its license notice, X credential steps (developer account, credit, redirect URI), YouTube steps (Google Cloud project, consent screen, test users, weekly re-auth note).
+  - [x] 29.1 `README.md`: prerequisites (Node 24, `uv`, ffmpeg with libass), setup, env table, how to start, scripted demo, optional TRIBE install and its license notice, X credential steps (developer account, credit, redirect URI), YouTube steps (Google Cloud project, consent screen, test users, weekly re-auth note).
     - _Requirements: 19.3_
-  - [ ] 29.2 Document how the project used Kiro (specs, steering, MCP, hooks if added) for the Devpost write-up.
+  - [x] 29.2 Document how the project used Kiro (specs, steering, MCP, hooks if added) for the Devpost write-up.
     - _Requirements: 19.5_
-  - [ ] 29.3 Final audit: grep the repo for secrets, confirm `.env.example` completeness, run the full `npm run verify`, run the stdout purity tests, confirm the agent-role tool list has no studio tools.
+  - [x] 29.3 Final audit: grep the repo for secrets, confirm `.env.example` completeness, run the full `npm run verify`, run the stdout purity tests, confirm the agent-role tool list has no studio tools.
     - _Requirements: 3.10, 16.3, 18.8_
   - [ ]* 29.4 Live YouTube test with a real verified OAuth client, publishing a private Short. Live X test once an account with credit exists (V6, V10).
     - _Requirements: 11.1, 11.2, 12.2_
