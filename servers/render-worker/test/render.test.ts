@@ -17,7 +17,7 @@ function setup(mediaStart = 1) {
   mkdirSync(join(clips, 'proxies'), { recursive: true });
   writeFileSync(join(clips, 'proxies', `${PROXY}.mp4`), 'proxy bytes');
   writeFileSync(join(clips, 'proxies', `${PROXY}.json`), JSON.stringify({ media_start_s: mediaStart }));
-  const cfg: RenderConfig = { clipsDir: clips, workDir: join(root, 'work'), hyperframesBin: FAKE, gsapFile: GSAP, timeoutMs: 20_000, workers: '2', precheck: 'lint', env: { PATH: process.env.PATH, POLTERGEIST_AGENT_TOKEN: 'x'.repeat(40), BLOB_READ_WRITE_TOKEN: 'secret-blob' } };
+  const cfg: RenderConfig = { clipsDir: clips, workDir: join(root, 'work'), hyperframesBin: FAKE, gsapFile: GSAP, timeoutMs: 20_000, workers: '2', precheck: 'lint', env: { PATH: process.env.PATH, HOME: root, POLTERGEIST_AGENT_TOKEN: 'x'.repeat(40), BLOB_READ_WRITE_TOKEN: 'secret-blob' } };
   return { root, clips, cfg };
 }
 function spec(title = 'A title'): ClipSpec {
@@ -44,9 +44,9 @@ describe('renderSpec', () => {
     expect(readdirSync(clips).filter((f) => f.includes('.tmp'))).toEqual([]);
   });
   it('gives hyperframes no tokens, telemetry off, a restricted page, argument lists and the right footage offset', async () => {
-    const { cfg } = setup(1.5);
+    const { cfg, root } = setup(1.5);
     await renderSpec(cfg, { jobId: 'w_9', spec: spec(), proxyId: PROXY, quality: 'draft' }, noop, never);
-    const seen = JSON.parse(readFileSync('/tmp/poltergeist-fake-hf-seen.json', 'utf8')) as { cmd: string; args: string[]; env: string[]; footage: boolean; gsap: boolean; telemetry: string; restrict: string; index: string };
+    const seen = JSON.parse(readFileSync(join(root, 'poltergeist-fake-hf-seen.json'), 'utf8')) as { cmd: string; args: string[]; env: string[]; footage: boolean; gsap: boolean; telemetry: string; restrict: string; index: string };
     expect(seen.cmd).toBe('render'); // the last call
     expect(seen.args).toEqual(expect.arrayContaining(['--no-browser-gpu', '--output', 'out.mp4', '--quality', 'draft', '--workers', '2']));
     expect(seen).toMatchObject({ footage: true, gsap: true, telemetry: '1', restrict: '1', index: '1.5' }); // the clip starts 1.5 s into the proxy

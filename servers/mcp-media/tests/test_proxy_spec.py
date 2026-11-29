@@ -68,3 +68,18 @@ async def test_caption_words_and_keyframes_from_a_spec_are_used_instead_of_a_tra
     # the crop really moves: the left of the picture early, the right later, so frames differ in the picture area
     early, late = frame_rgb(d["path"], 0.5, 1080, 1920).astype(int), frame_rgb(d["path"], 5.5, 1080, 1920).astype(int)
     assert np.abs(early[:900] - late[:900]).sum(axis=2).mean() > 5
+async def test_prepare_audio_makes_an_aac_file_and_refuses_silence(server, settings, sample, work):
+    from .conftest import make_media
+    silent = make_media(work / "videos" / "silent.mp4", audio=False)
+    async with Client(server) as c:
+        vid = sc(await c.call_tool("inspect_video", {"path": str(sample)}))["video_id"]
+        r = await c.call_tool("prepare_audio", {"video_id": vid})
+        assert not r.is_error, sc(r)
+        d = sc(r)
+        again = sc(await c.call_tool("prepare_audio", {"video_id": vid}))
+        sid = sc(await c.call_tool("inspect_video", {"path": str(silent)}))["video_id"]
+        bad = await c.call_tool("prepare_audio", {"video_id": sid})
+    assert d["audio_id"].startswith("audio_") and d["relative_path"] == f"proxies/{d['audio_id']}.m4a" and again["cached"] is True
+    info = probe_streams(str(settings.output_dir / d["relative_path"]))
+    assert [s["codec_name"] for s in info["streams"]] == ["aac"] and d["duration_s"] > 10
+    assert bad.is_error and sc(bad)["error"]["code"] == "NO_AUDIO"

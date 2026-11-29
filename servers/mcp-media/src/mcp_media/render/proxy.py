@@ -58,4 +58,33 @@ async def make_proxy(settings: Settings, tc: Toolchain, video: dict[str, Any], s
     }
     atomic_write_json(meta_path, rec)
     return {**rec, "cached": False}
-__all__ = ["make_proxy", "proxy_dir", "MAX_CLIP_S"]
+AUDIO_MAX_S = 3600.0
+async def prepare_audio(settings: Settings, tc: Toolchain, source: dict[str, Any]) -> dict[str, Any]:
+    """The sound of an ingested file as AAC in the proxies folder, for a HyperFrames render (narration the user recorded, a music bed)."""
+    info = source["info"]
+    if not info.get("has_audio", True):
+        raise MediaError("NO_AUDIO", "That file has no sound", {"fields": [{"field": "video_id", "reason": "no audio stream"}]})
+    duration = float(info["duration_s"])
+    if duration > AUDIO_MAX_S:
+        raise MediaError("INVALID_INPUT", "Audio for an explainer is up to an hour long", {"fields": [{"field": "video_id", "reason": "longer than an hour"}]})
+    key = canonical_hash({"v": PROXY_VERSION, "a": 1, "sha": source["sha256"]})[:16]
+    out_dir = proxy_dir(settings)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    final = out_dir / f"audio_{key}.m4a"
+    meta_path = final.with_suffix(".json")
+    meta = read_json(meta_path)
+    if meta and final.exists() and final.stat().st_size > 0:
+        return {**meta, "cached": True}
+    tmp = out_dir / f"audio_{key}.tmp.m4a"
+    try:
+        await run_ffmpeg(tc, ["-i", source["path"], "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-movflags", "+faststart", "-f", "mp4", str(tmp)], cwd=out_dir, duration_s=duration)
+        got = await anyio.to_thread.run_sync(probe, tc, tmp)
+        os.replace(tmp, final)
+    except FfmpegFailed as e:
+        raise MediaError("RENDER_FAILED", "ffmpeg could not prepare the audio", {"exit_code": e.returncode, "ffmpeg_tail": e.tail}) from e
+    finally:
+        tmp.unlink(missing_ok=True)
+    rec = {"type": "prepared_audio", "audio_id": f"audio_{key}", "video_id": source["video_id"], "relative_path": f"proxies/{final.name}", "duration_s": round(float(got["format"]["duration"]), 3), "size_bytes": final.stat().st_size}
+    atomic_write_json(meta_path, rec)
+    return {**rec, "cached": False}
+__all__ = ["make_proxy", "prepare_audio", "proxy_dir", "MAX_CLIP_S"]

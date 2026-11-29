@@ -167,6 +167,14 @@ class ProxyResult(Out):
     height: int
     size_bytes: int
     cached: bool
+class PreparedAudio(Out):
+    type: Literal["prepared_audio"] = "prepared_audio"
+    audio_id: str
+    video_id: str
+    relative_path: str
+    duration_s: float
+    size_bytes: int
+    cached: bool
 class ReframeKeyframe(Out):
     t: float
     x: float

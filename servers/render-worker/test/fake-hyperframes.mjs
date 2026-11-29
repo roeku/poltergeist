@@ -10,7 +10,8 @@ const html = existsSync('index.html') ? readFileSync('index.html', 'utf8') : '';
 const mode = /MODE:(\w+)/.exec(html)?.[1] ?? 'ok';
 const flag = (n) => rest[rest.indexOf(n) + 1];
 // What the worker passed us, so the test can check it: argument list, the environment names, and whether the footage and gsap are there.
-writeFileSync('/tmp/poltergeist-fake-hf-seen.json', JSON.stringify({ cmd, index: /data-media-start="([0-9.]+)"/.exec(html)?.[1], args: rest, env: Object.keys(process.env).sort(), footage: existsSync('footage.mp4'), gsap: existsSync('gsap.min.js'), telemetry: process.env.HYPERFRAMES_NO_TELEMETRY, restrict: process.env.PRODUCER_RESTRICT_PAGE_NETWORK }));
+// Written to HOME (each test gives the worker its own) so test files running in parallel do not overwrite each other.
+writeFileSync(`${process.env.HOME ?? '/tmp'}/poltergeist-fake-hf-seen.json`, JSON.stringify({ cmd, index: /data-media-start="([0-9.]+)"/.exec(html)?.[1], args: rest, env: Object.keys(process.env).sort(), footage: existsSync('footage.mp4'), gsap: existsSync('gsap.min.js'), telemetry: process.env.HYPERFRAMES_NO_TELEMETRY, restrict: process.env.PRODUCER_RESTRICT_PAGE_NETWORK }));
 if (cmd === 'lint' || cmd === 'check') {
   if (mode === 'lintfail') console.log(JSON.stringify({ ok: false, errorCount: 1, findings: [{ code: 'x', message: 'bad' }] }));
   else console.log(JSON.stringify({ ok: true, errorCount: 0, warningCount: 0, findings: [] }));

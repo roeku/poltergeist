@@ -23,6 +23,7 @@ from mcp_media.models import (
     LibrarySnapshot,
     LofiResult,
     MediaHealth,
+    PreparedAudio,
     ProxyResult,
     ReframeSuggestion,
     SignalAnalysis,
@@ -366,6 +367,11 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         video = deps.registry.get(valid_video_id(video_id))
         await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
         return ProxyResult(**{k: v for k, v in (await proxymod.make_proxy(s, tc, video, start_s, end_s)).items() if k in ProxyResult.model_fields})
+    @server.tool(description="Turn the sound of an ingested file (a voice recording, a music track, or a video's sound) into AAC in the clips folder, for a HyperFrames explainer. Returns an audio_id the render worker takes.")
+    async def prepare_audio(video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]) -> PreparedAudio:
+        source = deps.registry.get(valid_video_id(video_id))
+        await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
+        return PreparedAudio(**{k: v for k, v in (await proxymod.prepare_audio(s, tc, source)).items() if k in PreparedAudio.model_fields})
     @server.tool(description="Suggest 9:16 crop keyframes for a range from the face track (smoothed like a camera operator would). Falls back to a centre crop when there is no usable face. For the reframe editor.")
     async def suggest_reframe(
         video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
