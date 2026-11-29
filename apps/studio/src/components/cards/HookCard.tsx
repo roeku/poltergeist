@@ -30,7 +30,8 @@ const FACTOR_NAMES: Record<string, string> = {
 };
 
 function Hook({ h, i, total }: { h: Data['hooks'][number]; i: number; total: number }) {
-  const { send, busy } = useChatActions();
+  const { send, busy: sending, readOnly } = useChatActions();
+  const busy = sending || readOnly === true;
   const range = `${h.startS.toFixed(2)} s to ${h.endS.toFixed(2)} s`;
   return (
     <li className="group/hook relative rounded-xl border bg-background/40 p-4 transition-colors hover:border-primary/30">
@@ -82,7 +83,8 @@ function Hook({ h, i, total }: { h: Data['hooks'][number]; i: number; total: num
 }
 
 export function HookCard({ data }: { data: Data }) {
-  const { send, busy } = useChatActions();
+  const { send, busy: sending, readOnly } = useChatActions();
+  const busy = sending || readOnly === true;
   const hasNeural = data.hooks.some((h) => h.signals.some((s) => s.name === 'neural_engagement'));
   return (
     <CardFrame

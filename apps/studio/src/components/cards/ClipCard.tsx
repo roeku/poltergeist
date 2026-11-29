@@ -10,7 +10,8 @@ import { PlatformMark } from './platform';
 const REFRAME: Record<string, string> = { face: 'follows the face', center: 'centre crop', blur: 'full frame on blur', auto: 'auto framing' };
 
 export function ClipCard({ data }: { data: PoltergeistDataParts['clipCard'] }) {
-  const { send, busy } = useChatActions();
+  const { send, busy: sending, readOnly } = useChatActions();
+  const busy = sending || readOnly === true;
   const [lost, setLost] = useState(data.fileName === null);
   const title = data.title ?? `Clip ${fmtTime(data.startS)}–${fmtTime(data.endS)}`;
   return (

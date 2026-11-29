@@ -239,7 +239,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 9.8, 9.9, 10.10_
   - [x] 23.5 `PostCard`.
     - _Requirements: 11.4_
-  - [ ] 23.6 Component tests for every card state.
+  - [x] 23.6 Component tests for every card state (`apps/studio/test/cards.states.test.tsx`; found and fixed: a read-only viewer could press Render and Draft on clip and hook cards).
     - _Requirements: 18.8_
 
 - [x] 24. Approval and publish in the UI
@@ -266,15 +266,14 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
 
 ## Phase 7: Demo Mode, Docs, and Submission
 
-- [ ] 28. Demo mode
-  - [ ] 28.1 `POLTERGEIST_DEMO=1`: dry-run publishing, synthetic metrics, visible badge, no external credentials needed apart from the user's LLM key.
+- [x] 28. Demo mode
+  - [x] 28.1 `POLTERGEIST_DEMO=1`: dry-run publishing, synthetic metrics, visible badge, no external credentials needed apart from the user's LLM key.
     - _Requirements: 19.1, 19.2, 11.11_
   - [x] 28.2 Playwright smoke test of the scripted demo conversation in demo mode.
     - _Requirements: 19.1_
 
 - [x] 28A. UI rework after review (see design 4.13): shadcn/ui and AI Elements chat, haunted-studio theme, step timeline, waiting-for-you dock, confirm dialogs, `/welcome` onboarding, rebuilt Settings and Diagnostics, guided Connections with saved app credentials, per-platform simulation and a demo-mode switch.
 - [x] 28B. One-click YouTube sign-in with a bundled Google Desktop client, X turned off by default (design 4.14), owner guide in `docs/google-app-setup.md`.
-- [ ] 28C. The maintainer creates the Google app and commits `config/oauth-apps.json` (manual, see the guide), then signs in once live.
 - [ ] 29. Documentation and submission assets
   - [ ] 29.1 `README.md`: prerequisites (Node 24, `uv`, ffmpeg with libass), setup, env table, how to start, scripted demo, optional TRIBE install and its license notice, X credential steps (developer account, credit, redirect URI), YouTube steps (Google Cloud project, consent screen, test users, weekly re-auth note).
     - _Requirements: 19.3_
@@ -300,7 +299,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 10, 20.4_
   - [x] 31.6 Tests: media over HTTP (tokens, isolation, Blob allowlist), job lifecycle and cancel, callback signature, stdio tests still pass.
     - _Requirements: 22.6, 26_
-- [ ] 32. Studio on eve
+- [x] 32. Studio on eve
   - [x] 32.1 Port the `eve-chat-template` layout (as built: Next.js hosts the agent in `apps/studio/agent/` with `withEve`), `agent/`, Better Auth with email and password, Drizzle migrations on Neon (`chat`, `chat_event`, `user_settings`, `clip_specs`, `jobs`), session check on every route and in `agent/channels/eve.ts`.
     - _Requirements: 20.1, 20.2, 23.1, 23.2_
   - [x] 32.1a Email verification and password reset through Resend (Better Auth `sendVerificationEmail`, `sendResetPassword`), verify and reset pages, unverified accounts blocked.
@@ -316,7 +315,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 32.6 Approval table test against the live tool lists, offline evals with the mock model, one live hook eval.
     - _Requirements: 27.1 to 27.3_
 ## Phase 10: Workspaces, channels, library and formats (design 15, Req 28, 29). Built before Phase 9.
-- [ ] 37. Workspaces and access
+- [x] 37. Workspaces and access
   - [x] 37.1 Schema and migration: `workspace`, `workspace_member`, `invitation`; `workspace_id` on chats, jobs and clip specs; a personal workspace per user (id = user id), created at sign-up and back-filled.
     - _Requirements: 28.1_
   - [x] 37.2 Invite-only sign-up, invitations by email, accept flow, members page (invite, change role, remove), `POLTERGEIST_OWNER_EMAILS`.
@@ -325,12 +324,12 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
     - _Requirements: 28.1, 28.2_
   - [x] 37.4 Servers scoped by `x-poltergeist-workspace` with folder migration; the agent takes the workspace from the channel's membership check; tests that two workspaces never see each other's data and that a removed member is refused.
     - _Requirements: 28.4_
-- [ ] 38. Channels
+- [x] 38. Channels
   - [x] 38.1 `channel` and `channel_account`, channel settings page, séances in channels, sidebar grouped by channel, unsorted group.
     - _Requirements: 28.5, 28.9_
   - [x] 38.2 `get_channel` tool, channel in `clientContext`, channel banned words in the caption check, preferences per channel.
     - _Requirements: 28.6_
-- [ ] 39. Accounts and publishing
+- [x] 39. Accounts and publishing
   - [x] 39.1 Many accounts per platform in `mcp-social`, `account_id` on drafts, Connections lists accounts with Add account, channels link accounts.
     - _Requirements: 29.1, 29.3_
   - [x] 39.2 Scheduling: publish now or at a time, cron route, limits, cancel.
@@ -373,7 +372,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 35.2 Vercel (team `mainichi`): root directory, environment variables, functions in `sin1`, domain `poltergeist.mainichi.digital`, deploy.
   - [x] 35.3 The owner creates the Google Web application client with the hosted redirect URI (manual).
   - [x] 35.4 Per-workspace upload and cache caps on the server host, with cleanup of old uploads and caches.
-- [ ] 36. Checkpoint: `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow, including one visual edit and a styled render; neither can see the other's chats, clips or drafts.
+- [ ] 36. Checkpoint (automated part: `apps/studio/test/isolation.test.ts`, two real accounts through the Studio routes; the manual run on the deployed Studio is still to do): `npm run verify` passes. Two accounts on the deployed Studio each run the demo flow, including one visual edit and a styled render; neither can see the other's chats, clips or drafts.
 
 ## Traceability Summary
 
