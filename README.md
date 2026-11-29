@@ -90,7 +90,7 @@ Opt-in and unverified on real hardware. It is a **predicted brain-response proxy
 
 ## Known limitations
 - The HyperFrames renderer (task 33.3), the Clip_Spec agent tools (33.4) and the visual editors (34.x) are not built yet. Clips render through the ffmpeg path. The Clip_Spec package and composition generator exist (`packages/clip-spec`) and pass `hyperframes check`.
-- Live metrics come from YouTube and X only. TikTok, Instagram and Facebook posts get stored or simulated numbers.
+- Live metrics come from YouTube, X and TikTok (TikTok needs the `video.list` scope: accounts connected earlier must reconnect once). Instagram and Facebook posts get stored or simulated numbers.
 - Split screen has no speaker detection or face following yet; the gameplay half is chosen by on-screen motion.
 - Disconnecting a Meta account deletes its token here but cannot revoke it at Meta; remove the app in Facebook's settings too.
 - Open verification items are listed in `.kiro/specs/poltergeist/design.md` (the V table): V12 (render time on the M1, Docker arm64), V13, V16.

@@ -81,7 +81,7 @@ describe('TikTok sign-in', () => {
     const q = new URL(authBegin(ctx, 'tiktok').authorizeUrl).searchParams;
     expect(q.get('client_key')).toBe('sbxkey0000000001');
     expect(q.get('client_id')).toBeNull();
-    expect(q.get('scope')).toBe('user.info.basic,video.upload,video.publish');
+    expect(q.get('scope')).toBe('user.info.basic,video.upload,video.publish,video.list');
     expect(q.get('redirect_uri')).toBe('https://studio.example/auth/callback/tiktok');
     expect(q.get('code_challenge')).toBeNull();
     const main = setup({ POLTERGEIST_TIKTOK_ENV: 'production' });

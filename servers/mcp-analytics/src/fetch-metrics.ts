@@ -3,6 +3,7 @@ import { getVault, type AppContext } from './context.ts';
 import { LIVE_METRICS, PlatformFailure, type MetricSet, type Platform } from './platforms/types.ts';
 import { fetchXMetrics } from './platforms/x.ts';
 import { fetchYouTubeMetrics } from './platforms/youtube.ts';
+import { fetchTikTokMetrics, isTikTokVideoId } from './platforms/tiktok.ts';
 import { insertSnapshot, latestSnapshot, metricsOf, type Snapshot } from './snapshots.ts';
 import { connectionKey, listPosts, readConnections, withSocial, type SocialConnection, type SocialPost } from './social-reader.ts';
 import { syntheticAgeHours, syntheticMetrics } from './synthetic.ts';
@@ -165,6 +166,11 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
       if (platform === 'x') {
         results = await fetchXMetrics(ctx, auth.token, group.map((p) => p.platform_post_id), signal);
         source = 'x_api';
+      } else if (platform === 'tiktok') {
+        results = await fetchTikTokMetrics(ctx, auth.token, group.map((p) => p.platform_post_id), signal);
+        // A post recorded before TikTok made it public carries its publish id, which the Display API cannot look up.
+        for (const p of group) if (!isTikTokVideoId(p.platform_post_id)) notes.set(p.platform_post_id, ['tiktok_post_id_unknown: the post was still processing when it was recorded']);
+        source = 'tiktok_display';
       } else {
         const yt = await fetchYouTubeMetrics(ctx, auth.token, group.map((p) => ({ id: p.platform_post_id, publishedAt: p.published_at })), signal);
         results = yt.metrics;
@@ -175,7 +181,7 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
         const m = results.get(p.platform_post_id);
         if (!m) {
           markStale([p]);
-          reports.get(p.draft_id)!.notes.push('not_found_on_platform');
+          reports.get(p.draft_id)!.notes.push('not_found_on_platform', ...(notes.get(p.platform_post_id) ?? []));
           continue;
         }
         const snap = insertSnapshot(ctx.db, {
@@ -187,7 +193,7 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
     } catch (e) {
       if (!(e instanceof PlatformFailure)) throw e;
       if (e.kind === 'rate_limited') errors.push({ code: 'RATE_LIMITED', platform, retry_after_s: e.retryAfterS ?? null, message: `${platform} rate limit reached. Showing stored snapshots.` });
-      else if (e.kind === 'auth') errors.push({ code: 'AUTH_REQUIRED', platform, refresh_needed: true, message: `${platform} rejected the access token. Ask the Studio to refresh it, then retry.` });
+      else if (e.kind === 'auth') errors.push({ code: 'AUTH_REQUIRED', platform, refresh_needed: !e.category.startsWith('scope'), message: e.category.startsWith('scope') ? `${platform} did not grant permission to read video stats. Reconnect the account on the Connections page to allow it.` : `${platform} rejected the access token. Ask the Studio to refresh it, then retry.` });
       else errors.push({ code: 'PLATFORM_ERROR', platform, category: e.category, message: `${platform} metrics request failed (${e.category}). Showing stored snapshots.` });
       markStale(group);
     }

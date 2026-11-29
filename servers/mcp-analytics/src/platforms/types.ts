@@ -1,6 +1,6 @@
 export type Platform = 'x' | 'youtube' | 'tiktok' | 'instagram' | 'facebook';
-/** Platforms whose live metrics this server can read. TikTok, Instagram and Facebook posts get stored or simulated numbers only, for now. */
-export const LIVE_METRICS: ReadonlySet<Platform> = new Set(['x', 'youtube']);
+/** Platforms whose live metrics this server can read. Instagram and Facebook posts get stored or simulated numbers only, for now. */
+export const LIVE_METRICS: ReadonlySet<Platform> = new Set(['x', 'youtube', 'tiktok']);
 
 /** Every value is null when the platform does not provide it. Zero is a real zero. */
 export interface MetricSet {

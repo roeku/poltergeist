@@ -43,13 +43,20 @@ Click **Add products** and add both:
 | Direct Post | Turn **on** |
 | Verify domains / URL prefix | Skip. Poltergeist uploads the file itself (`FILE_UPLOAD`), so it never asks TikTok to pull from a URL. |
 
+**Display API** (new: for live numbers in séances)
+
+Click **Add products** again and add **Display API**. It has no settings to fill in. It adds the `video.list` scope.
+
 ## 4. Scopes
 
-Make sure these three are listed (Login Kit and Content Posting add them):
+Make sure these four are listed (Login Kit, Content Posting and Display API add them):
 
 - `user.info.basic`: shows which TikTok account is connected (display name, avatar).
 - `video.upload`: sends a video to the creator's TikTok inbox as a draft.
 - `video.publish`: posts directly to the profile, after approval in Poltergeist.
+- `video.list`: reads the view, like, comment and share counts of videos Poltergeist posted, for séances.
+
+**Accounts connected before `video.list` was added** have tokens without it. Séances then show "TikTok did not grant permission to read video stats" for them. Fix: Connections → TikTok → **Disconnect** the account, then **Connect TikTok** again and accept the new permission. The sandbox needs the scope too: Sandbox → the same **Add products** step.
 
 ## 5. Keys
 
@@ -99,28 +106,26 @@ While the sandbox keys are set, Poltergeist uses them, and the Connections page 
 
 The form needs a demo video of the real flow, so it can't be submitted until Poltergeist can connect to TikTok and post. Until then, save the app without submitting and use the sandbox (section 6).
 
-**"Explain how each product and scope works"** (934 of 1,000 characters; paste as is):
+**"Explain how each product and scope works"** (931 of 1,000 characters; paste as is):
 
 ```
 Poltergeist is a web studio where creators turn their own footage into short videos and post them to accounts they connect.
-
-Login Kit + user.info.basic: on the Connections page the user taps "Connect TikTok" and signs in. We store the tokens encrypted and show the account's display name and avatar, so the user sees which account a draft will post to. We read nothing else.
-
-Content Posting API + video.publish: after Poltergeist renders a video, it shows a draft card with the video, caption and account. We call Query Creator Info to show the creator's nickname, privacy options and interaction settings; the user picks a privacy level and presses Approve. Only then do we upload the MP4 (FILE_UPLOAD) and publish it with that caption.
-
-video.upload: instead of posting, the user can choose "Send to TikTok inbox"; the video goes to their TikTok drafts to finish in the app.
-
+Login Kit + user.info.basic: the user taps "Connect TikTok" and signs in. We store tokens encrypted and show the display name and avatar, so the user sees which account a draft posts to.
+Content Posting API + video.publish: after a video is rendered, a draft card shows the video, caption and account. We call Query Creator Info to show the nickname, privacy options and interaction settings; the user picks a privacy level and presses Approve. Only then do we upload the MP4 (FILE_UPLOAD) and publish it.
+video.upload: instead, the user can choose "Send to TikTok inbox" to finish the post in the app.
+Display API + video.list: our reports read view, like, comment and share counts of videos posted through Poltergeist so the creator can compare them.
 Nothing is sent to TikTok without the user's approval.
 ```
 
 **Demo video:** one MP4 screen recording, about 2 minutes, recorded in the sandbox:
 
-1. Open `https://poltergeist.mainichi.digital`, sign in, open **Connections**, press **Connect TikTok**. Show TikTok's consent screen listing the three scopes, then the connected account (name and avatar) in Poltergeist.
+1. Open `https://poltergeist.mainichi.digital`, sign in, open **Connections**, press **Connect TikTok**. Show TikTok's consent screen listing the four scopes, then the connected account (name and avatar) in Poltergeist.
 2. In a séance, upload a video, ask for one clip, and show the rendered clip card.
 3. Ask for a TikTok draft. Show the draft card: caption, account nickname, privacy level choice and the Approve button.
 4. Press **Approve**, then **Publish**. Show the confirmation, then the post on the TikTok profile (private while in sandbox).
 5. Back on the draft card, use **Send to TikTok inbox** on another clip, and show it in TikTok's inbox.
-6. Open **Connections** and show **Disconnect**.
+6. Ask "run a séance on my posts" and show the table with TikTok views and likes (this is `video.list`).
+7. Open **Connections** and show **Disconnect**.
 
 ## What TikTok will check (from their Content Posting API rules)
 

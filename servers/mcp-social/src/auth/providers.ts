@@ -85,8 +85,9 @@ export function providerFor(platform: Platform, e: Endpoints, env: NodeJS.Proces
       authorizeUrl: e.tiktokAuthorize,
       tokenUrl: `${e.tiktokApi}/v2/oauth/token/`,
       revokeUrl: `${e.tiktokApi}/v2/oauth/revoke/`,
-      // user.info.basic names the account; video.publish posts directly; video.upload sends to the creator's inbox.
-      scopes: ['user.info.basic', 'video.upload', 'video.publish'],
+      // user.info.basic names the account; video.publish posts directly; video.upload sends to the creator's inbox;
+      // video.list reads view, like, comment and share counts of the account's videos for séances.
+      scopes: ['user.info.basic', 'video.upload', 'video.publish', 'video.list'],
       extraAuthParams: {},
       scopeSeparator: ',',
       clientIdParam: 'client_key',

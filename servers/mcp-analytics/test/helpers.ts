@@ -87,6 +87,9 @@ export class FakeApi {
   videos: Record<string, Record<string, string>> = {};
   analytics: Record<string, (number | null)[] | null> = {};
   analyticsStatus = 200;
+  tiktok: Record<string, { views: number; likes: number }> = {};
+  tiktokStatus = 200;
+  tiktokError = 'ok';
   force: ((url: string) => { status: number; headers?: Record<string, string> } | undefined) | undefined;
 
   async start() {
@@ -105,6 +108,14 @@ export class FakeApi {
         const data = ids.filter((i) => this.tweets[i]).map((i) => ({ id: i, public_metrics: this.tweets[i]!.public_metrics, attachments: this.tweets[i]!.mediaViews !== undefined ? { media_keys: [`mk_${i}`] } : undefined }));
         const media = ids.filter((i) => this.tweets[i]?.mediaViews !== undefined).map((i) => ({ media_key: `mk_${i}`, public_metrics: { view_count: this.tweets[i]!.mediaViews } }));
         return send(200, { data, includes: { media } });
+      }
+      if (u.pathname === '/tt/v2/video/query/') {
+        return void readJson(req).then((b) => {
+          const ids = ((b as { filters?: { video_ids?: string[] } }).filters?.video_ids ?? []);
+          const videos = ids.filter((i) => this.tiktok[i]).map((i) => `{"id":${i},"view_count":${this.tiktok[i]!.views},"like_count":${this.tiktok[i]!.likes},"comment_count":3,"share_count":2}`);
+          res.writeHead(this.tiktokStatus, { 'content-type': 'application/json' });
+          res.end(this.tiktokStatus === 200 ? `{"data":{"videos":[${videos.join(',')}]},"error":{"code":"ok"}}` : JSON.stringify({ error: { code: this.tiktokError } }));
+        });
       }
       if (u.pathname === '/youtube/v3/videos') {
         const ids = (u.searchParams.get('id') ?? '').split(',');
@@ -126,11 +137,24 @@ export class FakeApi {
     this.server.close();
   }
   endpoints() {
-    return { xApi: this.base, googleApi: this.base, youtubeAnalytics: this.base };
+    return { xApi: this.base, googleApi: this.base, youtubeAnalytics: this.base, tiktokApi: `${this.base}/tt` };
   }
   count(prefix: string) {
     return this.requests.filter((r) => r.url.startsWith(prefix)).length;
   }
 }
 
+function readJson(req: import('node:http').IncomingMessage): Promise<unknown> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString() || '{}'));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
 export const tool = { signal: new AbortController().signal, progress: async () => {} };
