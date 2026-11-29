@@ -108,3 +108,19 @@ def crop_x_per_frame(
     centre = np.interp(tt, t, cx) if len(t) else np.full(frames, 0.5)
     left = np.clip(centre * src_w - crop_w / 2, 0, max(0, src_w - crop_w))
     return [int(round(v / 2) * 2) for v in left]
+
+def keyframes_for(samples: list[list[float] | None], track_fps: float, start_s: float, end_s: float, src_w: int, src_h: int, step_s: float = 0.5) -> list[dict[str, float]]:
+    """Crop boxes (fractions of the source frame, 9:16, as tall as the frame) every `step_s` between start and end, from the smoothed camera path.
+    These are what the reframe editor starts from and what the Clip_Spec stores."""
+    t, cx = camera_path(samples, track_fps)
+    if len(t) == 0:
+        return []
+    w = min(1.0, (src_h * 9 / 16) / max(src_w, 1))
+    out: list[dict[str, float]] = []
+    n = max(1, int((end_s - start_s) / step_s) + 1)
+    for i in range(n):
+        ts = min(end_s, start_s + i * step_s)
+        c = float(np.interp(ts, t, cx))
+        x = float(np.clip(c - w / 2, 0.0, 1.0 - w))
+        out.append({"t": round(ts, 3), "x": round(x, 4), "y": 0.0, "w": round(w, 4), "h": 1.0})
+    return out

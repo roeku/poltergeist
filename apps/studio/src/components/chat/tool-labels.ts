@@ -1,4 +1,4 @@
-import { AudioLines, BookOpenText, Clapperboard, FileSearch, Film, Gauge, ListChecks, type LucideIcon, NotebookPen, PenLine, Radar, ScanSearch, Send, Sparkles, Stethoscope, TrendingUp, Waves } from 'lucide-react';
+import { AudioLines, BookOpenText, Clapperboard, FileSearch, Film, Gauge, ListChecks, type LucideIcon, NotebookPen, PenLine, Radar, ScanSearch, Send, Sparkles, SlidersHorizontal, Stethoscope, TrendingUp, Waves } from 'lucide-react';
 
 export interface ToolLabel {
   icon: LucideIcon;
@@ -24,6 +24,12 @@ export const TOOL_LABELS: Record<string, ToolLabel> = {
   get_transcript_segment: L(BookOpenText, 'Reading the transcript', 'Read the transcript'),
   offer_choices: L(ListChecks, 'Asking you to choose', 'Asked you to choose'),
   propose_hooks: L(Sparkles, 'Checking hooks against the transcript', 'Checked the hooks'),
+  open_clip_editor: L(SlidersHorizontal, 'Opening the editor', 'Opened the editor'),
+  create_clip_spec: L(Clapperboard, 'Setting up the clip', 'Set up the clip'),
+  get_clip_spec: L(FileSearch, 'Reading the clip', 'Read the clip'),
+  update_clip_spec: L(PenLine, 'Editing the clip', 'Edited the clip'),
+  undo_clip_spec: L(PenLine, 'Undoing the last change', 'Undid the last change'),
+  render_clip_spec: L(Clapperboard, 'Rendering the clip', 'Rendered the clip'),
   render_lofi: L(Clapperboard, 'Making the long video', 'Made the long video'),
   find_highlights: L(Radar, 'Looking for the loud, busy moments', 'Found highlight candidates'),
   render_clip: L(Clapperboard, 'Rendering a vertical clip', 'Rendered a clip'),

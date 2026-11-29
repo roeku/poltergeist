@@ -173,6 +173,8 @@ export const clipSpecs = pgTable(
     chatId: text('chat_id').references(() => chat.id, { onDelete: 'set null' }),
     spec: jsonb('spec').notNull(),
     author: text('author', { enum: ['agent', 'user'] }).notNull(),
+    /** The revision this one was made from, so undo walks back along the edits that led here. Null for the first. */
+    parentRev: integer('parent_rev'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.clipId, t.rev] }), index('idx_clip_specs_user').on(t.userId, t.createdAt)],

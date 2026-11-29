@@ -7,7 +7,7 @@
  * task reaches `pollJobStep` in time to cancel the job on the server.
  */
 import { sleep } from 'eve/workflow';
-import { brandStep, pollJobStep, startJobStep, type JobState } from './job-steps.ts';
+import { brandStep, pollJobStep, prepareSpecRenderStep, startJobStep, type JobServerId, type JobState } from './job-steps.ts';
 import { currentChannel, currentUser, currentWorkspace } from './user.ts';
 
 const START_TOOL: Record<string, string> = {
@@ -40,11 +40,22 @@ interface MediaJobContext {
 export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJobContext) {
   'use workflow';
   const scope = { workspace: currentWorkspace(ctx), user: currentUser(ctx) };
-  const tool = START_TOOL[ctx.toolName];
-  if (!tool) return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
+  let tool = START_TOOL[ctx.toolName];
+  let server: JobServerId = 'media';
+  if (!tool && ctx.toolName !== 'render_clip_spec') return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
 
   let args = input;
   let brandNote: string | null = null;
+  let prepNotes: string[] = [];
+  if (ctx.toolName === 'render_clip_spec') {
+    const prepared = await prepareSpecRenderStep(scope, input as { clip_id: string; quality: 'fast' | 'draft' | 'standard'; brand: 'channel' | 'none' }, currentChannel(ctx));
+    if (!prepared.ok) return { type: 'error', error: prepared.error };
+    server = prepared.server;
+    tool = 'start_render';
+    args = prepared.args;
+    prepNotes = prepared.notes;
+    brandNote = prepared.notes.find((n) => n.includes('brand kit could not')) ?? null;
+  }
   if (ctx.toolName === 'render_clip' || ctx.toolName === 'render_lofi') {
     // `brand` in the model's input is only a choice ('channel' or 'none'); the kit itself always comes from the Studio.
     const { brand: choice, ...rest } = input as { brand?: unknown } & Record<string, unknown>;
@@ -56,23 +67,23 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
       else if (!kit.ok) brandNote = 'The channel brand kit could not be read, so this render has no brand kit.';
     }
   }
-  let started = await startJobStep(scope, tool, args, ctx.abortSignal);
+  let started = await startJobStep(scope, tool!, args, ctx.abortSignal, server);
   // A full queue frees up as earlier jobs finish: wait and try again instead of failing.
   for (let attempt = 1; !started.ok && started.error.code === 'RATE_LIMITED' && attempt < MAX_START_ATTEMPTS; attempt++) {
     yield { job_id: null, state: 'queued', pct: 0, stage: 'Waiting for room in the queue' };
     await sleep(retryAfterMs(started.error.details));
-    started = await startJobStep(scope, tool, args, ctx.abortSignal);
+    started = await startJobStep(scope, tool!, args, ctx.abortSignal, server);
   }
   if (!started.ok) return started.error.code === 'CANCELLED' ? { type: 'cancelled' } : { type: 'error', error: started.error };
   let job = started.job;
-  yield progress(job);
+  yield { ...progress(job), ...(brandNote ? { stage: brandNote } : {}) };
 
   let polls = 0;
   let failures = 0;
   while (job.state === 'queued' || job.state === 'running') {
     await sleep(polls < 20 ? 3_000 : 10_000);
     polls++;
-    const next = await pollJobStep(scope, job.job_id, ctx.abortSignal);
+    const next = await pollJobStep(scope, job.job_id, ctx.abortSignal, server);
     if (!next.ok) {
       if (++failures >= MAX_READ_FAILURES) return { type: 'error', job_id: job.job_id, error: next.error };
       continue;
@@ -82,7 +93,8 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
     yield progress(job);
   }
 
-  if (job.state === 'done' && job.result) return job.result;
+  // What was rendered (the revision) and what this quality leaves out go on the clip's notes, so the card says them.
+  if (job.state === 'done' && job.result) return prepNotes.length ? { ...job.result, notes: [...prepNotes, ...(Array.isArray(job.result.notes) ? (job.result.notes as unknown[]) : [])] } : job.result;
   if (job.state === 'cancelled') return { type: 'cancelled', job_id: job.job_id };
   return { type: 'error', job_id: job.job_id, error: job.error ?? { code: 'JOB_FAILED', message: 'The job failed.' } };
 }

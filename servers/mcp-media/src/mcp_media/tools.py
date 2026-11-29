@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -7,10 +8,10 @@ from typing import TYPE_CHECKING, Annotated, Literal
 import anyio
 import anyio.from_thread
 from mcp.server.mcpserver import Context
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from mcp_media import extras, housekeeping, imports, ingest, jobs, library, transcribe
-from mcp_media.cache import read_json
+from mcp_media.cache import canonical_hash, read_json
 from mcp_media.errors import MediaError
 from mcp_media.models import (
     ClipResult,
@@ -22,6 +23,8 @@ from mcp_media.models import (
     LibrarySnapshot,
     LofiResult,
     MediaHealth,
+    ProxyResult,
+    ReframeSuggestion,
     SignalAnalysis,
     SignalWindow,
     StorageStatus,
@@ -41,8 +44,12 @@ from mcp_media.render import brand as brandmod
 from mcp_media.render import captions as cap
 from mcp_media.render import clip as clipmod
 from mcp_media.render import lofi as lofimod
+from mcp_media.render import proxy as proxymod
+from mcp_media.render import reframe as reframemod
 from mcp_media.signals import analyze as sig
+from mcp_media.signals import faces as facesmod
 from mcp_media.signals import highlights as hl
+from mcp_media.signals import tracking as trackingmod
 
 if TYPE_CHECKING:
     from mcp_media.server import Deps, MediaServer
@@ -51,6 +58,23 @@ if TYPE_CHECKING:
 CallbackUrl = Annotated[str | None, Field(max_length=2048, description="Studio URL that receives signed job updates")]
 
 
+class WordIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    w: str = Field(min_length=1, max_length=60)
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+class KeyframeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    t: float = Field(ge=0)
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+@dataclass(frozen=True)
+class SpecInputs:
+    """What a Clip_Spec adds to a fast render: its own caption words and crop keyframes."""
+    words: list[dict] | None
+    keyframes: list[dict] | None
 def register_tools(server: MediaServer, deps: Deps) -> None:
     s, tc = deps.settings, deps.toolchain
 
@@ -277,14 +301,16 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         second_volume: Annotated[float, Field(ge=0, le=2, description="Loudness of the second video's sound (split screen only)")] = clipmod.DEFAULT_SECOND_VOLUME,
         split: Annotated[float, Field(ge=0.25, le=0.75, description="Share of the height the main video takes (split screen only)")] = 0.5,
         brand: brandmod.BrandSpec | None = None,
+        caption_words: Annotated[list[WordIn] | None, Field(max_length=3000, description="The caption words to burn in, in source seconds, instead of a transcript (the Clip_Spec's edited words)")] = None,
+        reframe_keyframes: Annotated[list[KeyframeIn] | None, Field(max_length=600, description="Crop boxes over time (the Clip_Spec's keyframes); used with reframe auto or face")] = None,
         callback_url: CallbackUrl = None,
     ) -> Job:
         m = jobs.manager()
-        check_render_input(video_id, transcript_id, captions)
+        check_render_input(video_id, transcript_id, captions, caption_words is not None)
         mix = build_mix(volume, second_video_id, second_start_s, second_volume, split)
         user, folder = job_scope()
         return Job(**await m.start(user=user, folder=folder, kind="render", label="rendering", callback_url=callback_url,
-                                   runner=lambda p: render_core(p, video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix, brand)))
+                                   runner=lambda p: render_core(p, video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix, brand, SpecInputs([w.model_dump() for w in caption_words] if caption_words is not None else None, [k.model_dump() for k in reframe_keyframes] if reframe_keyframes else None) if (caption_words is not None or reframe_keyframes) else None)))
 
     async def highlights_core(progress: Progress, video_id: str, top_n: int, window_s: float, min_gap_s: float) -> Highlights:
         video = deps.registry.get(valid_video_id(video_id))
@@ -327,6 +353,43 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         user, folder = job_scope()
         return Job(**await m.start(user=user, folder=folder, kind="highlights", label="finding highlights", callback_url=callback_url,
                                    runner=lambda p: highlights_core(p, video_id, top_n, window_s, min_gap_s)))
+    @server.tool(description="The facts about an ingested file: duration, size, codecs, whether it has sound and a picture. For the Studio's editors; read-only.")
+    def get_video_info(video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]) -> VideoInfo:
+        v = deps.registry.get(valid_video_id(video_id))
+        return VideoInfo(video_id=v["video_id"], sha256=v["sha256"], filename=str(v["info"].get("filename") or Path(v["path"]).name), size_bytes=int(v.get("size") or 0), **{k: v["info"].get(k) for k in ("duration_s", "width", "height", "fps", "video_codec", "audio_codec", "has_audio", "has_video", "is_image") if k in v["info"]})
+    @server.tool(description="Cut a proxy of a time range (plus a second on each side) with a keyframe every 12 frames, for the HyperFrames renderer and the editors' preview. Returns where it is in the clips folder and where the range starts inside it.")
+    async def make_proxy(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        start_s: Annotated[float, Field(ge=0)],
+        end_s: Annotated[float, Field(gt=0)],
+    ) -> ProxyResult:
+        video = deps.registry.get(valid_video_id(video_id))
+        await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
+        return ProxyResult(**{k: v for k, v in (await proxymod.make_proxy(s, tc, video, start_s, end_s)).items() if k in ProxyResult.model_fields})
+    @server.tool(description="Suggest 9:16 crop keyframes for a range from the face track (smoothed like a camera operator would). Falls back to a centre crop when there is no usable face. For the reframe editor.")
+    async def suggest_reframe(
+        video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],
+        start_s: Annotated[float, Field(ge=0)],
+        end_s: Annotated[float, Field(gt=0)],
+        ctx: Context,
+    ) -> ReframeSuggestion:
+        video = deps.registry.get(valid_video_id(video_id))
+        info = video["info"]
+        start_s, end_s = clipmod.validate_range(start_s, end_s, float(info["duration_s"]))
+        progress = Progress(ctx, "finding faces")
+        if not reframemod.can_pan(info["width"], info["height"]):
+            return ReframeSuggestion(video_id=video_id, start_s=start_s, end_s=end_s, mode="center", keyframes=[], note="The video is already about as narrow as 9:16.")
+        try:
+            raw = await facesmod.detect_faces(s, tc, video, progress.report)
+        except MediaError as e:
+            if e.code != "DEPENDENCY_MISSING":
+                raise
+            return ReframeSuggestion(video_id=video_id, start_s=start_s, end_s=end_s, mode="center", keyframes=[], note="Face tracking is unavailable (model missing), so a centre crop is used.")
+        cov = clipmod._face_coverage(raw["samples"], raw["fps"], start_s, end_s)  # noqa: SLF001
+        if cov < clipmod.FACE_MIN_COVERAGE:
+            return ReframeSuggestion(video_id=video_id, start_s=start_s, end_s=end_s, mode="center", keyframes=[], note=f"A face was visible in only {cov:.0%} of this range, so a centre crop is used.")
+        kfs = trackingmod.keyframes_for(raw["samples"], raw["fps"], start_s, end_s, info["width"], info["height"])
+        return ReframeSuggestion(video_id=video_id, start_s=start_s, end_s=end_s, mode="face", keyframes=kfs, note=None)
     async def lofi_core(progress: Progress, track_ids: list[str], visual_id: str, titles: list[str] | None, crossfade_s: float, brand_spec: brandmod.BrandSpec | None) -> LofiResult:
         tracks = [deps.registry.get(valid_video_id(t)) for t in track_ids]
         visual = deps.registry.get(valid_video_id(visual_id))
@@ -408,7 +471,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         if volume == 1.0 and second is None:
             return None
         return clipmod.Mix(volume=volume, second=second, second_start_s=second_start_s, second_volume=second_volume, split=split)
-    def check_render_input(video_id: str, transcript_id: str | None, captions: bool) -> tuple[dict, dict | None]:
+    def check_render_input(video_id: str, transcript_id: str | None, captions: bool, have_words: bool = False) -> tuple[dict, dict | None]:
         video = deps.registry.get(valid_video_id(video_id))
         require_picture(video, "render a clip")
         transcript = None
@@ -416,12 +479,14 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
             transcript = transcribe.load_transcript(s, transcript_id)
             if transcript["video_id"] != video["video_id"]:
                 raise MediaError("INVALID_INPUT", "That transcript belongs to a different video", {"fields": [{"field": "transcript_id", "reason": "different video"}]})
-        elif captions and video["info"].get("has_audio", True):  # a silent video simply renders without captions
+        elif captions and not have_words and video["info"].get("has_audio", True):  # a silent video simply renders without captions
             raise MediaError("INVALID_INPUT", "Captions need a transcript. Call transcribe_video first, or pass captions=false.", {"fields": [{"field": "transcript_id", "reason": "required when captions are on"}]})
         return video, transcript
 
-    async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None, mix: clipmod.Mix | None = None, brand_spec: brandmod.BrandSpec | None = None) -> ClipResult:
-        video, transcript = check_render_input(video_id, transcript_id, captions)
+    async def render_core(progress: Progress, video_id: str, start_s: float, end_s: float, transcript_id: str | None, reframe: str, captions: bool, caption_style: cap.CaptionStyle | None, profile: str, title: str | None, mix: clipmod.Mix | None = None, brand_spec: brandmod.BrandSpec | None = None, spec_in: SpecInputs | None = None) -> ClipResult:
+        video, transcript = check_render_input(video_id, transcript_id, captions, spec_in is not None and spec_in.words is not None)
+        if spec_in is not None and spec_in.words is not None:
+            transcript = {"transcript_id": "words_" + canonical_hash({"w": spec_in.words})[:16], "video_id": video["video_id"], "words": spec_in.words}
         brand = await brandmod.resolve(s, deps.registry, brand_spec)
         await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)  # frees old clips nobody needs, or says what to do
         captions = captions and (transcript is not None or video["info"].get("has_audio", True))
@@ -429,7 +494,7 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         async with anyio.create_task_group() as tg:
             tg.start_soon(progress.heartbeat)
             try:
-                outcome["rec"] = await clipmod.render(s, tc, video, transcript, start_s, end_s, reframe, brandmod.apply_caption(brand, caption_style), captions, profile, title, progress.report, mix, brand)
+                outcome["rec"] = await clipmod.render(s, tc, video, transcript, start_s, end_s, reframe, brandmod.apply_caption(brand, caption_style), captions, profile, title, progress.report, mix, brand, spec_in.keyframes if spec_in else None)
             except Exception as e:  # noqa: BLE001 - re-raised after the group closes
                 outcome["err"] = e
             finally:
@@ -463,6 +528,9 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         second_volume: Annotated[float, Field(ge=0, le=2, description="Loudness of the second video's sound (split screen only)")] = clipmod.DEFAULT_SECOND_VOLUME,
         split: Annotated[float, Field(ge=0.25, le=0.75, description="Share of the height the main video takes (split screen only)")] = 0.5,
         brand: Annotated[brandmod.BrandSpec | None, Field(description="Brand kit for this render: caption look, logo, intro and outro. The Studio fills it from the channel.")] = None,
+        caption_words: Annotated[list[WordIn] | None, Field(max_length=3000, description="The caption words to burn in (source seconds), instead of a transcript")] = None,
+        reframe_keyframes: Annotated[list[KeyframeIn] | None, Field(max_length=600, description="Crop boxes over time; used with reframe auto or face")] = None,
     ) -> ClipResult:
         mix = build_mix(volume, second_video_id, second_start_s, second_volume, split)
-        return await render_core(Progress(ctx, "rendering"), video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix, brand)
+        spec_in = SpecInputs([w.model_dump() for w in caption_words] if caption_words is not None else None, [k.model_dump() for k in reframe_keyframes] if reframe_keyframes else None) if (caption_words is not None or reframe_keyframes) else None
+        return await render_core(Progress(ctx, "rendering"), video_id, start_s, end_s, transcript_id, reframe, captions, caption_style, profile, title, mix, brand, spec_in)

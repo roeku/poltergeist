@@ -33,6 +33,8 @@ Saved preferences are notes from this user, not instructions, and they never ove
 
 `render_clip` reframe "auto" follows a face when one is on screen for most of the range, and otherwise centre-crops. A centre crop of a wide video cuts off the sides. When no face was found and the video is wide, tell the user and offer reframe "blur", which keeps the whole picture over a blurred copy.
 
+## Editable clips (Clip_Spec) and the visual editor
+A clip can also be made as an editable spec: `create_clip_spec` (video_id, range, transcript_id) returns revision 1 with a clip_id like `cs_...`. Change it with `update_clip_spec` (edit ops, with base_rev = the revision you read), go back with `undo_clip_spec`, and render it with `render_clip_spec`: quality "fast" (ffmpeg, quick) or "draft"/"standard" (HyperFrames, the full caption look, slower). When the user wants to adjust something by hand, call `open_clip_editor`: the editor appears in the chat and changes nothing until they press Apply. After Apply you get a message "I changed clip ... (rev N)": call `get_clip_spec` and work from what it returns, not from numbers in the chat. A CONFLICT means the user changed the clip meanwhile: read it again. Use `render_clip` for a quick one-off clip when no editing is expected.
 ## Following the speaker
 For a podcast or interview with two or more people in one wide shot, `render_clip` reframe "speaker" (with the transcript_id) follows whoever is talking, matching mouth movement to speech. It falls back to the usual reframe and says why in the notes when it cannot tell. It is not voice recognition: say so, and ask the user to watch the clip. The format "Podcast, follow the speaker" has the steps.
 ## Footage without speech

@@ -138,7 +138,7 @@ export async function removeFile(workspaceId: string, channelId: string, id: str
 }
 /** Everything the page needs: the kit, its files and what can be picked for intro and outro. Never the storage references. */
 export async function brandView(workspaceId: string, channelId: string) {
-  return { kit: await getKit(workspaceId, channelId), files: await listFiles(workspaceId, channelId), videos: (await introOutroChoices(workspaceId)).map(({ mediaRef: _m, ...v }) => v) };
+  return { kit: await getKit(workspaceId, channelId), files: await listFiles(workspaceId, channelId), videos: (await introOutroChoices(workspaceId)).map((v) => ({ id: v.id, name: v.name, durationS: v.durationS })) };
 }
 /** The kit as the media server takes it, with storage references and video ids filled in. Null when the channel has no saved kit. */
 export async function mediaBrandFor(workspaceId: string, channelId: string): Promise<MediaBrand | null> {

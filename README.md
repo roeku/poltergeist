@@ -10,10 +10,12 @@ A dark-mode, chat-first studio that turns long-form video into 9:16 captioned cl
 | --- | --- | --- |
 | Studio | `apps/studio`, Next.js 16 on Vercel | Chat, cards, library, formats, review queue, schedule, connections, settings. Sign-in with Better Auth; data in Neon Postgres; uploads in a private Vercel Blob store. |
 | Agent | `apps/studio/agent`, eve 1.x | One agent with no shell or file tools. It runs on each user's own LLM key. It can call only the tools in `apps/studio/src/lib/router/allowlist.ts`. |
-| mcp-media | `servers/mcp-media`, Python | Ingest, transcribe (faster-whisper), signals, ffmpeg renders (single and split screen), imports folder, disk caps. |
+| mcp-media | `servers/mcp-media`, Python | Ingest (video, and audio and images for long-form), transcribe (faster-whisper), signals, ffmpeg renders (single, split screen, speaker following, brand kit, lo-fi long-form), highlights without speech, proxies for HyperFrames, imports folder, disk caps. |
 | mcp-social | `servers/mcp-social`, TypeScript | Drafts, approval tokens, OAuth, publishing to YouTube, TikTok, Instagram, Facebook (X is simulated). Runs twice: an agent role and a studio role that alone can approve and sign in. |
 | mcp-analytics | `servers/mcp-analytics`, TypeScript | Metrics and séances. |
-| Server host | The owner's M1 Mac, behind Tailscale Funnel | Runs the three servers (four processes) for the hosted Studio. |
+| render-worker | `servers/render-worker`, TypeScript | Renders a Clip_Spec with HyperFrames (pinned 0.9.104) as a background job. |
+| clip-spec | `packages/clip-spec` | The Clip_Spec schema and edit ops, the HyperFrames composition generator, and the brand kit schema. |
+| Server host | The owner's M1 Mac, behind Tailscale Funnel | Runs the servers (five processes: media, social twice, analytics, render) for the hosted Studio. |
 
 The rules that never bend: nothing is published without a click on the draft card (the agent has no approve tool), each workspace's data is separate, identity comes only from the signed-in session, and the TRIBE v2 signal is a "predicted response", never measured retention.
 
@@ -34,7 +36,7 @@ npm run setup:env            # creates .env.local with fresh secrets; never over
 npm run build:servers        # builds mcp-social and mcp-analytics
 (cd servers/mcp-media && uv sync)
 npm run verify               # type checks, lint and every test (about 8 minutes)
-npm run dev:servers          # terminal 1: the four servers on 127.0.0.1:7801..7804
+npm run dev:servers          # terminal 1: the five servers on 127.0.0.1:7801..7805
 npm run dev                  # terminal 2: the Studio on http://127.0.0.1:3000
 ```
 1. Open http://127.0.0.1:3000. Local development needs no sign-in (you are the `local` user).
@@ -46,6 +48,11 @@ Set `POLTERGEIST_DEMO=1` in `.env.local` and restart both terminals. Publishing 
 
 Scripted demo, in the chat: "Use the sample video and find the best 20 second moment." → pick a hook on the card → "Render it" → "Write a YouTube Shorts post" → press **Approve** on the draft card → **Publish (simulation)** → "Run a séance on my last posts".
 
+## What you can make
+- **Clips from long videos.** Upload, then ask for the best moments. The agent transcribes, reads the signals, proposes hooks on a card, and renders 9:16 clips with word-highlighted captions.
+- **Edit a clip by hand.** Ask "let me adjust it" and the agent opens the editor in the chat: drag the range on the waveform (with signal lanes, the neural one labelled "predicted response"), drag a 9:16 crop box over frames, edit caption words, timing and style. **Apply** saves a new revision; **Undo last change** goes back. The agent then renders the saved revision: `fast` (ffmpeg, seconds) or HyperFrames (`draft` or `standard`, the full caption animation).
+- **Brand kit per channel.** On **Channels**, open a channel and scroll to **Brand kit**: caption font (a built-in one, or upload a .ttf/.otf), size, colours, outline or box, position, the spoken-word highlight, a logo or watermark (PNG, JPEG or WebP, with corner, opacity and width), and an intro and outro from the library. Owners edit it; every render in that channel uses it unless you ask for something else.
+- **Built-in formats** (on **Formats**, switch them on per channel): *Podcast over gameplay* (split screen), *Podcast, follow the speaker* (the crop follows whoever talks, from mouth movement matched to the transcript), *Gameplay highlights* (no speech needed: loudness peaks, motion and scene changes), *Lo-fi long-form* (several tracks over a looping picture, 16:9, with the tracklist as YouTube chapters).
 ## Environment variables
 `npm run setup:env` writes the generated ones. Everything else is optional; leave a platform unset and it stays in simulation. Full list with comments: [`.env.example`](.env.example).
 
@@ -72,6 +79,8 @@ Scripted demo, in the chat: "Use the sample video and find the best 20 second mo
 | `POLTERGEIST_DATA_DIR` | servers | The data folder (default `./data`; on the M1 `~/poltergeist-data`). |
 | `POLTERGEIST_IMPORT_MAX_BYTES`, `POLTERGEIST_*_CAP_GB`, `POLTERGEIST_*_MAX_AGE_DAYS`, `POLTERGEIST_KEEP_PUBLISHED_DAYS` | media server | Imports size limit and disk caps per workspace. |
 | `POLTERGEIST_TRIBE_PYTHON` | media server | Optional TRIBE v2 worker (see below). |
+| `POLTERGEIST_RENDER_WORKER` | Studio | `1` = render Clip_Specs with HyperFrames on the server host. Local development always does. |
+| `POLTERGEIST_RENDER_TIMEOUT_MS`, `POLTERGEIST_HF_WORKERS`, `POLTERGEIST_HF_PRECHECK` | render worker | Per-clip time limit, Chrome workers, and `lint` or `check` before rendering. |
 
 ## The server host (M1) and the hosted Studio
 Step-by-step guides, with every click and field:
@@ -89,8 +98,11 @@ Formats: put Markdown files in `formats-inbox/` and run `node scripts/import-for
 Opt-in and unverified on real hardware. It is a **predicted brain-response proxy** for an average viewer, not measured retention, and every editor labels its lane "predicted response". TRIBE v2 is licensed CC BY-NC 4.0 (non-commercial only). Read `tools/tribe-worker/README.md` before installing, then set `POLTERGEIST_TRIBE_PYTHON`.
 
 ## Known limitations
-- The HyperFrames renderer (task 33.3), the Clip_Spec agent tools (33.4) and the visual editors (34.x) are not built yet. Clips render through the ffmpeg path. The Clip_Spec package and composition generator exist (`packages/clip-spec`) and pass `hyperframes check`.
+- HyperFrames render speed on the M1 is not measured yet (V12): run `node scripts/m1/render-bench.mjs` there. Until `POLTERGEIST_RENDER_WORKER=1` is set on Vercel, the hosted Studio renders Clip_Specs with ffmpeg (`fast`), which leaves out overlays, per-word colours and upper case.
+- The HyperFrames render uses the brand kit's built-in caption font only. The logo, an uploaded font, and the intro and outro are added by the ffmpeg render.
+- Speaker following matches mouth movement to speech. It does not recognise voices, and a laugh or someone talking over another can pull the crop to the wrong face. Gameplay highlights rank loud, busy stretches; they do not know what happens in the game.
+- Lo-fi long-form uses the tracks you upload: use only music you have the right to post.
 - Live metrics come from YouTube, X and TikTok (TikTok needs the `video.list` scope: accounts connected earlier must reconnect once). Instagram and Facebook posts get stored or simulated numbers.
-- Split screen has no speaker detection or face following yet; the gameplay half is chosen by on-screen motion.
+- In split screen the gameplay half is chosen by on-screen motion.
 - Disconnecting a Meta account deletes its token here but cannot revoke it at Meta; remove the app in Facebook's settings too.
-- Open verification items are listed in `.kiro/specs/poltergeist/design.md` (the V table): V12 (render time on the M1, Docker arm64), V13, V16.
+- Open verification items are listed in `.kiro/specs/poltergeist/design.md` (the V table): V12 (render time on the M1) waits on the owner.

@@ -122,6 +122,10 @@ export function ChatApp({
     window.addEventListener(CHAT_CHANNEL_CHANGED, moved);
     return () => window.removeEventListener(CHAT_CHANNEL_CHANGED, moved);
   }, [chatId]);
+  const pointing = useRef<{ clipId: string; playheadS: number; editor: string; rev: number } | null>(null);
+  const setPointing = useCallback((p: typeof pointing.current) => {
+    pointing.current = p;
+  }, []);
   const agent = useEveAgent({
     headers: (): Record<string, string> => (channel.current ? { 'x-poltergeist-channel': channel.current } : {}),
     initialEvents: initialEvents as never,
@@ -132,6 +136,8 @@ export function ChatApp({
       void fetch(`/api/chats/${chatId}`, { method: 'PATCH', headers: HEADERS, body: JSON.stringify({ session: session ?? null }) });
     },
     onFinish: () => announceChatsChanged(),
+    // While an editor is open the agent is told what it is showing, so "make this the hook" refers to the playhead. One turn only; never saved.
+    prepareSend: (input) => (pointing.current ? { ...input, clientContext: { ...(typeof input.clientContext === 'object' && input.clientContext !== null && !Array.isArray(input.clientContext) ? input.clientContext : {}), ui: pointing.current } } : input),
   });
 
   const eveMessages = agent.messages as unknown as EveMessageLike[];
@@ -146,10 +152,10 @@ export function ChatApp({
   const errorMessage = stale ? null : agent.error ? (agent.error as Error).message || 'Something went wrong.' : null;
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, options?: { clientContext?: Record<string, unknown> }) => {
       const t = text.trim();
       if (!t || resuming || !llmReady) return;
-      agent.send(t).then(
+      agent.send(t, options as never).then(
         () => {
           sentOnce.current = true;
         },
@@ -234,7 +240,7 @@ export function ChatApp({
     sessionStorage.removeItem(pendingKey(chatId));
     send(text);
   }, [chatId, llmReady, initialEvents.length, send]);
-  const actions = useMemo(() => ({ busy: resuming || !llmReady, readOnly: llmBlocked === 'READ_ONLY', send, prefill }), [resuming, llmReady, llmBlocked, send, prefill]);
+  const actions = useMemo(() => ({ busy: resuming || !llmReady, readOnly: llmBlocked === 'READ_ONLY', send, prefill, setPointing }), [resuming, llmReady, llmBlocked, send, prefill, setPointing]);
   const last = messages.at(-1);
 
   return (

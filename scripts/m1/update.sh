@@ -7,12 +7,15 @@ eval "$(brew shellenv)"
 git pull --ff-only
 npm ci --no-audit --no-fund
 uv sync --project servers/mcp-media
-for s in media social social-studio analytics; do
-  launchctl kickstart -k "gui/$(id -u)/digital.mainichi.poltergeist.$s"
-  echo "restarted $s"
+for s in media social social-studio analytics render; do
+  if launchctl kickstart -k "gui/$(id -u)/digital.mainichi.poltergeist.$s" 2>/dev/null; then
+    echo "restarted $s"
+  else
+    echo "NOT INSTALLED: $s. Run  bash scripts/m1/setup.sh  once to add it (and its Funnel path)."
+  fi
 done
 sleep 5
-for i in 0 1 2 3; do
+for i in 0 1 2 3 4; do
   port=$((7801 + i))
   curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null && echo "ok: 127.0.0.1:$port" || echo "NOT ANSWERING: 127.0.0.1:$port (see ~/Library/Logs/poltergeist/)"
 done

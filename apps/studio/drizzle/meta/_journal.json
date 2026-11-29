@@ -64,6 +64,13 @@
       "when": 1795921067983,
       "tag": "0008_brand_kit",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795923788955,
+      "tag": "0009_clip_spec_parent",
+      "breakpoints": true
     }
   ]
 }

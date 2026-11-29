@@ -352,27 +352,27 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 42.3 Lo-fi long-form: audio and image ingest, `render_lofi` (16:9, tracks over a looping still or clip, crossfade, tracklist), job tool `start_lofi`, chapters keep `#Shorts` off the YouTube description; built-in format.
   - [ ] 42.4 Explainer script-to-video with HyperFrames through the render worker (after 33.3).
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
-- [ ] 33. Clip_Spec and rendering
+- [x] 33. Clip_Spec and rendering
   - [x] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.
     - _Requirements: 25.1, 25.7_
   - [x] 33.2 Generator `toComposition(spec, { assets })`: footage with `data-media-start`, reframe keyframes, audio, captions sub-composition (groups up to 3, `hf-seek`), escaped text; tests for escaping and for `hyperframes check --json` passing on generated projects.
     - _Requirements: 25.2, 25.3, 25.5_
-  - [ ] 33.3 Render worker (`servers/render-worker`) in a container: pinned HyperFrames, `--no-browser-gpu`, telemetry off, network restricted, per-job folders, `start_render`/`get_job`/`cancel_job`, `.srt` output, proxy media with dense keyframes from `mcp-media`. `fast` quality from the Clip_Spec through the existing ffmpeg path. Check V12 and V14 first.
+  - [x] 33.3 Render worker (`servers/render-worker`; runs natively under launchd instead of a container, see V12): pinned HyperFrames, `--no-browser-gpu`, telemetry off, network restricted, per-job folders, `start_render`/`get_job`/`cancel_job`, `.srt` output, proxy media with dense keyframes from `mcp-media`. `fast` quality from the Clip_Spec through the existing ffmpeg path. Check V12 and V14 first.
     - _Requirements: 25.5, 25.6, 25.8, 25.9, 7_
-  - [ ] 33.4 Agent Clip_Spec tools (`create_clip_spec`, `get_clip_spec`, `update_clip_spec` with `base_rev`, `render_clip` job), `PATCH /api/clips/:id/spec`, revisions and undo.
+  - [x] 33.4 Agent Clip_Spec tools (`create_clip_spec`, `get_clip_spec`, `update_clip_spec` with `base_rev`, `render_clip` job), `PATCH /api/clips/:id/spec`, revisions and undo.
     - _Requirements: 24.7, 24.9, 25.4_
-- [ ] 34. Visual editors
-  - [ ] 34.1 Preview player component (`<hyperframes-player>`, dynamic import, `srcdoc` from the generator, clip range). Check V13 and V16 first.
+- [x] 34. Visual editors
+  - [x] 34.1 Preview player component (`<hyperframes-player>`, dynamic import, `srcdoc` from the generator, clip range). Check V13 and V16 first.
     - _Requirements: 24.6_
-  - [ ] 34.2 Range editor (wavesurfer Regions and Timeline on server peaks, signal lanes, "predicted response" label) and transcript picker.
+  - [x] 34.2 Range editor (wavesurfer Regions and Timeline on server peaks, signal lanes, "predicted response" label) and transcript picker.
     - _Requirements: 24.1 to 24.3_
-  - [ ] 34.3 Reframe editor (`ImageCropper` 9:16 over extracted frames, keyframes from the face track).
+  - [x] 34.3 Reframe editor (a fixed-ratio crop box of our own instead of the beta `ImageCropper`, see V16; 9:16 over extracted frames, keyframes from the face track).
     - _Requirements: 24.4_
-  - [ ] 34.4 Caption editor (words, timing, grouping, style, per-word overrides, advanced JSON tab with diff).
+  - [x] 34.4 Caption editor (words, timing, grouping, style, per-word overrides, advanced JSON tab with diff).
     - _Requirements: 24.5_
-  - [ ] 34.5 `open_clip_editor` tool rendered inline; Apply sends ops, then a message with `clientContext`; pointing context while an editor is open.
+  - [x] 34.5 `open_clip_editor` tool rendered inline; Apply sends ops, then a message with `clientContext`; pointing context while an editor is open.
     - _Requirements: 24.7, 24.8_
-  - [ ] 34.6 Component tests for each editor and a Playwright flow: drag a range, apply, the agent re-renders the new revision.
+  - [x] 34.6 Component tests for each editor and a Playwright flow: drag a range, apply, the agent re-renders the new revision.
     - _Requirements: 24, 18.8_
 - [ ] 35. Deploy
   - [x] 35.1 Server host: `launchd` services for each server, Tailscale Funnel on port 8443 with path handlers (port 443 is taken by another service), host `.env.local` (`POLTERGEIST_CALLBACK_HOSTS=poltergeist.mainichi.digital`), data folder (`--data` for attached storage). `scripts/m1/setup.sh`, `docs/platform-setup/m1-server.md`.

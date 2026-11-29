@@ -1,4 +1,4 @@
-// Runs the four MCP servers in Streamable HTTP mode on loopback, the way the hosted agent reaches them (design 14.2).
+// Runs the five MCP servers in Streamable HTTP mode on loopback, the way the hosted agent reaches them (design 14.2).
 // Ports match apps/studio/src/lib/server-endpoints.ts (POLTERGEIST_DEV_PORT_BASE, default 7801). Tokens come from .env.local (npm run setup:env creates them).
 //   npm run dev:servers
 import { spawn } from 'node:child_process';
@@ -24,6 +24,7 @@ const servers = [
   ['social', base + 1, 'node', ['servers/mcp-social/src/index.ts', '--role=agent', '--transport=http', `--port=${base + 1}`]],
   ['social-studio', base + 2, 'node', ['servers/mcp-social/src/index.ts', '--role=studio', '--transport=http', `--port=${base + 2}`]],
   ['analytics', base + 3, 'node', ['servers/mcp-analytics/src/index.ts', '--transport=http', `--port=${base + 3}`]],
+  ['render', base + 4, 'node', ['servers/render-worker/src/index.ts', '--transport=http', `--port=${base + 4}`]],
 ];
 const children = servers.map(([name, port, cmd, args]) => {
   const child = spawn(cmd, args, { cwd: root, env, stdio: ['ignore', 'inherit', 'pipe'] });

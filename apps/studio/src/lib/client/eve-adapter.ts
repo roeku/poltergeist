@@ -96,7 +96,7 @@ export function adaptMessages(messages: EveMessageLike[], cards: Map<string, Car
   return { messages: out, progress };
 }
 
-const CARD_TOOLS = new Set(['propose_hooks', 'render_clip', 'create_draft', 'update_draft', 'get_draft', 'list_drafts', 'publish_draft', 'save_seance']);
+const CARD_TOOLS = new Set(['propose_hooks', 'render_clip', 'render_lofi', 'render_clip_spec', 'open_clip_editor', 'create_draft', 'update_draft', 'get_draft', 'list_drafts', 'publish_draft', 'save_seance']);
 
 /** Fetches cards once per finished call that can have them. Hook ranges seen so far go along, to score rendered clips. */
 export function useCards(messages: EveMessageLike[]): Map<string, CardPart[]> {

@@ -4,7 +4,7 @@
  * Studio-only, which is how a changed server shows up.
  */
 import { AGENT_TOOLS, STUDIO_ONLY_TOOLS, STUDIO_ROUTE_TOOLS } from '../router/allowlist.ts';
-import { serverHealthUrl, serverToken, type HostedServer } from '../server-endpoints.ts';
+import { serverHealthUrl, serverToken, type HostedServer, renderWorkerEnabled } from '../server-endpoints.ts';
 import { hostedToolNames } from './mcp.ts';
 
 export type ServerState = 'up' | 'failed' | 'unconfigured';
@@ -29,6 +29,7 @@ const SERVERS: { id: HostedServer; label: string; audience: 'agent' | 'studio' }
   { id: 'social', label: 'Social', audience: 'agent' },
   { id: 'analytics', label: 'Analytics', audience: 'agent' },
   { id: 'social-studio', label: 'Social (Studio)', audience: 'studio' },
+  { id: 'render', label: 'Render worker', audience: 'studio' },
 ];
 
 async function ping(server: HostedServer): Promise<{ ok: boolean; error?: string }> {
@@ -45,6 +46,7 @@ export async function serverStatuses(userId: string, opts: { tools?: boolean } =
     SERVERS.map(async (s): Promise<ServerStatus> => {
       const agentId = s.id === 'social-studio' ? null : (s.id as keyof typeof AGENT_TOOLS);
       const base = { ...s, agentToolCount: agentId ? AGENT_TOOLS[agentId].length : 0, hiddenTools: [] as string[], driftedTools: [] as string[], notes: [] as string[] };
+      if (s.id === 'render' && !renderWorkerEnabled()) return { ...base, state: 'unconfigured', lastError: 'HyperFrames rendering is off (set POLTERGEIST_RENDER_WORKER=1 once the server host runs the render worker)' };
       if (serverToken(s.id).length < 32) return { ...base, state: 'unconfigured', lastError: 'service token not configured' };
       const h = await ping(s.id);
       if (!h.ok) return { ...base, state: 'failed', lastError: h.error };

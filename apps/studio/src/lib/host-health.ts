@@ -58,7 +58,7 @@ export function alertEmail(to: string, failed: Pick<ServerStatus, 'label' | 'las
       '1. Is the M1 on, awake and connected to the internet? (System sleep must be off: `sudo pmset -a sleep 0`.)',
       '2. Is Tailscale running on it? Open the Tailscale menu bar icon.',
       '3. In Terminal on the M1: `launchctl list | grep poltergeist` should list four jobs. Restart one with `launchctl kickstart -k gui/$(id -u)/digital.mainichi.poltergeist.media`.',
-      '4. Logs: `tail -50 ~/Library/Logs/poltergeist/media.log` (and social, social-studio, analytics).',
+      '4. Logs: `tail -50 ~/Library/Logs/poltergeist/media.log` (and social, social-studio, analytics, render).',
       '5. Full guide: docs/platform-setup/m1-server.md ("If something is down").',
       '',
       `You get at most one reminder every 6 hours, and a message when it is back. Studio: ${studioUrl}`,

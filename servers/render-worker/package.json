@@ -1,0 +1,19 @@
+{
+  "name": "@poltergeist/render-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Renders a Clip_Spec with HyperFrames as a background job (design 14.8, task 33.3).",
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@poltergeist/clip-spec": "*",
+    "@poltergeist/shared": "*",
+    "gsap": "3.14.2",
+    "hyperframes": "0.9.104",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^24.0.0"
+  }
+}

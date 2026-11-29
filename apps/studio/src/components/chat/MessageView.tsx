@@ -6,6 +6,7 @@ import { Message, MessageContent } from '@/components/ui/message';
 import { Markdown } from '@/lib/client/markdown';
 import type { PoltergeistDataParts, PoltergeistUIMessage } from '@/lib/ui-types';
 import { ClipCard } from '../cards/ClipCard';
+import { ClipEditorCard } from '../cards/ClipEditorCard';
 import { DraftCard } from '../cards/DraftCard';
 import { ChoiceCard } from '../cards/ChoiceCard';
 import { HookCard } from '../cards/HookCard';
@@ -67,6 +68,8 @@ function DataPart({ part, open }: { part: Part; open: boolean }) {
       return <HookCard data={part.data} />;
     case 'data-clipCard':
       return <ClipCard data={part.data} />;
+    case 'data-clipEditor':
+      return <ClipEditorCard data={part.data} />;
     case 'data-draftCard':
       return <DraftCard data={part.data} />;
     case 'data-postCard':

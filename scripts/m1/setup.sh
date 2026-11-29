@@ -24,7 +24,7 @@ BASE_PORT=7801
 LABEL_PREFIX="digital.mainichi.poltergeist"
 LOG_DIR="$HOME/Library/Logs/poltergeist"
 AGENTS_DIR="$HOME/Library/LaunchAgents"
-SERVERS=(media social social-studio analytics)
+SERVERS=(media social social-studio analytics render)
 setenv() { node scripts/m1/env-set.mjs "$@" >/dev/null; }
 has() { node scripts/m1/env-set.mjs --has "$1"; }
 step() { printf '\n== %s\n' "$1"; }
@@ -130,7 +130,7 @@ PLIST
 done
 
 step "5/8 Local health"
-for i in 0 1 2 3; do
+for i in 0 1 2 3 4; do
   s="${SERVERS[$i]}"; port=$((BASE_PORT + i)); ok=0
   for _ in $(seq 1 60); do
     if curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then ok=1; break; fi
@@ -140,7 +140,7 @@ for i in 0 1 2 3; do
 done
 
 step "6/8 Tailscale Funnel on port $FUNNEL_PORT"
-for i in 0 1 2 3; do
+for i in 0 1 2 3 4; do
   s="${SERVERS[$i]}"; port=$((BASE_PORT + i))
   "$TS" funnel --bg --yes --https="$FUNNEL_PORT" --set-path="/$s" "http://127.0.0.1:$port"
 done

@@ -48,7 +48,7 @@ def _vol(v: float) -> str:
     return f"{v:.3f}".rstrip("0").rstrip(".") or "0"
 
 
-def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end: float, reframe_req: str, style: captions.CaptionStyle, burn: bool, profile: str, mix: Mix | None = None, brand: brandmod.Brand | None = None) -> str:
+def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end: float, reframe_req: str, style: captions.CaptionStyle, burn: bool, profile: str, mix: Mix | None = None, brand: brandmod.Brand | None = None, keyframes: list[dict[str, float]] | None = None) -> str:
     base = {
         "v": SCHEMA_VERSION, "r": RENDER_VERSION, "sha": video["sha256"], "tr": transcript_id, "s": round(start, 3), "e": round(end, 3),
         "reframe": reframe_req, "style": style.key_dict(), "burn": burn, "profile": profile,
@@ -56,6 +56,8 @@ def clip_key(video: dict[str, Any], transcript_id: str | None, start: float, end
     fp = mix.fingerprint() if mix else None
     if fp:
         base = {**base, "mix": fp}
+    if keyframes:
+        base = {**base, "kf": canonical_hash({"k": keyframes})[:16]}
     bp = brandmod.key_part(brand)
     if bp:
         base = {**base, "brand": bp}
@@ -135,6 +137,7 @@ async def render(
     on_progress: Progress | None = None,
     mix: Mix | None = None,
     brand: brandmod.Brand | None = None,
+    keyframes: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     info = video["info"]
     start, end = validate_range(start, end, float(info["duration_s"]))
@@ -157,7 +160,7 @@ async def render(
     else:
         tc.require_ffmpeg()
     tid = transcript["transcript_id"] if transcript else None
-    key = clip_key(video, tid, start, end, reframe_req, style, burn_captions, profile, mix, brand)
+    key = clip_key(video, tid, start, end, reframe_req, style, burn_captions, profile, mix, brand, keyframes)
     clip_id = key[:16]
     out_dir = settings.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -173,7 +176,10 @@ async def render(
     if second is not None:
         mode, samples, note = "split", None, "Split screen: each half is cropped to fill its area."
     else:
-        mode, samples, note = await decide_reframe(settings, tc, video, reframe_req, start, end, None if on_progress is None else _band(on_progress, 0.0, 0.2), transcript)
+        if keyframes and reframe_req in ("face", "auto") and reframe.can_pan(info["width"], info["height"]):
+            mode, samples, note = "face", samples_from_keyframes(keyframes, faces.FACE_FPS, end), "The crop follows the keyframes set in the editor."
+        else:
+            mode, samples, note = await decide_reframe(settings, tc, video, reframe_req, start, end, None if on_progress is None else _band(on_progress, 0.0, 0.2), transcript)
     fps = float(info.get("fps") or 30.0)
     final_fps = 60.0 if fps > 60.5 else None
 
@@ -318,6 +324,16 @@ def _band(cb: Progress, lo: float, hi: float) -> Progress:
 
 __all__ = ["Mix", "render", "validate_range", "clip_key", "display_path", "json"]
 
+def samples_from_keyframes(keyframes: list[dict[str, float]], fps: float, end_s: float) -> list[list[float] | None]:
+    """Face-track style samples (centre x, centre y, width, score) at `fps` from crop-box keyframes (fractions of the frame, source seconds)."""
+    import numpy as np
+    ks = sorted(keyframes, key=lambda k: k["t"])
+    ts = np.array([k["t"] for k in ks])
+    cx = np.array([k["x"] + k["w"] / 2 for k in ks])
+    cy = np.array([k["y"] + k["h"] / 2 for k in ks])
+    n = int(end_s * fps) + 2
+    grid = np.arange(n) / fps
+    return [[round(float(np.interp(t, ts, cx)), 4), round(float(np.interp(t, ts, cy)), 4), round(float(ks[0]["w"]), 4), 1.0] for t in grid]
 def _add_logo_to_args(args: list[str], brand: brandmod.Brand, duration: float, width: int) -> list[str]:
     """Adds the logo as a looping image input and puts it over the picture. A plain -vf chain becomes a filter_complex first."""
     assert brand.logo_path is not None

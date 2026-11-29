@@ -153,6 +153,34 @@ class ClipResult(Out):
     second_volume: float | None = None
     split: float | None = None
     brand: list[str] | None = None
+class ProxyResult(Out):
+    type: Literal["proxy"] = "proxy"
+    proxy_id: str
+    video_id: str
+    path: str
+    relative_path: str
+    source_start_s: float
+    source_end_s: float
+    media_start_s: float
+    duration_s: float
+    width: int
+    height: int
+    size_bytes: int
+    cached: bool
+class ReframeKeyframe(Out):
+    t: float
+    x: float
+    y: float
+    w: float
+    h: float
+class ReframeSuggestion(Out):
+    type: Literal["reframe_suggestion"] = "reframe_suggestion"
+    video_id: str
+    start_s: float
+    end_s: float
+    mode: Literal["face", "center"]
+    keyframes: list[ReframeKeyframe]
+    note: str | None
 class LofiTrack(Out):
     n: int
     start_s: float

@@ -1,5 +1,5 @@
 // Runs one hosted MCP server in the foreground with the repo's .env.local, for launchd (task 35.1).
-//   node scripts/m1/serve.mjs media|social|social-studio|analytics
+//   node scripts/m1/serve.mjs media|social|social-studio|analytics|render
 // launchd restarts it when it exits. Logs go to stderr, which the launchd job writes to ~/Library/Logs/poltergeist/.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -20,6 +20,7 @@ const SERVERS = {
   social: ['node', ['servers/mcp-social/src/index.ts', '--role=agent', '--transport=http', `--port=${base + 1}`]],
   'social-studio': ['node', ['servers/mcp-social/src/index.ts', '--role=studio', '--transport=http', `--port=${base + 2}`]],
   analytics: ['node', ['servers/mcp-analytics/src/index.ts', '--transport=http', `--port=${base + 3}`]],
+  render: ['node', ['servers/render-worker/src/index.ts', '--transport=http', `--port=${base + 4}`]],
 };
 const name = process.argv[2];
 const spec = SERVERS[name];

@@ -46,6 +46,7 @@ beforeAll(async () => {
   run(process.execPath, ['servers/mcp-social/src/index.ts', '--role=agent', '--transport=http', `--port=${base + 1}`]);
   run(process.execPath, ['servers/mcp-social/src/index.ts', '--role=studio', '--transport=http', `--port=${base + 2}`]);
   run(process.execPath, ['servers/mcp-analytics/src/index.ts', '--transport=http', `--port=${base + 3}`]);
+  run(process.execPath, ['servers/render-worker/src/index.ts', '--transport=http', `--port=${base + 4}`]);
   for (let i = 0; i < 300; i++) {
     const s = await serverStatuses('alice');
     if (s.every((x) => x.state === 'up')) return;
@@ -75,7 +76,7 @@ async function newDraft(caption: string): Promise<DraftData> {
 
 describe('allowlist against the live servers (Req 27.1)', () => {
   it('every tool each agent server exposes is allowed for the model or declared Studio-only, and every allowed tool exists', async () => {
-    for (const server of ['media', 'social', 'analytics'] as const) {
+    for (const server of ['media', 'social', 'analytics', 'render'] as const) {
       const names = await hostedToolNames(server, 'alice');
       expect(names, server).not.toBeNull();
       const declared = new Set<string>([...AGENT_TOOLS[server], ...STUDIO_ROUTE_TOOLS[server]]);
@@ -89,7 +90,7 @@ describe('allowlist against the live servers (Req 27.1)', () => {
     const { toolAllowed } = await import('../agent/lib/allowed.ts');
     const { connectionTools, LONG_TOOLS } = await import('../src/lib/router/allowlist.ts');
     const table: { tool: string; allowed: boolean; why: string }[] = [];
-    for (const server of ['media', 'social', 'analytics'] as const) {
+    for (const server of ['media', 'social', 'analytics', 'render'] as const) {
       const onConnection = new Set(connectionTools(server));
       for (const t of (await hostedToolNames(server, 'alice'))!) {
         const name = `${server}__${t}`;

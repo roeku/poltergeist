@@ -150,7 +150,17 @@ export async function cardsFor(tool: string, input: unknown, output: unknown, ct
       },
     ];
   }
-  if ((tool === 'render_clip' || tool === 'render_lofi') && output.type === 'clip') {
+  if (tool === 'open_clip_editor' && output.type === 'clip_editor') {
+    const editor = output.editor === 'reframe' || output.editor === 'captions' ? output.editor : 'range';
+    return [
+      {
+        type: 'data-clipEditor',
+        id: `editor-${str(output.clip_id)}`,
+        data: { clipId: str(output.clip_id), editor, analysisId: typeof output.analysis_id === 'string' ? output.analysis_id : null, transcriptId: typeof output.transcript_id === 'string' ? output.transcript_id : null },
+      },
+    ];
+  }
+  if ((tool === 'render_clip' || tool === 'render_lofi' || tool === 'render_clip_spec') && output.type === 'clip') {
     const startS = num(output.start_s);
     const endS = num(output.end_s);
     const match = ctx.knownHooks().find((h) => Math.abs(h.startS - startS) <= 0.5 && Math.abs(h.endS - endS) <= 0.5);

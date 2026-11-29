@@ -1,0 +1,1 @@
+ALTER TABLE "clip_specs" ADD COLUMN "parent_rev" integer;

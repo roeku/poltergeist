@@ -49,6 +49,12 @@ export const dataSchemas = {
     notes: z.array(z.string()),
     score: z.number().nullable(),
   }),
+  clipEditor: z.object({
+    clipId: z.string().regex(/^cs_[0-9a-f]{16}$/),
+    editor: z.enum(['range', 'reframe', 'captions']),
+    analysisId: z.string().regex(/^sg_[0-9a-f]{16}$/).nullable(),
+    transcriptId: z.string().regex(/^tr_[0-9a-f]{16}$/).nullable(),
+  }),
   draftCard: z.object({
     draftId: z.string(),
     platform: z.enum(['x', 'youtube', 'tiktok', 'instagram', 'facebook']),

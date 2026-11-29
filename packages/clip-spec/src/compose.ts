@@ -16,6 +16,8 @@ export interface ComposeAssets {
   /** Where GSAP is served from, relative to index.html. The caller copies `gsap/dist/gsap.min.js` there. */
   gsap?: string;
   brand?: ComposeBrand;
+  /** Where, in the footage file, the clip's first frame is. Default: the range start (the file is the whole source). A proxy that starts earlier says so here. */
+  mediaStartS?: number;
 }
 
 /** Brand kit parts the composition can show. `fontFile` is a project-relative path to an uploaded font the renderer copied in. */
@@ -29,7 +31,8 @@ export interface Composition {
   durationS: number;
 }
 
-const ASSET_RE = /^(?:\/api\/[A-Za-z0-9/_.-]+|[A-Za-z0-9_][A-Za-z0-9/_.-]*)$/;
+// A plain relative path, a Studio /api/ path, or the Studio's own vendored scripts under /vendor/ (GSAP, for the preview).
+const ASSET_RE = /^(?:\/api\/[A-Za-z0-9/_.-]+|\/vendor\/[A-Za-z0-9_.-]+|[A-Za-z0-9_][A-Za-z0-9/_.-]*)$/;
 const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** JSON that is safe inside <script type="application/json">. */
 export const safeJson = (v: unknown) =>
@@ -64,6 +67,8 @@ export function toComposition(input: ClipSpec, assets: ComposeAssets): Compositi
   if (problems.length) throw new Error(`invalid Clip_Spec: ${problems.map((p) => `${p.field} ${p.reason}`).join('; ')}`);
   const video = checkAsset(assets.video, 'video');
   const gsap = checkAsset(assets.gsap ?? 'gsap.min.js', 'gsap');
+  const mediaStart = n(assets.mediaStartS ?? spec.range.startS);
+  if (!Number.isFinite(mediaStart) || mediaStart < 0) throw new Error('mediaStartS must be a number of seconds');
   const D = n(spec.range.endS - spec.range.startS);
   const W = spec.output.width;
   const H = spec.output.height;
@@ -118,7 +123,7 @@ ${fontFile ? `      @font-face { font-family: "${family}"; src: url("${escAttr(f
   </head>
   <body>
     <div id="root" data-composition-id="clip" data-start="0" data-width="${W}" data-height="${H}" data-duration="${D}">
-${blur ? `      <div id="backdrop-wrap"><video id="backdrop" src="${escAttr(video)}" muted playsinline data-start="0" data-duration="${D}" data-media-start="${n(spec.range.startS)}" data-track-index="0"></video></div>\n` : ''}      <div id="frame"><div id="move" data-layout-allow-overflow><video id="footage" src="${escAttr(video)}" playsinline data-has-audio="true" data-volume="1" data-start="0" data-duration="${D}" data-media-start="${n(spec.range.startS)}" data-track-index="1"></video></div></div>
+${blur ? `      <div id="backdrop-wrap"><video id="backdrop" src="${escAttr(video)}" muted playsinline data-start="0" data-duration="${D}" data-media-start="${mediaStart}" data-track-index="0"></video></div>\n` : ''}      <div id="frame"><div id="move" data-layout-allow-overflow><video id="footage" src="${escAttr(video)}" playsinline data-has-audio="true" data-volume="1" data-start="0" data-duration="${D}" data-media-start="${mediaStart}" data-track-index="1"></video></div></div>
 ${capShells}
 ${ovShells}
 ${logo ? `      <img id="logo" src="${escAttr(logo.src)}" alt="" data-layout-ignore />\n` : ''}    </div>
