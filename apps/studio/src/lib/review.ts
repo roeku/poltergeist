@@ -26,7 +26,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const LIMIT = 100;
 
 export async function reviewQueue(caller: Call, workspaceId: string): Promise<QueueResult> {
-  const r = await caller.call('social', 'list_drafts', { state: 'PENDING_APPROVAL', limit: LIMIT });
+  const r = await caller.call('social', 'list_drafts', { state: 'PENDING_APPROVAL', limit: LIMIT }, { exact: true });
   if (!r.ok) return { ok: false, code: r.error.code, message: r.error.message };
   const raw = (Array.isArray(r.data.drafts) ? r.data.drafts : []).filter(isObj);
   const db = await getDb();

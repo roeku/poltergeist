@@ -39,7 +39,7 @@ function asDraft(data: unknown): ApiResult<DraftData> {
 }
 
 export async function readDraft(router: Caller, id: string): Promise<ApiResult<DraftData>> {
-  const r = await router.call('social', 'get_draft', { draft_id: id });
+  const r = await router.call('social', 'get_draft', { draft_id: id }, { exact: true });
   return r.ok ? asDraft(r.data) : fail(r);
 }
 
@@ -77,7 +77,7 @@ export async function editDraft(router: Caller, id: string, edit: z.infer<typeof
       ? { ai_generated: meta.aiGenerated }
       : undefined;
   // Settings go through the studio-role server: the agent's update_draft has no options field.
-  const r = await router.call(options ? 'social-studio' : 'social', 'update_draft', { draft_id: id, ...rest, ...(options ? { options } : {}) });
+  const r = await router.call(options ? 'social-studio' : 'social', 'update_draft', { draft_id: id, ...rest, ...(options ? { options } : {}) }, { exact: true });
   return r.ok ? asDraft(r.data) : fail(r);
 }
 export interface CreatorInfo {
@@ -130,7 +130,7 @@ export async function approveDraft(router: Caller, key: string | undefined, a: z
     return { ok: false, status: 500, code: 'APPROVAL_KEY_MISSING', message: 'POLTERGEIST_APPROVAL_KEY is not set. Run npm run setup:env and restart the Studio.' };
   }
   const { token } = mintApprovalToken(k, { draft: a.draftId, rev: a.rev, h: a.contentHash, sub: userId });
-  const r = await router.call('social-studio', 'approve_draft', { token });
+  const r = await router.call('social-studio', 'approve_draft', { token }, { exact: true });
   return r.ok ? asDraft(r.data) : fail(r);
 }
 

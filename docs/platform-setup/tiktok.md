@@ -1,10 +1,11 @@
 # TikTok app setup for Poltergeist
 
-Everything to enter at developers.tiktok.com, field by field. Secrets go into Vercel with `vercel env add`, never into chat or Git.
+Everything to enter at developers.tiktok.com, field by field. The client key and secret go into the M1's `.env.local` (section 5, or `bash scripts/m1/setup.sh`), never into chat or Git.
 
 ## Before you start
 
-- The Privacy policy and Terms URLs below go live when the Studio is deployed to `poltergeist.mainichi.digital`. You can save the app as a draft before that, but don't submit it for review until both URLs open.
+- The Privacy policy and Terms URLs below must open before you submit (they are live on `poltergeist.mainichi.digital`).
+- The production app can't be saved as a draft until the review text and a demo video are filled in. So set up and test in the **Sandbox** first (section 6). When the sandbox works, use **Import → from Sandbox** on the production app to copy its products, scopes and URLs, then add the review text and video (section 7).
 - Files you need (in this repo):
   - App icon: `apps/studio/public/brand/poltergeist-icon-1024.png` (1024 × 1024 PNG)
   - Smaller copy, if a form asks: `apps/studio/public/brand/poltergeist-icon-512.png`
@@ -43,20 +44,15 @@ Click **Add products** and add both:
 | Direct Post | Turn **on** |
 | Verify domains / URL prefix | Skip. Poltergeist uploads the file itself (`FILE_UPLOAD`), so it never asks TikTok to pull from a URL. |
 
-**Display API** (new: for live numbers in séances)
-
-Click **Add products** again and add **Display API**. It has no settings to fill in. It adds the `video.list` scope.
-
 ## 4. Scopes
-
-Make sure these four are listed (Login Kit, Content Posting and Display API add them):
+Login Kit and Content Posting API add the first three. Add `video.list` yourself: **Scopes → Add scopes → `video.list`** (it reads stats for séances; there is no separate product for it). Make sure all four are listed:
 
 - `user.info.basic`: shows which TikTok account is connected (display name, avatar).
 - `video.upload`: sends a video to the creator's TikTok inbox as a draft.
 - `video.publish`: posts directly to the profile, after approval in Poltergeist.
 - `video.list`: reads the view, like, comment and share counts of videos Poltergeist posted, for séances.
 
-**Accounts connected before `video.list` was added** have tokens without it. Séances then show "TikTok did not grant permission to read video stats" for them. Fix: Connections → TikTok → **Disconnect** the account, then **Connect TikTok** again and accept the new permission. The sandbox needs the scope too: Sandbox → the same **Add products** step.
+**Accounts connected before `video.list` was added** have tokens without it. Séances then show "TikTok did not grant permission to read video stats" for them. Fix: Connections → TikTok → **Disconnect** the account, then **Connect TikTok** again and accept the new permission. The sandbox needs the scope too: Sandbox → **Scopes → Add scopes → `video.list`**.
 
 ## 5. Keys
 
@@ -84,7 +80,7 @@ The sandbox has its own settings and its own keys, so set it up like the main ap
 1. Open the app's **Sandbox** tab → **Create sandbox**.
 2. Set **Web/Desktop URL** to `https://poltergeist.mainichi.digital`.
 3. Under **Products**, add **Login Kit** (Web redirect URI `https://poltergeist.mainichi.digital/auth/callback/tiktok`) and **Content Posting API** (Direct Post on, no domain verification).
-4. Under **Scopes**, make sure `user.info.basic`, `video.upload` and `video.publish` are listed.
+4. Under **Scopes**, make sure these four are listed: `user.info.basic`, `video.upload`, `video.publish` and `video.list` (add the last one with **Add scopes**).
 5. Under **Target users**, add the TikTok accounts to test with (up to 10). Only these can connect before review; their posts are private.
 6. Save, then add the sandbox keys to `.env.local` on the server host, under their own names so the main keys stay for after review:
 
@@ -104,16 +100,16 @@ While the sandbox keys are set, Poltergeist uses them, and the Connections page 
 
 ## 7. Submit for review (only after the TikTok integration is built and tested in the sandbox)
 
-The form needs a demo video of the real flow, so it can't be submitted until Poltergeist can connect to TikTok and post. Until then, save the app without submitting and use the sandbox (section 6).
+The form needs a demo video of the real flow, so it can't be submitted until Poltergeist can connect to TikTok and post in the sandbox (section 6). The production app can't be saved without this text and the video either; fill them in once, after the sandbox test, then use **Import → from Sandbox** for the rest.
 
-**"Explain how each product and scope works"** (931 of 1,000 characters; paste as is):
+**"Explain how each product and scope works"** (917 of 1,000 characters; paste as is):
 
 ```
 Poltergeist is a web studio where creators turn their own footage into short videos and post them to accounts they connect.
 Login Kit + user.info.basic: the user taps "Connect TikTok" and signs in. We store tokens encrypted and show the display name and avatar, so the user sees which account a draft posts to.
 Content Posting API + video.publish: after a video is rendered, a draft card shows the video, caption and account. We call Query Creator Info to show the nickname, privacy options and interaction settings; the user picks a privacy level and presses Approve. Only then do we upload the MP4 (FILE_UPLOAD) and publish it.
 video.upload: instead, the user can choose "Send to TikTok inbox" to finish the post in the app.
-Display API + video.list: our reports read view, like, comment and share counts of videos posted through Poltergeist so the creator can compare them.
+video.list: our reports read view, like, comment and share counts of videos posted through Poltergeist so the creator can compare them.
 Nothing is sent to TikTok without the user's approval.
 ```
 

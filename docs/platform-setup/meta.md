@@ -20,13 +20,16 @@ Graph API version the code uses: **v27.0** (current in Meta's changelog when thi
 ## 1. Create the app
 1. Go to https://developers.facebook.com/apps and press **Create app**.
 2. **App name:** `Poltergeist`. **App contact email:** `admin@mainichi.digital`.
-3. When asked what the app should do (use cases), choose the ones that match:
-   - **Authenticate and request data from users with Facebook Login** (this gives you Facebook Login for Business).
-   - **Manage messaging & content on Instagram** (this is the Instagram API with Facebook Login, which includes content publishing).
-   - **Manage everything on your Page** (this gives `pages_manage_posts` and Reels publishing).
-   If your screen shows app types instead of use cases, choose **Business**. If no choice includes Facebook Login for Business, choose **Other** → **Business** and add the product later in step 3.
-4. Business portfolio: pick the one you will verify in step 6 (create it first at https://business.facebook.com if you have none, named `Mainichi Digital`).
-5. Press **Create app**. Enter your Facebook password if asked.
+3. When asked what the app should do (use cases), choose exactly these two:
+   - **Manage everything on your Page** (Page publishing, including Reels).
+   - **Manage messaging & content on Instagram** (the Instagram API with Facebook Login, which includes content publishing).
+   Do **not** also choose the plain **Authenticate and request data from users with Facebook Login** use case: Meta won't combine it with these two. Facebook Login for Business is added to the app automatically with them.
+   If your screen shows app types instead of use cases, choose **Business**.
+4. Add the permissions to the use cases (they can't be picked in the configuration in step 3 until they are): left menu → **Use cases** → next to each use case press **Customize** → **Permissions and features** → **Add** for:
+   - under **Manage everything on your Page**: `pages_manage_posts`, `pages_read_engagement` (and `pages_show_list`, `business_management` if they are not already listed);
+   - under **Manage messaging & content on Instagram**: `instagram_basic`, `instagram_content_publish`.
+5. Business portfolio: pick the one you will verify in step 6 (create it first at https://business.facebook.com if you have none, named `Mainichi Digital`).
+6. Press **Create app**. Enter your Facebook password if asked. (If Meta only lets you add permissions after the app exists, do step 4 now.)
 
 ## 2. Basic settings
 App dashboard → **App settings → Basic**.
@@ -55,9 +58,9 @@ Copy these two values for step 5:
 4. Left menu → **Facebook Login for Business → Configurations → Create configuration**.
    - **Name:** `Poltergeist Reels`.
    - **Login variation:** `General`.
-   - **Access token:** **User access token**. **Token expiration:** the longest offered (Poltergeist turns it into a Page token, which does not expire while the app stays authorized).
+   - **Access token:** **User access token**. (There is no token-expiration choice any more; Poltergeist turns the user token into a Page token, which does not expire while the app stays authorized.)
    - **Assets:** tick **Pages** and **Instagram accounts**.
-   - **Permissions:** tick `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `business_management`.
+   - **Permissions:** tick `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `business_management`. If one is missing from the list, it hasn't been added to a use case yet (section 1, step 4).
    - Press **Create**. Copy the **Configuration ID**.
 5. The configuration ID is optional. With it, the sign-in uses this configuration. Without it, Poltergeist asks for the same six permissions directly. Use the configuration if Meta shows a "Feature unavailable" or "invalid scope" message on the plain sign-in.
 
@@ -78,7 +81,7 @@ node scripts/m1/env-set.mjs META_CONFIG_ID 987654321098765
 ```
 Then restart the servers: `bash scripts/m1/update.sh`.
 
-On the Studio: open https://poltergeist.mainichi.digital/connections → **Instagram and Facebook** → **Connect Facebook and Instagram**. On Meta's screen, press **Continue as …**, select every Page you want, turn on the Instagram account linked to each, and press **Save**. You return to Connections with each Page and each Instagram account listed. The switch **Post approved Reels for real** turns live posting on (everything is simulated until you do).
+On the Studio: open https://poltergeist.mainichi.digital/connections → **Instagram and Facebook** → **Connect Facebook and Instagram**. On Meta's screen, press **Continue as …**, select every Page you want, turn on the Instagram account linked to each, and press **Save**. An Instagram account can only be reached through the Page it is linked to: if you select the Instagram account but not its Page, it won't appear in Poltergeist. You return to Connections with each Page and each Instagram account listed. The switch **Post approved Reels for real** turns live posting on (everything is simulated until you do).
 
 ## 6. Business Verification
 Needed before Meta gives your app Advanced Access (to serve people who are not on the app roles list).

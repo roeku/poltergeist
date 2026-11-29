@@ -13,7 +13,26 @@ export interface CallOptions {
   signal?: AbortSignal;
   /** Default 30 s. Long work runs as jobs, so no single call should take longer. */
   timeoutMs?: number;
+  /**
+   * Return a successful result unredacted. Honoured only for EXACT_RESULT_TOOLS, and ignored for every other tool.
+   * Errors are redacted either way. Only Studio routes pass it; nothing an agent or model reads goes through it.
+   */
+  exact?: boolean;
 }
+
+/**
+ * Successful results that redaction would break, so their Studio routes ask for them exactly:
+ * - auth_begin: the authorize URL carries the OAuth `state` (and client id) that the platform must send back unchanged.
+ *   Redacting `state=` turned every sign-in into "unknown state".
+ * - draft reads and edits: the card must show the exact text a person approves. A caption such as "use code=SAVE2025"
+ *   was shown as "code=[REDACTED]", and saving an edit from the card wrote that back into the draft.
+ * None of these results contain secrets: the servers never return tokens or app secrets.
+ */
+const EXACT_RESULT_TOOLS: Readonly<Partial<Record<HostedServer, ReadonlySet<string>>>> = {
+  'social-studio': new Set(['auth_begin', 'approve_draft', 'update_draft']),
+  social: new Set(['get_draft', 'update_draft', 'list_drafts']),
+};
+export const exactResultAllowed = (server: HostedServer, tool: string): boolean => EXACT_RESULT_TOOLS[server]?.has(tool) === true;
 
 async function withClient<T>(server: HostedServer, userId: string, signal: AbortSignal | undefined, fn: (c: Client) => Promise<T>): Promise<T> {
   const client = new Client({ name: 'poltergeist-studio', version: '1.0.0' });
@@ -34,7 +53,8 @@ export async function hostedCall(server: HostedServer, userId: string, tool: str
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 30_000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
   try {
-    return await withClient(server, userId, signal, async (c) => normalizeResult(await c.callTool({ name: tool, arguments: args }, { signal }), server));
+    const exact = opts.exact === true && exactResultAllowed(server, tool);
+    return await withClient(server, userId, signal, async (c) => normalizeResult(await c.callTool({ name: tool, arguments: args }, { signal }), server, { exact }));
   } catch (e) {
     if (timeout.aborted && !opts.signal?.aborted) return { ok: false, error: { code: 'TIMEOUT', message: `${tool} did not answer in time.`, server } };
     if (signal.aborted) return { ok: false, error: { code: 'CANCELLED', message: 'The call was cancelled.', server } };

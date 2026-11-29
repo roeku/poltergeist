@@ -48,9 +48,11 @@ The script:
 
 1. Installs Node 24, uv, ffmpeg (the full build, which can burn captions) and git.
 2. Installs the project's dependencies.
-3. Creates `.env.local` with fresh secrets and the server settings, then asks for four platform keys. Paste each one and press Enter; nothing you type is shown. Press Enter alone to skip one and add it later.
+3. Creates `.env.local` with fresh secrets and the server settings, then asks for seven platform keys, and for the upload store's token if it is missing. Paste each one and press Enter; nothing you type is shown. Press Enter alone to skip one and add it later (a key already saved is kept and not asked again).
    - **TikTok sandbox client key and secret:** developers.tiktok.com → Manage apps → Poltergeist → Sandbox → the keys at the top.
    - **Google client ID and secret:** console.cloud.google.com → Google Auth platform → Clients → the Web client → Client ID, and Client secret (Add secret if none is shown).
+   - **Meta App ID, App secret and configuration ID:** developers.facebook.com → your app → App settings → Basic (App ID; press **Show** for the App secret), and Facebook Login for Business → Configurations (the configuration's ID; optional).
+   - **Vercel Blob read-write token** (only if missing): Vercel → Storage → poltergeist-uploads → the `.env.local` tab in the Quickstart box. It starts with `vercel_blob_rw_`.
 4. Starts the four servers as launchd services.
 5. Checks each one answers on the M1.
 6. Opens them through Tailscale Funnel at `https://<this machine>.<tailnet>.ts.net:8443/...` and checks each one answers from the internet.

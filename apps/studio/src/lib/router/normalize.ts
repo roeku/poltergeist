@@ -31,8 +31,12 @@ function firstJsonText(content: CallToolResultLike['content']): Record<string, u
   return undefined;
 }
 
-/** Turns an MCP CallToolResult into either the server's structured data or a Structured_Error. Never throws. */
-export function normalizeResult(res: CallToolResultLike, server: string): ToolOutcome {
+/**
+ * Turns an MCP CallToolResult into either the server's structured data or a Structured_Error. Never throws.
+ * Results are redacted by default. `exact` keeps a successful result as the server sent it, for the few Studio-route
+ * results whose values must arrive unchanged (see EXACT_RESULT_TOOLS in hosted/mcp.ts). Errors are always redacted.
+ */
+export function normalizeResult(res: CallToolResultLike, server: string, opts: { exact?: boolean } = {}): ToolOutcome {
   const structured = isObj(res.structuredContent) ? res.structuredContent : firstJsonText(res.content);
   if (res.isError) {
     const err = structured && isObj(structured.error) ? structured.error : undefined;
@@ -42,7 +46,7 @@ export function normalizeResult(res: CallToolResultLike, server: string): ToolOu
     const text = (res.content ?? []).find((c) => c.type === 'text')?.text ?? 'Tool failed';
     return { ok: false, error: { code: 'INTERNAL_ERROR', message: redactString(text).slice(0, 500), server } };
   }
-  if (structured) return { ok: true, data: redact(structured) };
+  if (structured) return { ok: true, data: opts.exact ? structured : redact(structured) };
   const text = (res.content ?? []).find((c) => c.type === 'text')?.text;
   return { ok: true, data: { type: 'text', text: redactString(text ?? '') } };
 }

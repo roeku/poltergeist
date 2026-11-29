@@ -146,6 +146,17 @@ describe('the user-click draft path, as the signed-in user', () => {
     expect(await readDraft(alice, d.draftId)).toMatchObject({ ok: true, value: { state: 'PENDING_APPROVAL' } });
   });
 
+  it('shows the exact text a person approves: "code=" in a caption is not redacted on the card, and an edit keeps it', async () => {
+    const caption = 'Use code=SAVE2025 at checkout';
+    const d = await newDraft(caption);
+    const read = await readDraft(alice, d.draftId);
+    expect(read.ok && read.value.caption).toBe(caption);
+    const edited = await editDraft(alice, d.draftId, { caption: `${caption}!` });
+    expect(edited.ok && edited.value.caption).toBe(`${caption}!`);
+    // The default path still redacts, for anything that is not a Studio-route draft read.
+    const plain = await alice.call('social', 'get_draft', { draft_id: d.draftId });
+    expect(plain.ok && (plain.data.draft as { caption: string }).caption).toBe('Use code=[REDACTED] at checkout!');
+  });
   it('keeps users apart: Bob cannot read Alice\'s draft', async () => {
     const d = await newDraft('mine');
     const r = await readDraft(bob, d.draftId);

@@ -50,7 +50,13 @@ Press **Save**. Then open https://console.cloud.google.com/auth/scopes → **Add
 
 Press **Update**, then **Save**.
 
-Check the OAuth client at https://console.cloud.google.com/auth/clients. The hosted Studio redirects back to `https://poltergeist.mainichi.digital` (the home page hands the response to `/auth/callback/youtube`). A **Desktop app** client only accepts loopback addresses, so if you see "redirect_uri_mismatch" when connecting on the live site, create a **Web application** client with **Authorized redirect URI** `https://poltergeist.mainichi.digital` and **Authorized JavaScript origin** `https://poltergeist.mainichi.digital`, and put its ID and secret in the M1's `.env.local` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (`bash scripts/m1/setup.sh`).
+**The OAuth client must be a Web application client with this exact Authorized redirect URI: `https://poltergeist.mainichi.digital`** (the bare origin: no path, no trailing slash). Poltergeist sends that address as the redirect for YouTube sign-ins, and the site passes Google's answer on to `/auth/callback/youtube` itself. Without it in the list, Google stops every sign-in with `redirect_uri_mismatch`.
+
+1. Open https://console.cloud.google.com/auth/clients and open the **Web application** client (create one with **Create client → Web application** if there is only a Desktop app client: a Desktop client accepts only loopback addresses).
+2. **Authorized JavaScript origins:** `https://poltergeist.mainichi.digital`.
+3. **Authorized redirect URIs:** `https://poltergeist.mainichi.digital`.
+4. Press **Save**. Changes can take a few minutes to apply.
+5. The client's ID and secret go in the M1's `.env.local` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (`bash scripts/m1/setup.sh`).
 
 ## 3. Scope justifications (paste into the form)
 Google asks for each sensitive scope: how it is used, and why a narrower scope would not work. Use these.
