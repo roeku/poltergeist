@@ -10,6 +10,7 @@ import { brandForAgent } from './brand.ts';
 import { getChannel, listChannels, type Channel } from './channels.ts';
 import { setupStatus } from './connections-api.ts';
 import { formatsOfChannel } from './formats.ts';
+import { listAssets, syncLibrary } from './library.ts';
 import { plannedPosts } from './schedules.ts';
 import { atLeast, type RoleName } from './roles.ts';
 import type { Caller } from './hosted/mcp.ts';
@@ -126,7 +127,38 @@ async function channel(s: ShowScope, params: URLSearchParams): Promise<ShowResul
     },
   };
 }
-export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels'] as const;
+const ASSET_KIND_LIST = ['video', 'audio', 'image', 'render', 'other'] as const;
+/** The workspace library, as names, tags and ids the agent may use. The library is read after bringing it up to date with the server host. */
+async function library(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+  const query = (params.get('query') ?? '').trim().slice(0, 100);
+  const tags = (params.get('tags') ?? '').split(',').map((t) => t.trim().toLowerCase().slice(0, 32)).filter(Boolean).slice(0, 5);
+  const kind = ASSET_KIND_LIST.find((k) => k === params.get('kind'));
+  await syncLibrary(s.caller, s.workspaceId, s.userId);
+  const found = await listAssets(s.workspaceId, { q: query || undefined, tag: tags[0], kind, limit: 40 });
+  const assets = found.filter((a) => tags.every((t) => a.tags.includes(t))).slice(0, 20);
+  return {
+    ok: true,
+    data: {
+      type: 'library',
+      can_act: atLeast(s.role, 'editor'),
+      query: query || null,
+      tags,
+      count: assets.length,
+      items: assets.map((a) => ({
+        asset_id: a.id,
+        name: a.name,
+        kind: a.kind,
+        origin: a.origin,
+        tags: a.tags,
+        duration_s: a.durationS,
+        available: a.available,
+        ...(a.kind === 'render' ? { clip_id: a.mediaRef } : { video_id: a.mediaRef }),
+      })),
+      note: SHOW_NOTE,
+    },
+  };
+}
+export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels', 'library'] as const;
 export type ShowKindName = (typeof SHOW_KINDS)[number];
 export async function showData(kind: ShowKindName, scope: ShowScope, params: URLSearchParams): Promise<ShowResult> {
   switch (kind) {
@@ -140,5 +172,7 @@ export async function showData(kind: ShowKindName, scope: ShowScope, params: URL
       return channel(scope, params);
     case 'channels':
       return channels(scope);
+    case 'library':
+      return library(scope, params);
   }
 }

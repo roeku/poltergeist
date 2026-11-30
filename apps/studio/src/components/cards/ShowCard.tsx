@@ -1,5 +1,5 @@
 'use client';
-import { Cable, CalendarClock, Inbox, LifeBuoy, Tv } from 'lucide-react';
+import { Cable, CalendarClock, Inbox, Library, LifeBuoy, Tv } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCurrentChannel } from '@/lib/client/chat-channel';
 import { useRole } from '@/lib/client/role';
@@ -8,6 +8,7 @@ import type { ShowCardData } from '@/lib/show-cards';
 import { ChannelsView } from '../channels/ChannelsView';
 import { ConnectionsPanel } from '../connections/ConnectionsPanel';
 import { ConnectResult } from '../connections/ConnectResult';
+import { LibraryView } from '../library/LibraryView';
 import { ReviewView } from '../review/ReviewView';
 import { ScheduleView } from '../schedule/ScheduleView';
 import { CardFrame } from './frame';
@@ -56,6 +57,8 @@ function shape(d: ShowCardData): Shape | null {
       return { label: 'Channel', title: 'Channel', subtitle: 'Style guide, banned words, shapes, accounts and brand kit. The agent follows the style guide when it writes; owners edit it here.', icon: <Tv className="size-4" />, body: <ChannelCard channelId={d.channelId} /> };
     case 'channels':
       return { label: 'Channels', title: 'Channels', subtitle: 'Each channel is a brand or purpose with its own style, accounts and kinds of video.', icon: <Tv className="size-4" />, body: <ChannelsView /> };
+    case 'library':
+      return { label: 'Library', title: 'Library', subtitle: 'Everything uploaded, imported or rendered in this workspace. “Use this” tells the agent which one you mean.', icon: <Library className="size-4" />, body: <LibraryView key={`${d.query}|${d.tags.join(',')}`} initialQuery={d.query ?? ''} initialTags={d.tags} /> };
     case 'help':
       return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
     default:

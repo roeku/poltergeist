@@ -115,6 +115,10 @@ const SHOW_CARDS: Record<string, (o: Record<string, unknown>) => ShowCardData | 
   show_review_queue: (o) => (o.type === 'review_queue' ? { kind: 'review' } : null),
   show_channel: (o) => (o.type === 'channel' ? { kind: 'channel', channelId: isChannelId(o.channel_id) ? o.channel_id : null } : o.type === 'no_channel' ? { kind: 'channels' } : null),
   list_channels: (o) => (o.type === 'channel_list' ? { kind: 'channels' } : null),
+  show_library: (o) =>
+    o.type === 'library'
+      ? { kind: 'library', query: typeof o.query === 'string' && o.query ? o.query.slice(0, 100) : null, tags: arr(o.tags).filter((t): t is string => typeof t === 'string').map((t) => t.slice(0, 32)).slice(0, 5) }
+      : null,
   show_connections: (o) => (o.type === 'connections' ? { kind: 'connections' } : null),
   show_schedule: (o) => (o.type === 'schedule' ? { kind: 'schedule' } : null),
 };

@@ -1,4 +1,4 @@
-import { Cable, Tv, CalendarClock, Inbox, AudioLines, BookOpenText, Clapperboard, FileSearch, Film, Gauge, ListChecks, type LucideIcon, NotebookPen, PenLine, Radar, ScanSearch, Send, Sparkles, SlidersHorizontal, Stethoscope, TrendingUp, Waves } from 'lucide-react';
+import { Cable, Library, Tv, CalendarClock, Inbox, AudioLines, BookOpenText, Clapperboard, FileSearch, Film, Gauge, ListChecks, type LucideIcon, NotebookPen, PenLine, Radar, ScanSearch, Send, Sparkles, SlidersHorizontal, Stethoscope, TrendingUp, Waves } from 'lucide-react';
 
 export interface ToolLabel {
   icon: LucideIcon;
@@ -27,6 +27,7 @@ export const TOOL_LABELS: Record<string, ToolLabel> = {
   show_connections: L(Cable, 'Opening connections', 'Opened connections'),
   show_channel: L(Tv, 'Opening the channel', 'Opened the channel'),
   list_channels: L(Tv, 'Listing channels', 'Listed channels'),
+  show_library: L(Library, 'Opening the library', 'Opened the library'),
   offer_choices: L(ListChecks, 'Asking you to choose', 'Asked you to choose'),
   propose_hooks: L(Sparkles, 'Checking hooks against the transcript', 'Checked the hooks'),
   open_clip_editor: L(SlidersHorizontal, 'Opening the editor', 'Opened the editor'),
