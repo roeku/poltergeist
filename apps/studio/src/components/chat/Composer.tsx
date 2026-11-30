@@ -46,7 +46,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer
   };
   /** Fill in the command, or run it when it takes no argument. */
   const pick = (c: SlashCommand, mode: 'run' | 'fill') => {
-    if (mode === 'run' && !c.arg) {
+    if (mode === 'run' && (!c.arg || value.trim().toLowerCase() === `/${c.name}`)) {
       onSlash(`/${c.name}`);
       return;
     }

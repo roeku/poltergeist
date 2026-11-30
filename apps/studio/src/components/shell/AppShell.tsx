@@ -235,11 +235,13 @@ export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
       .then(setMe)
       .catch(() => setMe(null));
   }, []);
+  const router = useRouter();
   const name = me?.name || me?.email || 'Account';
   const signOut = async () => {
     try {
       await authClient.signOut();
-      window.location.assign('/home');
+      router.push('/home');
+      router.refresh();
     } catch {
       toast.error('Could not sign out.');
     }

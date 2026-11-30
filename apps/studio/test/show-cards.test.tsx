@@ -1,6 +1,8 @@
 /** The pieces every show card shares: the schema, the address that opens one, the agent's request, and the chat's rendering. */
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AUTHORED_TOOLS } from '../agent/lib/allowed.ts';
 import { showFromStudio } from '../agent/lib/show.ts';
 import { ShowCard } from '../src/components/cards/ShowCard.tsx';
 import { blocksOf } from '../src/components/chat/MessageView.tsx';
@@ -66,5 +68,20 @@ describe('ShowCard in the chat', () => {
     const h = renderToStaticMarkup(<ShowCard data={{ kind: 'help' }} />);
     for (const c of ['/review', '/schedule', '/connections', '/library', '/help']) expect(h).toContain(c);
     expect(h).not.toContain('/invite'); // owners only, and the role is not known yet
+  });
+});
+describe('agent instructions', () => {
+  const text = readFileSync(new URL('../agent/instructions.md', import.meta.url), 'utf8');
+  it('name every show tool, and say the person acts on the card', () => {
+    for (const t of ['show_review_queue', 'show_schedule', 'show_connections', 'show_channel', 'list_channels', 'show_library', 'show_formats', 'prepare_invitation']) {
+      expect(text, t).toContain(`\`${t}\``);
+      expect(AUTHORED_TOOLS as readonly string[], t).toContain(t);
+    }
+    expect(text).toMatch(/you must never say you did/);
+    expect(text).toMatch(/Send invite/);
+  });
+  it('suggest the "/" commands, and keep the approval rule', () => {
+    for (const c of ['/review', '/schedule', '/connections', '/channel', '/channels', '/library', '/formats', '/invite', '/new', '/help']) expect(text, c).toContain(`\`${c}\``);
+    expect(text).toContain('You cannot approve a draft and you cannot post anything');
   });
 });
