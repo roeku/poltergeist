@@ -1,5 +1,5 @@
 'use client';
-import { Activity, Cable, CalendarClock, Inbox, LayoutTemplate, Library, MenuIcon, MessagesSquare, Plus, Settings2, Trash2, Tv, Users } from 'lucide-react';
+import { Activity, ChevronsUpDown, LogOut, MenuIcon, Plus, Settings2, Trash2, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -16,8 +16,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { authClient } from '@/lib/auth-client';
 import { api } from '@/lib/client/api';
 import type { ChatSummary } from '@/lib/store/pg-chats';
 import { cn } from '@/lib/utils';
@@ -26,19 +28,15 @@ import { HostBanner } from './HostBanner';
 import { useStatus } from './useStatus';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
-const NAV = [
-  { href: '/', label: 'Studio', icon: MessagesSquare },
-  { href: '/review', label: 'Review queue', icon: Inbox },
-  { href: '/schedule', label: 'Schedule', icon: CalendarClock },
-  { href: '/channels', label: 'Channels', icon: Tv },
-  { href: '/library', label: 'Library', icon: Library },
-  { href: '/formats', label: 'Formats', icon: LayoutTemplate },
-  { href: '/connections', label: 'Connections', icon: Cable },
-  { href: '/workspace', label: 'Workspace', icon: Users },
+/**
+ * The account menu is the only navigation besides the séance list. Everything else (review, schedule, connections,
+ * channels, library, formats) is a card the agent shows in a séance, or a "/" command.
+ */
+export const ACCOUNT_MENU = [
   { href: '/settings', label: 'Settings', icon: Settings2 },
+  { href: '/workspace', label: 'Workspace & team', icon: Users },
   { href: '/diagnostics', label: 'Diagnostics', icon: Activity },
-];
-
+] as const;
 function useChats() {
   const [chats, setChats] = useState<ChatSummary[] | null>(null);
   const load = useCallback(() => {
@@ -202,7 +200,7 @@ function StatusLine() {
     <div className="space-y-2">
       {status.demo && (
         <Tooltip>
-          <TooltipTrigger render={<Link href="/connections" className="flex items-center gap-2 rounded-lg border border-candle/30 bg-candle/8 px-2.5 py-1.5 text-xs text-candle" />}>
+          <TooltipTrigger render={<Link href="/?show=connections" className="flex items-center gap-2 rounded-lg border border-candle/30 bg-candle/8 px-2.5 py-1.5 text-xs text-candle" />}>
             <span className="size-1.5 rounded-full bg-candle" aria-hidden="true" />
             Demo mode: nothing is posted
           </TooltipTrigger>
@@ -217,8 +215,66 @@ function StatusLine() {
   );
 }
 
-function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
-  const path = usePathname();
+interface Me {
+  name: string;
+  email: string;
+  mode: 'session' | 'local';
+}
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || '?';
+/** One button with the person's name or initials. It opens Settings, Workspace & team, Diagnostics and Sign out, for every role. */
+export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    api<Me>('/api/me')
+      .then(setMe)
+      .catch(() => setMe(null));
+  }, []);
+  const name = me?.name || me?.email || 'Account';
+  const signOut = async () => {
+    try {
+      await authClient.signOut();
+      window.location.assign('/home');
+    } catch {
+      toast.error('Could not sign out.');
+    }
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="ghost" className="h-auto w-full justify-between gap-2 px-2 py-1.5 text-left" aria-label={`Account menu for ${name}`}>
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/12 text-xs font-medium text-primary ring-1 ring-primary/25" aria-hidden="true">{initialsOf(name)}</span>
+              <span className="truncate text-sm">{name}</span>
+            </span>
+            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent side="top" align="start" className="w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="truncate">{me?.email ?? 'Signed in'}</DropdownMenuLabel>
+          {ACCOUNT_MENU.map(({ href, label, icon: Icon }) => (
+            <DropdownMenuItem key={href} render={<Link href={href} onClick={onNavigate} />} className="gap-2">
+              <Icon className="size-4" /> {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => void signOut()} className="gap-2">
+          <LogOut className="size-4" /> Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+export function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const newChat = async () => {
     const { id } = await api<{ id: string }>('/api/chats', { method: 'POST', json: {} });
@@ -240,31 +296,13 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           <ChatList onNavigate={onNavigate} />
         </Suspense>
       </div>
-      <nav aria-label="Main" className="space-y-0.5 border-t border-sidebar-border pt-3">
-        {NAV.map(({ href, label, icon: Icon }) => {
-          const active = href === '/' ? path === '/' : path.startsWith(href);
-          return (
-            <Link
-              key={href}
-              href={href}
-              onClick={onNavigate}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors',
-                active ? 'bg-sidebar-accent text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
-              )}
-            >
-              <Icon className={cn('size-4', active && 'text-primary')} />
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
-      <StatusLine />
+      <div className="space-y-2 border-t border-sidebar-border pt-3">
+        <StatusLine />
+        <AccountMenu onNavigate={onNavigate} />
+      </div>
     </div>
   );
 }
-
 /** Pages anyone may read without signing in. They render without the Studio's sidebar. */
 const PUBLIC_PAGES = new Set(['/home', '/sign-in', '/forgot-password', '/reset-password', '/privacy', '/terms', '/data-deletion']);
 const isPublic = (path: string) => PUBLIC_PAGES.has(path) || path.startsWith('/invite/');
