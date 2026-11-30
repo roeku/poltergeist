@@ -81,3 +81,30 @@ export function moveActive(index: number, key: 'ArrowDown' | 'ArrowUp' | 'Home' 
   if (key === 'End') return count - 1;
   return key === 'ArrowDown' ? (index + 1) % count : (index - 1 + count) % count;
 }
+
+export interface MenuKeyResult {
+  handled: boolean;
+  active: number;
+  /** Esc: close the menu and leave the text as typed. */
+  dismiss?: boolean;
+  /** Enter runs the command (or fills it in when it takes an argument); Tab only fills it in. */
+  pick?: 'run' | 'fill';
+}
+/** What a key does while the menu is open and has commands. Anything not handled goes on to the message box as usual. */
+export function menuKey(key: string, m: { count: number; active: number; shift?: boolean }): MenuKeyResult {
+  switch (key) {
+    case 'ArrowDown':
+    case 'ArrowUp':
+    case 'Home':
+    case 'End':
+      return { handled: true, active: moveActive(m.active, key, m.count) };
+    case 'Escape':
+      return { handled: true, active: m.active, dismiss: true };
+    case 'Enter':
+      return m.shift ? { handled: false, active: m.active } : { handled: true, active: m.active, pick: 'run' };
+    case 'Tab':
+      return { handled: true, active: m.active, pick: 'fill' };
+    default:
+      return { handled: false, active: m.active };
+  }
+}

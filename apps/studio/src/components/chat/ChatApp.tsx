@@ -16,9 +16,11 @@ import {
 } from '@/components/ui/message-scroller';
 import { DraftsProvider } from '@/lib/client/drafts';
 import { adaptMessages, sessionGone, useCards, type EveMessageLike } from '@/lib/client/eve-adapter';
+import { resolveSlash } from '@/lib/client/slash';
 import { uploadMessage, uploadVideo } from '@/lib/client/upload';
 import type { UploadMode } from '@/lib/uploads';
 import { toast } from 'sonner';
+import { api } from '@/lib/client/api';
 import type { RoleName } from '@/lib/roles';
 import type { ShowCardData } from '@/lib/show-cards';
 import type { PoltergeistUIMessage } from '@/lib/ui-types';
@@ -221,11 +223,37 @@ export function ChatApp({
     [uploadMode, userId, input, send],
   );
 
+  const newChat = useCallback(async () => {
+    try {
+      const { id } = await api<{ id: string }>('/api/chats', { method: 'POST', json: {} });
+      announceChatsChanged();
+      router.push(`/?c=${id}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'A new séance could not be started.');
+    }
+  }, [router]);
+  /**
+   * A "/" command opens a card here, or starts a séance. It never reaches the model, and the card is not saved in the
+   * séance's history. Anything that starts with "/" but is not a command this role may use goes on as an ordinary message.
+   */
+  const runSlash = useCallback(
+    (text: string): boolean => {
+      const a = resolveSlash(text, role);
+      if (a.type === 'send') return false;
+      setInput('');
+      if (a.type === 'card') openCard(a.card);
+      else void newChat();
+      return true;
+    },
+    [role, openCard, newChat],
+  );
   const submit = useCallback(() => {
-    if (!input.trim() || resuming || !llmReady) return;
+    if (!input.trim() || resuming) return;
+    if (runSlash(input)) return;
+    if (!llmReady) return;
     send(input);
     setInput('');
-  }, [input, resuming, llmReady, send]);
+  }, [input, resuming, llmReady, send, runSlash]);
 
   const prefill = useCallback((text: string) => {
     setInput(text);
@@ -355,6 +383,8 @@ export function ChatApp({
                   value={input}
                   onChange={setInput}
                   onSend={submit}
+                  onSlash={(t) => void runSlash(t)}
+                  role={role}
                   onStop={() => void agent.cancel()}
                   busy={busy || resuming}
                   ready={llmReady && !resuming}
