@@ -1,10 +1,11 @@
 'use client';
-import { Inbox, LifeBuoy } from 'lucide-react';
+import { CalendarClock, Inbox, LifeBuoy } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRole } from '@/lib/client/role';
 import { commandsFor } from '@/lib/client/slash';
 import type { ShowCardData } from '@/lib/show-cards';
 import { ReviewView } from '../review/ReviewView';
+import { ScheduleView } from '../schedule/ScheduleView';
 import { CardFrame } from './frame';
 function Help() {
   const role = useRole();
@@ -30,6 +31,8 @@ function shape(d: ShowCardData): Shape | null {
   switch (d.kind) {
     case 'review':
       return { label: 'Review queue', title: 'Waiting for approval', subtitle: 'Oldest first, across channels. Each draft is approved on its own card; nothing is approved in bulk.', icon: <Inbox className="size-4" />, body: <ReviewView /> };
+    case 'schedule':
+      return { label: 'Schedule', title: 'What goes out when', subtitle: 'Per account, with the last 7 days. Change a time or cancel a post that has not started. A draft edited after it was scheduled is never posted.', icon: <CalendarClock className="size-4" />, body: <ScheduleView /> };
     case 'help':
       return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
     default:

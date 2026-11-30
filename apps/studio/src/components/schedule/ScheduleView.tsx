@@ -25,7 +25,7 @@ const localInput = (iso: string) => {
 };
 const isPlatform = (p: string): p is PlatformId => p in PLATFORM_NAME;
 
-function Row({ p, canEdit, onChange }: { p: PlannedPost; canEdit: boolean; onChange: (p: PlannedPost) => void }) {
+export function Row({ p, canEdit, onChange }: { p: PlannedPost; canEdit: boolean; onChange: (p: PlannedPost) => void }) {
   const [moving, setMoving] = useState(false);
   const [when, setWhen] = useState(localInput(p.publishAt));
   const [busy, setBusy] = useState(false);

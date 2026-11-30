@@ -4,7 +4,9 @@
  * person can act. It never returns tokens, client secrets, redirect addresses or file locations. The cards read the same
  * data again from the Studio's role-checked routes, so these summaries only tell the model what the person is looking at.
  */
+import { redactString } from '@poltergeist/shared/redact';
 import { reviewQueue } from './review.ts';
+import { plannedPosts } from './schedules.ts';
 import { atLeast, type RoleName } from './roles.ts';
 import type { Caller } from './hosted/mcp.ts';
 export interface ShowScope {
@@ -42,11 +44,36 @@ async function review(s: ShowScope): Promise<ShowResult> {
     },
   };
 }
-export const SHOW_KINDS = ['review'] as const;
+async function schedule(s: ShowScope): Promise<ShowResult> {
+  const posts = await plannedPosts(s.caller, s.workspaceId);
+  return {
+    ok: true,
+    data: {
+      type: 'schedule',
+      can_act: atLeast(s.role, 'publisher'),
+      count: posts.length,
+      items: posts.slice(0, 50).map((p) => ({
+        schedule_id: p.id,
+        draft_id: p.draftId,
+        platform: p.platform,
+        publish_at: p.publishAt,
+        state: p.state,
+        text: excerpt(p.title ?? p.caption, 100),
+        account: p.account?.handle ?? null,
+        channels: p.channels.map((c) => c.name),
+        last_error: p.lastError ? excerpt(redactString(p.lastError), 160) : null,
+      })),
+      note: SHOW_NOTE,
+    },
+  };
+}
+export const SHOW_KINDS = ['review', 'schedule'] as const;
 export type ShowKindName = (typeof SHOW_KINDS)[number];
 export async function showData(kind: ShowKindName, scope: ShowScope, _params: URLSearchParams): Promise<ShowResult> {
   switch (kind) {
     case 'review':
       return review(scope);
+    case 'schedule':
+      return schedule(scope);
   }
 }
