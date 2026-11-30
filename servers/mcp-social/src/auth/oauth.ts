@@ -35,7 +35,7 @@ export function authBegin(ctx: AppContext, requested: Platform): { authorizeUrl:
   }
   const provider = providerOf(ctx, platform);
   if (!hasCredentials(provider)) {
-    throw new ToolError('AUTH_REQUIRED', `No ${APP_NAME[platform]} app is set up yet, so ${platform} stays in simulation mode. Add the app on the Connections page`, { platform, reason: 'no_client_credentials' });
+    throw new ToolError('AUTH_REQUIRED', `No ${APP_NAME[platform]} app is set up yet, so ${platform} stays in simulation mode. Add the app from the connections card (type /connections in a séance)`, { platform, reason: 'no_client_credentials' });
   }
   const vault = getVault(ctx);
   purgeExpired(ctx);

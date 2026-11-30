@@ -49,7 +49,7 @@ Copy `config/oauth-apps.example.json` to `config/oauth-apps.json` and paste the 
 }
 ```
 
-Restart the Studio. **Connections** now shows **Sign in with Google**. Commit `config/oauth-apps.json` so everyone who runs
+Restart the Studio. The connections card (type `/connections` in a séance) now shows **Sign in with Google**. Commit `config/oauth-apps.json` so everyone who runs
 Poltergeist gets it. GitHub may flag the `GOCSPX-` value when you push. For a Desktop client that is expected, and you can
 allow it.
 
@@ -68,7 +68,7 @@ For a hackathon, either add the judges' and testers' Google accounts as test use
 Audience page and tell people about the warning screen. Everyone can always use demo mode, which needs no account.
 
 The free YouTube quota is shared by everyone who uses this app: by default 100 uploads a day across all of them, plus 10,000 units a day for reads such as séance numbers ([Google: quota costs](https://developers.google.com/youtube/v3/determine_quota_cost)).
-Anyone who wants their own quota can use their own Desktop client under **Connections → Advanced**.
+Anyone who wants their own quota can use their own Desktop client under **Advanced** on the connections card (`/connections`).
 
 ## X
 

@@ -78,14 +78,14 @@ Google asks for each sensitive scope: how it is used, and why a narrower scope w
 Google needs a link (YouTube, unlisted is fine) to a screen recording that shows the whole OAuth flow and every scope in use. Rules from Google's page: show the app with the same name and branding that you submit, show the **complete consent screen with the exact scopes**, set the consent screen language (bottom-left of the Google screen) to **English**, and show the app functions that use each scope. Record in English at 1080p. Show the address bar. About 4 minutes.
 
 1. (0:00) Say: "This is Poltergeist, at poltergeist.mainichi.digital. It turns long videos into short clips and uploads them to YouTube after the creator approves each one." Show the home page and the privacy policy link.
-2. (0:20) Sign in to Poltergeist with the test account. Open **Connections**.
+2. (0:20) Sign in to Poltergeist with the test account. Type `/connections` in a séance to open the connections card.
 3. (0:30) Press **Connect YouTube**. On the Google screen, pause 5 seconds on the **full consent screen**. Scroll so every one of the three permissions is readable. Say what each is for (one sentence each). Press **Continue**.
-4. (1:00) Back on Connections, show the connected channel name. Say: "`youtube.readonly` is used to show the channel name."
+4. (1:00) Back on the connections card, show the connected channel name. Say: "`youtube.readonly` is used to show the channel name."
 5. (1:10) Upload a short video in the chat. Ask: "Make a 20 second clip and write a YouTube Shorts draft."
 6. (1:50) When the draft card appears show the title, description and the channel it will go to. Say: "Nothing is uploaded yet."
 7. (2:05) Press **Approve**, then **Publish**. Say: "This is where `youtube.upload` is used." When it finishes, open the YouTube video link in a new tab and show it on the channel (YouTube Studio → Content).
 8. (2:45) Back in Poltergeist ask for a séance: "Compare how my Shorts did." Show the table with views, likes and average view duration. Say: "`yt-analytics.readonly` is used for this report, read-only."
-9. (3:30) Open Connections and press **Disconnect**. Say: "This deletes the stored tokens." Then open https://myaccount.google.com/permissions and show Poltergeist listed, press **Delete all connections** to show how to revoke.
+9. (3:30) Open the connections card (`/connections`) and press **Disconnect**. Say: "This deletes the stored tokens." Then open https://myaccount.google.com/permissions and show Poltergeist listed, press **Delete all connections** to show how to revoke.
 10. (3:50) Close with the privacy policy page and the sentence about Google API Services User Data Policy.
 
 ## 5. Publish and submit

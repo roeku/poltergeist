@@ -163,7 +163,7 @@ export class MetaPublisher implements Publisher {
     try {
       return this.platform === 'facebook' ? await this.publishFacebook(d, c, acct, token) : await this.publishInstagram(d, c, acct, token);
     } catch (e) {
-      // A rejected token means the person must sign in again; say so on the Connections page.
+      // A rejected token means the person must sign in again; say so on the connections card.
       if (e instanceof PublishFailure && e.kind === 'auth') markNeedsReauth(this.ctx, acct.id);
       throw e;
     }

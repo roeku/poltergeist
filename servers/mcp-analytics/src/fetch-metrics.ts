@@ -193,7 +193,7 @@ export async function fetchMetrics(ctx: AppContext, input: FetchInput, signal: A
     } catch (e) {
       if (!(e instanceof PlatformFailure)) throw e;
       if (e.kind === 'rate_limited') errors.push({ code: 'RATE_LIMITED', platform, retry_after_s: e.retryAfterS ?? null, message: `${platform} rate limit reached. Showing stored snapshots.` });
-      else if (e.kind === 'auth') errors.push({ code: 'AUTH_REQUIRED', platform, refresh_needed: !e.category.startsWith('scope'), message: e.category.startsWith('scope') ? `${platform} did not grant permission to read video stats. Reconnect the account on the Connections page to allow it.` : `${platform} rejected the access token. Ask the Studio to refresh it, then retry.` });
+      else if (e.kind === 'auth') errors.push({ code: 'AUTH_REQUIRED', platform, refresh_needed: !e.category.startsWith('scope'), message: e.category.startsWith('scope') ? `${platform} did not grant permission to read video stats. Reconnect the account from the connections card (type /connections in a séance) to allow it.` : `${platform} rejected the access token. Ask the Studio to refresh it, then retry.` });
       else errors.push({ code: 'PLATFORM_ERROR', platform, category: e.category, message: `${platform} metrics request failed (${e.category}). Showing stored snapshots.` });
       markStale(group);
     }

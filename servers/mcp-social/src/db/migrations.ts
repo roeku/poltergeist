@@ -59,7 +59,7 @@ CREATE VIEW v_connections_v1 AS
 `,
   },
   {
-    // Client credentials saved from the Studio's Connections page, and the person's choice to keep simulating a connected platform.
+    // Client credentials saved from the Studio's connections card, and the person's choice to keep simulating a connected platform.
     version: 2,
     sql: `
 CREATE TABLE platform_setup (

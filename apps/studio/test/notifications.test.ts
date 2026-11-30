@@ -52,7 +52,7 @@ describe('runNotifications', () => {
     const first = await run();
     expect(first.map((e) => e.to).sort()).toEqual(['own@x.test', 'pub@x.test']);
     expect(first[0]!.subject).toBe('Poltergeist: 2 drafts waiting for approval in Alpha');
-    expect(first[0]!.text).toContain('https://studio.test/review');
+    expect(first[0]!.text).toContain('https://studio.test/?show=review');
     expect(await run()).toEqual([]);
     drafts.wsA.push(d('d_0000000003', 'Third'));
     const next = await run();

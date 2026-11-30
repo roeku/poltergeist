@@ -121,7 +121,7 @@ export async function runNotifications(deps: Deps): Promise<NotifySummary> {
       const news = drafts.filter((d) => fresh.has(String(d.id)));
       if (news.length) {
         const lines = news.map((d) => `- ${String(d.platform)}: ${preview(String(d.title ?? d.caption ?? ''))}`);
-        await mail(await recipients(members, 'draft_waiting', canApprove), `Poltergeist: ${news.length} draft${news.length === 1 ? '' : 's'} waiting for approval in ${ws.name}`, [`${news.length === 1 ? 'A draft has been waiting' : `${news.length} drafts have been waiting`} for approval in ${ws.name} for a while. Nothing is posted until someone approves it.`, '', ...lines, '', `Review them: ${studio}/review`].join('\n'));
+        await mail(await recipients(members, 'draft_waiting', canApprove), `Poltergeist: ${news.length} draft${news.length === 1 ? '' : 's'} waiting for approval in ${ws.name}`, [`${news.length === 1 ? 'A draft has been waiting' : `${news.length} drafts have been waiting`} for approval in ${ws.name} for a while. Nothing is posted until someone approves it.`, '', ...lines, '', `Review them: ${studio}/?show=review`].join('\n'));
       }
     }
 
@@ -130,7 +130,7 @@ export async function runNotifications(deps: Deps): Promise<NotifySummary> {
     const freshFailed = new Set(await claim(ws.id, 'schedule_failed', failed.map((f) => f.id), now));
     for (const f of failed.filter((x) => freshFailed.has(x.id))) {
       const to = await recipients(members, 'schedule_failed', (m) => m.role === 'owner' || m.userId === f.createdBy);
-      await mail(to, `Poltergeist: a scheduled ${f.platform} post failed in ${ws.name}`, [`The post scheduled for ${f.publishAt.toUTCString()} was not published.`, `Reason: ${f.lastError ?? 'unknown'}`, '', `See the schedule: ${studio}/schedule`].join('\n'));
+      await mail(to, `Poltergeist: a scheduled ${f.platform} post failed in ${ws.name}`, [`The post scheduled for ${f.publishAt.toUTCString()} was not published.`, `Reason: ${f.lastError ?? 'unknown'}`, '', `See the schedule: ${studio}/?show=schedule`].join('\n'));
     }
 
     // Accounts that need signing in again.
@@ -146,7 +146,7 @@ export async function runNotifications(deps: Deps): Promise<NotifySummary> {
       const freshBroken = new Set(await claim(ws.id, 'account_reconnect', broken.map((a) => a.id), now));
       const news = broken.filter((a) => freshBroken.has(a.id));
       if (news.length) {
-        await mail(await recipients(members, 'account_reconnect', (m) => m.role === 'owner'), `Poltergeist: ${news.length === 1 ? 'an account needs' : `${news.length} accounts need`} reconnecting in ${ws.name}`, [`These accounts stopped accepting posts. Posts to them wait until you connect them again.`, '', ...news.map((a) => `- ${a.platform}: ${a.handle ?? a.id}`), '', `Reconnect: ${studio}/connections`].join('\n'));
+        await mail(await recipients(members, 'account_reconnect', (m) => m.role === 'owner'), `Poltergeist: ${news.length === 1 ? 'an account needs' : `${news.length} accounts need`} reconnecting in ${ws.name}`, [`These accounts stopped accepting posts. Posts to them wait until you connect them again.`, '', ...news.map((a) => `- ${a.platform}: ${a.handle ?? a.id}`), '', `Reconnect: ${studio}/?show=connections`].join('\n'));
       }
     }
   }

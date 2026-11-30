@@ -204,7 +204,7 @@ export function registerStudioTools(server: McpServer, ctx: AppContext): void {
     server,
     'set_simulation',
     {
-      description: 'Choose whether a connected platform keeps simulating posts (true) or posts for real (false). Only the person can change this, from the Connections page.',
+      description: 'Choose whether a connected platform keeps simulating posts (true) or posts for real (false). Only the person can change this, from the connections card.',
       input: z.object({ platform: platformSchema, simulate: z.boolean() }).strict(),
       output: setupOut.extend({ type: z.literal('platform_setup') }),
     },

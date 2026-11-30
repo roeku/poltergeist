@@ -64,7 +64,7 @@ export default function HomePage() {
         <section aria-labelledby="accounts" className="py-10">
           <h2 id="accounts" className="font-display text-3xl">What Poltergeist does with your accounts</h2>
           <p className="mt-4 max-w-2xl text-muted-foreground">
-            You connect each account yourself and can disconnect it at any time on the Connections page, which deletes its stored sign-in. Poltergeist asks only for the permissions these features need:
+            You connect each account yourself and can disconnect it at any time on the connections card (type /connections in a séance), which deletes its stored sign-in. Poltergeist asks only for the permissions these features need:
           </p>
           <ul className="mt-5 space-y-3">
             {PLATFORMS.map((p) => (

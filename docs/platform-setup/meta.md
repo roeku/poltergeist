@@ -4,7 +4,7 @@ Everything to enter at developers.facebook.com, in order. One Meta app handles b
 Graph API version the code uses: **v27.0** (current in Meta's changelog when this was written, https://developers.facebook.com/docs/graph-api/changelog/). Meta renames dashboard labels from time to time. Where a label below does not match your screen, pick the closest one and follow the intent in the sentence.
 
 ## What Poltergeist does with Meta
-- You sign in once with Facebook Login for Business. You pick the Pages (and the Instagram accounts linked to them). Each Page and each Instagram account becomes its own row on the Connections page.
+- You sign in once with Facebook Login for Business. You pick the Pages (and the Instagram accounts linked to them). Each Page and each Instagram account becomes its own row on the connections card (type `/connections` in a séance).
 - After you approve a draft, Poltergeist uploads the clip file from the M1 straight to Meta (resumable upload) and publishes it as a Reel. Nothing is posted without your click on the draft card.
 - Limits Poltergeist enforces: Instagram 100 API posts per account per 24 hours, Facebook Reels 30 per Page per 24 hours. A Reel must be 9:16, 24 to 60 fps. Facebook Reels: 3 to 90 seconds.
 
@@ -81,7 +81,7 @@ node scripts/m1/env-set.mjs META_CONFIG_ID 987654321098765
 ```
 Then restart the servers: `bash scripts/m1/update.sh`.
 
-On the Studio: open https://poltergeist.mainichi.digital/connections → **Instagram and Facebook** → **Connect Facebook and Instagram**. On Meta's screen, press **Continue as …**, select every Page you want, turn on the Instagram account linked to each, and press **Save**. An Instagram account can only be reached through the Page it is linked to: if you select the Instagram account but not its Page, it won't appear in Poltergeist. You return to Connections with each Page and each Instagram account listed. The switch **Post approved Reels for real** turns live posting on (everything is simulated until you do).
+On the Studio: open a séance at https://poltergeist.mainichi.digital and type `/connections` (or ask "connect Instagram") → **Instagram and Facebook** → **Connect Facebook and Instagram**. On Meta's screen, press **Continue as …**, select every Page you want, turn on the Instagram account linked to each, and press **Save**. An Instagram account can only be reached through the Page it is linked to: if you select the Instagram account but not its Page, it won't appear in Poltergeist. You return to Connections with each Page and each Instagram account listed. The switch **Post approved Reels for real** turns live posting on (everything is simulated until you do).
 
 ## 6. Business Verification
 Needed before Meta gives your app Advanced Access (to serve people who are not on the app roles list).
@@ -94,7 +94,7 @@ Needed before Meta gives your app Advanced Access (to serve people who are not o
 ## 7. App Review (request Advanced Access)
 App dashboard → **App Review → Permissions and Features**. For each permission below press **Request advanced access**, paste the text, and attach the demo video (script in step 8). Fill **Platform settings → Website** first if it asks.
 
-Review notes for all (paste in "Instructions for reviewer"): `Sign in at https://poltergeist.mainichi.digital/sign-in with the test account below. Open Connections → Instagram and Facebook → Connect. After connecting, upload any video in the chat, ask for a 20 second clip, create a draft for Instagram Reels, press Approve, press Publish. Test account: <email> / <password>. Test Page: <Page name>. Test Instagram account: <@handle>.`
+Review notes for all (paste in "Instructions for reviewer"): `Sign in at https://poltergeist.mainichi.digital/sign-in with the test account below. In a séance, type /connections → Instagram and Facebook → Connect. After connecting, upload any video in the chat, ask for a 20 second clip, create a draft for Instagram Reels, press Approve, press Publish. Test account: <email> / <password>. Test Page: <Page name>. Test Instagram account: <@handle>.`
 
 (Create a separate test account in Poltergeist for the reviewer and a test Page with a linked Instagram professional account. Add the reviewer's Facebook test user under **App roles → Roles → Test users** if Meta asks for one.)
 
@@ -103,7 +103,7 @@ Review notes for all (paste in "Instructions for reviewer"): `Sign in at https:/
 | `pages_show_list` | `Poltergeist lets a creator publish short vertical videos to their Facebook Pages. After the creator signs in with Facebook Login, we call GET /me/accounts to show the list of Pages they manage and let them choose which Pages to connect. We only list Pages the person can create content on.` |
 | `pages_read_engagement` | `Required with pages_manage_posts to read the Page's access token and basic Page information (name, id, the linked Instagram account) returned by GET /me/accounts, and to read the status of a Reel after publishing. We do not read other people's content or the Page's followers.` |
 | `pages_manage_posts` | `After the creator approves a draft in Poltergeist (an explicit click on the Approve button), we publish the video as a Reel on the chosen Page using POST /{page-id}/video_reels (start, upload, finish). Nothing is published without that click, and we never post on a schedule the creator did not set.` |
-| `instagram_basic` | `Needed to identify the Instagram professional account linked to each connected Page (GET /{page-id}?fields=instagram_business_account{id,username}) and show its username in the Connections screen so the creator knows which account a post will go to.` |
+| `instagram_basic` | `Needed to identify the Instagram professional account linked to each connected Page (GET /{page-id}?fields=instagram_business_account{id,username}) and show its username on the connections card so the creator knows which account a post will go to.` |
 | `instagram_content_publish` | `After the creator approves a draft (explicit click on Approve), we publish the video as a Reel on their Instagram professional account: POST /{ig-id}/media with media_type=REELS and upload_type=resumable, upload to rupload.facebook.com, then POST /{ig-id}/media_publish. We only publish content the creator made and approved in Poltergeist.` |
 | `business_management` | `Facebook Login for Business returns the Pages and Instagram accounts the person owns through their business portfolio. Without business_management, Pages that are owned by a business portfolio (not by the person's profile) are not returned by GET /me/accounts, so creators who manage their Page through Meta Business Suite could not connect it. We do not create or edit any business assets.` |
 
@@ -114,15 +114,15 @@ Review notes for all (paste in "Instructions for reviewer"): `Sign in at https:/
 ## 8. Demo video script (one screen recording, about 3 minutes, no cuts, English)
 Record at 1080p with a screen recorder, with your voice or text captions. Show the browser address bar the whole time.
 1. (0:00) Show `https://poltergeist.mainichi.digital` signed in with the test account. Say: "This is Poltergeist. It makes short vertical videos and publishes them to Facebook and Instagram only after the creator approves each one."
-2. (0:15) Open **Connections**. Press **Connect Facebook and Instagram**.
+2. (0:15) In a séance, type `/connections`. Press **Connect Facebook and Instagram**.
 3. (0:25) On Meta's screen, show the permissions list (all six) and press **Continue**. Show choosing the Test Page and turning on its linked Instagram account. Press **Save**.
-4. (0:50) Back on Connections, point to the Page row and the Instagram row. Say: "`pages_show_list` and `instagram_basic` are used to list these accounts."
+4. (0:50) Back on the connections card, point to the Page row and the Instagram row. Say: "`pages_show_list` and `instagram_basic` are used to list these accounts."
 5. (1:05) Open the chat. Upload a short video. Ask: "Make a 20 second clip and draft an Instagram Reel caption."
 6. (1:40) When the draft card appears, point out the caption, the account it will post to, and the "AI label" switch. Say: "Nothing is published yet. The draft needs an explicit approval."
 7. (1:55) Press **Approve**. In the dialog, show the text. Confirm. Then press **Publish**. Say: "This is where `instagram_content_publish` is used: the clip is uploaded and published as a Reel."
 8. (2:15) Open the Instagram account in a second tab and show the new Reel. Say what you see.
 9. (2:30) Repeat steps 5 to 8 quickly for the Facebook Page (draft for Facebook Reels, Approve, Publish). Say: "`pages_manage_posts` publishes the Reel on the Page. `pages_read_engagement` and `business_management` return the Page and its access token during sign-in."
-10. (3:00) Show Connections → **Disconnect** on one account and say that the token is deleted.
+10. (3:00) Show the connections card → **Disconnect** on one account and say that the token is deleted.
 
 ## 9. When something fails
 | What you see | Cause and fix |

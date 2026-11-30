@@ -52,7 +52,7 @@ Login Kit and Content Posting API add the first three. Add `video.list` yourself
 - `video.publish`: posts directly to the profile, after approval in Poltergeist.
 - `video.list`: reads the view, like, comment and share counts of videos Poltergeist posted, for séances.
 
-**Accounts connected before `video.list` was added** have tokens without it. Séances then show "TikTok did not grant permission to read video stats" for them. Fix: Connections → TikTok → **Disconnect** the account, then **Connect TikTok** again and accept the new permission. The sandbox needs the scope too: Sandbox → **Scopes → Add scopes → `video.list`**.
+**Accounts connected before `video.list` was added** have tokens without it. Séances then show "TikTok did not grant permission to read video stats" for them. Fix: in a séance, type `/connections` → TikTok → **Disconnect** the account, then **Connect TikTok** again and accept the new permission. The sandbox needs the scope too: Sandbox → **Scopes → Add scopes → `video.list`**.
 
 ## 5. Keys
 
@@ -89,11 +89,11 @@ TIKTOK_SANDBOX_CLIENT_KEY=<sandbox client key>
 TIKTOK_SANDBOX_CLIENT_SECRET=<sandbox client secret>
 ```
 
-While the sandbox keys are set, Poltergeist uses them, and the Connections page says "TikTok sandbox". After the app passes review, add `POLTERGEIST_TIKTOK_ENV=production` to switch to `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`, and restart the social server. Accounts connected through the sandbox must connect again after the switch.
+While the sandbox keys are set, Poltergeist uses them, and the connections card says "TikTok sandbox". After the app passes review, add `POLTERGEIST_TIKTOK_ENV=production` to switch to `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`, and restart the social server. Accounts connected through the sandbox must connect again after the switch.
 
 ### Testing in the sandbox
 
-1. Open **Connections** and press **Connect TikTok**. Sign in with one of the target users from step 5.
+1. In a séance, type `/connections` (or ask "connect TikTok") and press **Connect TikTok**. Sign in with one of the target users from step 5.
 2. Turn on **Post approved videos for real** under TikTok.
 3. In a séance, ask for a TikTok draft of a rendered clip. On the draft card, choose **Only me** under "Who can see this video" (sandbox and unaudited apps can only post privately), then **Approve this text** and **Publish to TikTok**.
 4. The post appears on the TikTok profile as private within a few minutes. To test the inbox instead, choose **Send it to the TikTok inbox** on the card before approving.
@@ -115,13 +115,13 @@ Nothing is sent to TikTok without the user's approval.
 
 **Demo video:** one MP4 screen recording, about 2 minutes, recorded in the sandbox:
 
-1. Open `https://poltergeist.mainichi.digital`, sign in, open **Connections**, press **Connect TikTok**. Show TikTok's consent screen listing the four scopes, then the connected account (name and avatar) in Poltergeist.
+1. Open `https://poltergeist.mainichi.digital`, sign in, type `/connections` in a séance, press **Connect TikTok**. Show TikTok's consent screen listing the four scopes, then the connected account (name and avatar) in Poltergeist.
 2. In a séance, upload a video, ask for one clip, and show the rendered clip card.
 3. Ask for a TikTok draft. Show the draft card: caption, account nickname, privacy level choice and the Approve button.
 4. Press **Approve**, then **Publish**. Show the confirmation, then the post on the TikTok profile (private while in sandbox).
 5. Back on the draft card, use **Send to TikTok inbox** on another clip, and show it in TikTok's inbox.
 6. Ask "run a séance on my posts" and show the table with TikTok views and likes (this is `video.list`).
-7. Open **Connections** and show **Disconnect**.
+7. Type `/connections` and show **Disconnect**.
 
 ## What TikTok will check (from their Content Posting API rules)
 

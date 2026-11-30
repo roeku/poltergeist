@@ -107,7 +107,7 @@ export async function creatorInfoFor(ctx: AppContext, d: DraftRow, signal: Abort
     return { ...(await fetchCreatorInfo(ctx, token, signal)), simulated: false };
   } catch (e) {
     if (!(e instanceof PublishFailure)) throw e;
-    if (e.kind === 'auth') throw new ToolError('AUTH_REQUIRED', 'Reconnect this TikTok account on the Connections page.', { platform: 'tiktok' });
+    if (e.kind === 'auth') throw new ToolError('AUTH_REQUIRED', 'Reconnect this TikTok account from the connections card (type /connections in a séance).', { platform: 'tiktok' });
     if (e.kind === 'rate_limited') throw new ToolError('RATE_LIMITED', e.category === 'rate_limit_exceeded' ? 'TikTok asked us to slow down. Try again in a minute.' : 'This TikTok account cannot post more through the API today. Post from the TikTok app, or try tomorrow.', { retry_after_s: e.retryAfterS ?? 60 });
     throw new ToolError('PLATFORM_ERROR', `TikTok did not answer (${e.category})`, { category: e.category });
   }
