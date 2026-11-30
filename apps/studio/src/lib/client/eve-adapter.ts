@@ -97,7 +97,7 @@ export function adaptMessages(messages: EveMessageLike[], cards: Map<string, Car
 }
 
 /** The read-only tools that put a page-like card in the chat. */
-export const SHOW_TOOLS = ['show_review_queue', 'show_schedule', 'show_connections'] as const;
+export const SHOW_TOOLS = ['show_review_queue', 'show_schedule', 'show_connections', 'show_channel', 'list_channels'] as const;
 const CARD_TOOLS = new Set(['propose_hooks', 'render_clip', 'render_lofi', 'render_clip_spec', 'open_clip_editor', 'create_draft', 'update_draft', 'get_draft', 'list_drafts', 'publish_draft', 'save_seance', ...SHOW_TOOLS]);
 
 /** Fetches cards once per finished call that can have them. Hook ranges seen so far go along, to score rendered clips. */

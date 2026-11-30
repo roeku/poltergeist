@@ -3,7 +3,8 @@ import { Hourglass, Tv } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/client/api';
-import { announceChatsChanged, CHANNELS_CHANGED, CHAT_CHANNEL_CHANGED, DRAFTS_CHANGED, SHOW_CARD } from '../shell/events';
+import { moveChatToChannel } from '@/lib/client/chat-channel';
+import { CHANNELS_CHANGED, CHAT_CHANNEL_CHANGED, DRAFTS_CHANGED, SHOW_CARD } from '../shell/events';
 /** How many drafts wait for approval in this workspace. Reloads when a draft changes state, on focus and every minute. */
 export function useWaitingCount(): { count: number; more: boolean } {
   const [n, setN] = useState({ count: 0, more: false });
@@ -53,15 +54,22 @@ export function ChannelBar({ chatId, channelId, canEdit }: { chatId: string; cha
     window.addEventListener(CHANNELS_CHANGED, load);
     return () => window.removeEventListener(CHANNELS_CHANGED, load);
   }, []);
+  // A "Use in this séance" button on a card moves the séance too: follow it.
+  useEffect(() => {
+    const moved = (e: Event) => {
+      const d = (e as CustomEvent<{ chatId: string; channelId: string | null }>).detail;
+      if (d?.chatId === chatId) setValue(d.channelId ?? '');
+    };
+    window.addEventListener(CHAT_CHANNEL_CHANGED, moved);
+    return () => window.removeEventListener(CHAT_CHANNEL_CHANGED, moved);
+  }, [chatId]);
   const waiting = useWaitingCount();
   if (!channels || (channels.length === 0 && waiting.count === 0)) return null;
   const move = async (next: string) => {
     const before = value;
     setValue(next);
     try {
-      await api(`/api/chats/${chatId}`, { method: 'PATCH', json: { channelId: next || null } });
-      announceChatsChanged();
-      window.dispatchEvent(new CustomEvent(CHAT_CHANNEL_CHANGED, { detail: { chatId, channelId: next || null } }));
+      await moveChatToChannel(chatId, next || null);
     } catch (e) {
       setValue(before);
       toast.error(e instanceof Error ? e.message : 'Could not move the séance.');

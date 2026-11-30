@@ -6,7 +6,10 @@
  */
 import { redactString } from '@poltergeist/shared/redact';
 import { reviewQueue } from './review.ts';
+import { brandForAgent } from './brand.ts';
+import { getChannel, listChannels, type Channel } from './channels.ts';
 import { setupStatus } from './connections-api.ts';
+import { formatsOfChannel } from './formats.ts';
 import { plannedPosts } from './schedules.ts';
 import { atLeast, type RoleName } from './roles.ts';
 import type { Caller } from './hosted/mcp.ts';
@@ -93,7 +96,37 @@ async function connections(s: ShowScope, params: URLSearchParams): Promise<ShowR
     },
   };
 }
-export const SHOW_KINDS = ['review', 'schedule', 'connections'] as const;
+const channelBrief = (c: Channel) => ({ channel_id: c.id, name: c.name, purpose: c.purpose, output_shapes: c.outputShapes, accounts: c.accounts.length });
+async function channels(s: ShowScope): Promise<ShowResult> {
+  const all = await listChannels(s.workspaceId);
+  return { ok: true, data: { type: 'channel_list', can_act: atLeast(s.role, 'owner'), this_seance: s.channelId, channels: all.map(channelBrief), note: SHOW_NOTE } };
+}
+/** The séance's channel, or one named by id or name in this workspace. A channel of another workspace is never found. */
+async function channel(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+  const wanted = (params.get('channel') ?? '').trim().slice(0, 60);
+  let ch: Channel | null = null;
+  if (wanted) ch = (await getChannel(s.workspaceId, wanted)) ?? (await listChannels(s.workspaceId)).find((c) => c.name.toLowerCase() === wanted.toLowerCase()) ?? null;
+  else if (s.channelId) ch = await getChannel(s.workspaceId, s.channelId);
+  if (!ch) {
+    return { ok: true, data: { type: 'no_channel', message: wanted ? `No channel called “${excerpt(wanted, 40)}” in this workspace.` : 'This séance has no channel. It is unsorted.', note: SHOW_NOTE } };
+  }
+  return {
+    ok: true,
+    data: {
+      type: 'channel',
+      can_act: atLeast(s.role, 'owner'),
+      ...channelBrief(ch),
+      style_guide: excerpt(ch.styleGuide, 2000),
+      banned_words: ch.bannedWords,
+      linked_accounts: ch.accounts.map((a) => ({ platform: a.platform, account_id: a.accountId, label: a.label })),
+      formats: (await formatsOfChannel(s.workspaceId, ch.id)).map((f) => f.name),
+      brand_kit: await brandForAgent(s.workspaceId, ch.id),
+      is_this_seance: ch.id === s.channelId,
+      note: SHOW_NOTE,
+    },
+  };
+}
+export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels'] as const;
 export type ShowKindName = (typeof SHOW_KINDS)[number];
 export async function showData(kind: ShowKindName, scope: ShowScope, params: URLSearchParams): Promise<ShowResult> {
   switch (kind) {
@@ -103,5 +136,9 @@ export async function showData(kind: ShowKindName, scope: ShowScope, params: URL
       return schedule(scope);
     case 'connections':
       return connections(scope, params);
+    case 'channel':
+      return channel(scope, params);
+    case 'channels':
+      return channels(scope);
   }
 }

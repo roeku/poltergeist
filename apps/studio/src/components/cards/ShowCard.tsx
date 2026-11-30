@@ -1,14 +1,27 @@
 'use client';
-import { Cable, CalendarClock, Inbox, LifeBuoy } from 'lucide-react';
+import { Cable, CalendarClock, Inbox, LifeBuoy, Tv } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useCurrentChannel } from '@/lib/client/chat-channel';
 import { useRole } from '@/lib/client/role';
 import { commandsFor } from '@/lib/client/slash';
 import type { ShowCardData } from '@/lib/show-cards';
+import { ChannelsView } from '../channels/ChannelsView';
 import { ConnectionsPanel } from '../connections/ConnectionsPanel';
 import { ConnectResult } from '../connections/ConnectResult';
 import { ReviewView } from '../review/ReviewView';
 import { ScheduleView } from '../schedule/ScheduleView';
 import { CardFrame } from './frame';
+/** The séance's channel (or the named one). An unsorted séance gets the list, so the person can pick a channel. */
+function ChannelCard({ channelId }: { channelId: string | null }) {
+  const current = useCurrentChannel();
+  const id = channelId ?? current;
+  return id ? <ChannelsView only={id} /> : (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">This séance is unsorted: it has no channel, so no channel style guide applies. Pick one below.</p>
+      <ChannelsView />
+    </div>
+  );
+}
 function Help() {
   const role = useRole();
   return (
@@ -39,6 +52,10 @@ function shape(d: ShowCardData): Shape | null {
       return { label: 'Connections', title: 'Where the posts go', subtitle: 'YouTube, TikTok, Instagram and Facebook. Until an account is connected, posts are simulated and the rest of the studio works the same.', icon: <Cable className="size-4" />, body: <ConnectionsPanel /> };
     case 'connected':
       return { label: d.outcome === 'connected' ? 'Connected' : 'Sign-in failed', title: d.outcome === 'connected' ? 'Connected' : 'The sign-in did not finish', icon: <Cable className="size-4" />, body: <ConnectResult platform={d.platform} outcome={d.outcome} reason={d.reason} /> };
+    case 'channel':
+      return { label: 'Channel', title: 'Channel', subtitle: 'Style guide, banned words, shapes, accounts and brand kit. The agent follows the style guide when it writes; owners edit it here.', icon: <Tv className="size-4" />, body: <ChannelCard channelId={d.channelId} /> };
+    case 'channels':
+      return { label: 'Channels', title: 'Channels', subtitle: 'Each channel is a brand or purpose with its own style, accounts and kinds of video.', icon: <Tv className="size-4" />, body: <ChannelsView /> };
     case 'help':
       return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
     default:

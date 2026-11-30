@@ -2,12 +2,15 @@
 import { ChevronDown, Plus, Save, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { useChatActions } from '@/components/cards/ChatActions';
+import { Chip } from '@/components/cards/frame';
 import { Panel } from '@/components/page/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/client/api';
+import { moveChatToChannel, useCurrentChannel } from '@/lib/client/chat-channel';
 import { cn } from '@/lib/utils';
 import { CHANNELS_CHANGED } from '../shell/events';
 import { BrandKitEditor } from './BrandKitEditor';
@@ -36,7 +39,7 @@ const EMPTY: Draft = { name: '', purpose: 'mix', styleGuide: '', bannedWords: []
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'That did not work.');
 const announce = () => window.dispatchEvent(new Event(CHANNELS_CHANGED));
 
-function ChannelForm({ initial, canEdit, busy, onSave, onDelete, submitLabel }: { initial: Draft; canEdit: boolean; busy: boolean; onSave: (d: Draft) => void; onDelete?: () => void; submitLabel: string }) {
+export function ChannelForm({ initial, canEdit, busy, onSave, onDelete, submitLabel }: { initial: Draft; canEdit: boolean; busy: boolean; onSave: (d: Draft) => void; onDelete?: () => void; submitLabel: string }) {
   const [d, setD] = useState<Draft>(initial);
   const [words, setWords] = useState(initial.bannedWords.join(', '));
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -115,8 +118,9 @@ function ChannelForm({ initial, canEdit, busy, onSave, onDelete, submitLabel }: 
 
 
 const PLATFORM_LABEL: Record<string, string> = { youtube: 'YouTube', x: 'X', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
-/** The connected accounts a channel posts to (Req 29.1). Accounts are connected on the Connections page. */
+/** The connected accounts a channel posts to (Req 29.1). Accounts are connected on the connections card. */
 function ChannelAccounts({ channel, canEdit, onSaved }: { channel: Channel; canEdit: boolean; onSaved: () => void }) {
+  const { show } = useChatActions();
   const [options, setOptions] = useState<{ id: string; platform: string; handle: string | null }[] | null>(null);
   const [picked, setPicked] = useState(() => new Set(channel.accounts.map((a) => a.accountId)));
   const [busy, setBusy] = useState(false);
@@ -142,7 +146,7 @@ function ChannelAccounts({ channel, canEdit, onSaved }: { channel: Channel; canE
     <fieldset className="mt-6 space-y-2 border-t border-border pt-4" disabled={!canEdit || busy}>
       <legend className="text-sm font-medium">Accounts this channel posts to</legend>
       {options.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No accounts are connected in this workspace yet. Connect them on the <a className="underline" href="/connections">Connections</a> page.</p>
+        <p className="text-xs text-muted-foreground">No accounts are connected in this workspace yet. {show ? <button type="button" className="underline" onClick={() => show({ kind: 'connections' })}>Connect them on the connections card.</button> : 'Connect them in a séance with /connections.'}</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {options.map((o) => (
@@ -164,12 +168,37 @@ function ChannelAccounts({ channel, canEdit, onSaved }: { channel: Channel; canE
   );
 }
 
-/** Channels of the current workspace (Req 28.5). Owners create and edit them; everyone else reads. */
-export function ChannelsView() {
+/** One channel's form, linked accounts and brand kit. Owners edit; everyone else reads. */
+function ChannelDetail({ c, canEdit, busy, run, load, onDeleted }: { c: Channel; canEdit: boolean; busy: boolean; run: (fn: () => Promise<unknown>, done: string) => Promise<boolean>; load: () => void; onDeleted: () => void }) {
+  return (
+    <>
+      <ChannelForm
+        initial={c}
+        canEdit={canEdit}
+        busy={busy}
+        submitLabel="Save"
+        onSave={(d) => void run(() => api(`/api/channels/${c.id}`, { method: 'PATCH', json: d }), 'Saved')}
+        onDelete={() => {
+          if (!window.confirm(`Delete ${c.name}? Its séances are kept and become unsorted.`)) return;
+          void run(() => api(`/api/channels/${c.id}`, { method: 'DELETE' }), `${c.name} deleted`).then((ok) => ok && onDeleted());
+        }}
+      />
+      <ChannelAccounts channel={c} canEdit={canEdit} onSaved={load} />
+      <BrandKitEditor channelId={c.id} canEdit={canEdit} />
+    </>
+  );
+}
+/**
+ * Channels of the current workspace (Req 28.5). Owners create and edit them; everyone else reads.
+ * With `only` it shows that one channel, open. Otherwise it lists them, each with "Use in this séance".
+ */
+export function ChannelsView({ only }: { only?: string }) {
   const [data, setData] = useState<{ channels: Channel[]; canEdit: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const { chatId, readOnly } = useChatActions();
+  const current = useCurrentChannel();
   const load = useCallback(() => {
     api<{ channels: Channel[]; canEdit: boolean }>('/api/channels').then(setData).catch((e) => toast.error(errorText(e)));
   }, []);
@@ -190,6 +219,29 @@ export function ChannelsView() {
       setBusy(false);
     }
   };
+  if (only) {
+    const c = data.channels.find((x) => x.id === only);
+    if (!c) return <p className="text-sm text-muted-foreground">That channel is not in this workspace any more.</p>;
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-display text-xl">{c.name}</p>
+          {c.id === current && <Chip tone="ecto">This séance</Chip>}
+        </div>
+        <p className="text-xs text-muted-foreground">{PURPOSES.find((p) => p.id === c.purpose)?.label} · {c.outputShapes.join(', ')} · {c.accounts.length ? `${c.accounts.length} account${c.accounts.length === 1 ? '' : 's'}` : 'no accounts linked yet'}</p>
+        <ChannelDetail c={c} canEdit={data.canEdit} busy={busy} run={run} load={load} onDeleted={() => undefined} />
+      </div>
+    );
+  }
+  const use = async (c: Channel) => {
+    if (!chatId) return;
+    try {
+      await moveChatToChannel(chatId, c.id);
+      toast.success(`This séance is now in ${c.name}`);
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
   return (
     <div className="space-y-6">
       {data.canEdit && (
@@ -207,33 +259,24 @@ export function ChannelsView() {
       {data.channels.length === 0 ? (
         <p className="text-sm text-muted-foreground">{data.canEdit ? 'No channels yet. Create the first one above.' : 'No channels yet. A workspace owner creates them.'}</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-3" aria-label="Channels">
           {data.channels.map((c) => (
             <li key={c.id} className="surface rounded-2xl border border-border">
-              <button type="button" className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
-                <span className="min-w-0">
-                  <span className="block truncate font-display text-xl">{c.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {PURPOSES.find((p) => p.id === c.purpose)?.label} · {c.outputShapes.join(', ')} · {c.accounts.length ? `${c.accounts.length} account${c.accounts.length === 1 ? '' : 's'}` : 'no accounts linked yet'}
+              <div className="flex flex-wrap items-center gap-2 pr-4">
+                <button type="button" className="flex min-w-0 flex-1 items-center justify-between gap-3 px-5 py-4 text-left" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+                  <span className="min-w-0">
+                    <span className="block truncate font-display text-xl">{c.name}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {PURPOSES.find((p) => p.id === c.purpose)?.label} · {c.outputShapes.join(', ')} · {c.accounts.length ? `${c.accounts.length} account${c.accounts.length === 1 ? '' : 's'}` : 'no accounts linked yet'}
+                    </span>
                   </span>
-                </span>
-                <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', openId === c.id && 'rotate-180')} />
-              </button>
+                  <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', openId === c.id && 'rotate-180')} />
+                </button>
+                {chatId && !readOnly && (c.id === current ? <Chip tone="ecto">This séance</Chip> : <Button size="sm" variant="outline" onClick={() => void use(c)}>Use in this séance</Button>)}
+              </div>
               {openId === c.id && (
                 <div className="border-t border-border px-5 py-4">
-                  <ChannelForm
-                    initial={c}
-                    canEdit={data.canEdit}
-                    busy={busy}
-                    submitLabel="Save"
-                    onSave={(d) => void run(() => api(`/api/channels/${c.id}`, { method: 'PATCH', json: d }), 'Saved')}
-                    onDelete={() => {
-                      if (!window.confirm(`Delete ${c.name}? Its séances are kept and become unsorted.`)) return;
-                      void run(() => api(`/api/channels/${c.id}`, { method: 'DELETE' }), `${c.name} deleted`).then((ok) => ok && setOpenId(null));
-                    }}
-                  />
-                  <ChannelAccounts channel={c} canEdit={data.canEdit} onSaved={load} />
-                  <BrandKitEditor channelId={c.id} canEdit={data.canEdit} />
+                  <ChannelDetail c={c} canEdit={data.canEdit} busy={busy} run={run} load={load} onDeleted={() => setOpenId(null)} />
                 </div>
               )}
             </li>
