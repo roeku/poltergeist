@@ -6,13 +6,14 @@
  */
 import { redactString } from '@poltergeist/shared/redact';
 import { reviewQueue } from './review.ts';
+import { membership } from './workspaces.ts';
 import { brandForAgent } from './brand.ts';
 import { getChannel, listChannels, type Channel } from './channels.ts';
 import { setupStatus } from './connections-api.ts';
 import { formatsOfChannel, listFormats } from './formats.ts';
 import { listAssets, syncLibrary } from './library.ts';
 import { plannedPosts } from './schedules.ts';
-import { atLeast, type RoleName } from './roles.ts';
+import { atLeast, ROLE_ORDER, type RoleName } from './roles.ts';
 import type { Caller } from './hosted/mcp.ts';
 export interface ShowScope {
   workspaceId: string;
@@ -189,7 +190,26 @@ async function formats(s: ShowScope, params: URLSearchParams): Promise<ShowResul
     },
   };
 }
-export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels', 'library', 'formats'] as const;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+/** An invitation form the person fills in and sends. Nothing is sent from here: only the card's Send invite button does, and only an owner of a team workspace gets it. */
+async function invite(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+  const ws = await membership(s.userId, s.workspaceId);
+  const email = (params.get('email') ?? '').trim().slice(0, 254);
+  const role = ROLE_ORDER.find((r) => r === params.get('role')) ?? null;
+  const personal = ws?.personal === true;
+  return {
+    ok: true,
+    data: {
+      type: 'invitation_form',
+      can_act: atLeast(s.role, 'owner') && !personal,
+      personal_workspace: personal,
+      email: EMAIL.test(email) ? email : null,
+      role,
+      note: 'The form is filled in for the person. Nothing is sent until they press Send invite. Only owners of a team workspace can invite. Do not say an invitation was sent.',
+    },
+  };
+}
+export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels', 'library', 'formats', 'invite'] as const;
 export type ShowKindName = (typeof SHOW_KINDS)[number];
 export async function showData(kind: ShowKindName, scope: ShowScope, params: URLSearchParams): Promise<ShowResult> {
   switch (kind) {
@@ -207,5 +227,7 @@ export async function showData(kind: ShowKindName, scope: ShowScope, params: URL
       return library(scope, params);
     case 'formats':
       return formats(scope, params);
+    case 'invite':
+      return invite(scope, params);
   }
 }

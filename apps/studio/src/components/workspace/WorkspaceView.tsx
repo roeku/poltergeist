@@ -1,5 +1,5 @@
 'use client';
-import { Mail, Plus, Trash2, UserMinus } from 'lucide-react';
+import { Plus, Trash2, UserMinus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api } from '@/lib/client/api';
 import { announceChatsChanged, WORKSPACES_CHANGED } from '../shell/events';
-const ROLES = ['viewer', 'editor', 'publisher', 'owner'] as const;
+import { InviteForm, ROLES, RoleSelect } from './InviteForm';
 const ROLE_HELP: Record<(typeof ROLES)[number], string> = {
   viewer: 'reads chats, clips and drafts',
   editor: 'also chats with the agent, uploads, renders and edits drafts',
@@ -35,29 +35,11 @@ interface Data {
   invitations: Invitation[];
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'That did not work.');
-function RoleSelect({ value, onChange, label, disabled }: { value: string; onChange: (v: string) => void; label: string; disabled?: boolean }) {
-  return (
-    <select
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-9 rounded-md border border-input bg-background px-2 text-sm capitalize disabled:opacity-60"
-    >
-      {ROLES.map((r) => (
-        <option key={r} value={r}>
-          {r}
-        </option>
-      ))}
-    </select>
-  );
-}
 /** Members, invitations and new workspaces (Req 28.1 to 28.3). */
 export function WorkspaceView({ startNew }: { startNew: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
-  const [inviteRole, setInviteRole] = useState('editor');
   const load = useCallback(() => {
     api<Data>('/api/workspace/members').then(setData).catch((e) => toast.error(errorText(e)));
   }, []);
@@ -90,8 +72,7 @@ export function WorkspaceView({ startNew }: { startNew: boolean }) {
       setBusy(false);
     }
   };
-  const invite = (form: FormData) =>
-    run(() => api('/api/workspace/invitations', { method: 'POST', json: { email: String(form.get('email') ?? '').trim(), role: inviteRole } }), 'Invitation sent');
+  const invite = (email: string, role: string) => run(() => api('/api/workspace/invitations', { method: 'POST', json: { email, role } }), 'Invitation sent');
   return (
     <div className="space-y-6">
       <Panel title="New workspace" description="A workspace holds one team's channels, accounts, footage, chats and drafts. Everyone you invite sees what is in it, according to their role." id="new">
@@ -158,19 +139,7 @@ export function WorkspaceView({ startNew }: { startNew: boolean }) {
 
       {owner && !data.workspace.personal && (
         <Panel title="Invite someone" description="They get an email with a link that works once and expires in 7 days. If they have no account yet, the link lets them create one with that address.">
-          <form action={invite} className="flex flex-wrap items-end gap-3">
-            <div className="min-w-60 flex-1 space-y-1.5">
-              <Label htmlFor="invite-email">Email</Label>
-              <Input id="invite-email" name="email" type="email" required maxLength={254} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-role">Role</Label>
-              <RoleSelect label="Role for the invitation" value={inviteRole} onChange={setInviteRole} />
-            </div>
-            <Button type="submit" disabled={busy} className="gap-1.5">
-              <Mail /> Send invitation
-            </Button>
-          </form>
+          <InviteForm busy={busy} onSend={(email, role) => void invite(email, role)} />
           {data.invitations.length > 0 && (
             <ul className="mt-5 divide-y divide-border border-t border-border">
               {data.invitations.map((i) => (

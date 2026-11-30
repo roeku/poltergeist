@@ -111,6 +111,7 @@ function seanceReport(report: unknown) {
 
 const isChannelId = (v: unknown): v is string => typeof v === 'string' && /^ch_[0-9a-f]{20}$/.test(v);
 /** The card each "show" tool opens. Built from what the tool returned; the card loads its own live data from the Studio's routes. */
+const INVITE_ROLES = ['viewer', 'editor', 'publisher', 'owner'] as const;
 const SHOW_CARDS: Record<string, (o: Record<string, unknown>) => ShowCardData | null> = {
   show_review_queue: (o) => (o.type === 'review_queue' ? { kind: 'review' } : null),
   show_channel: (o) => (o.type === 'channel' ? { kind: 'channel', channelId: isChannelId(o.channel_id) ? o.channel_id : null } : o.type === 'no_channel' ? { kind: 'channels' } : null),
@@ -120,6 +121,10 @@ const SHOW_CARDS: Record<string, (o: Record<string, unknown>) => ShowCardData | 
       ? { kind: 'library', query: typeof o.query === 'string' && o.query ? o.query.slice(0, 100) : null, tags: arr(o.tags).filter((t): t is string => typeof t === 'string').map((t) => t.slice(0, 32)).slice(0, 5) }
       : null,
   show_formats: (o) => (o.type === 'formats' ? { kind: 'formats', channelId: isObj(o.channel) && isChannelId(o.channel.channel_id) ? o.channel.channel_id : null } : null),
+  prepare_invitation: (o) =>
+    o.type === 'invitation_form'
+      ? { kind: 'invite', email: typeof o.email === 'string' && o.email ? o.email.slice(0, 254) : null, role: INVITE_ROLES.find((r) => r === o.role) ?? null }
+      : null,
   show_connections: (o) => (o.type === 'connections' ? { kind: 'connections' } : null),
   show_schedule: (o) => (o.type === 'schedule' ? { kind: 'schedule' } : null),
 };

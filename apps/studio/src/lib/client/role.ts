@@ -3,16 +3,21 @@ import { useEffect, useState } from 'react';
 import { WORKSPACES_CHANGED } from '@/components/shell/events';
 import { api } from './api';
 import type { RoleName } from '../roles';
-let cached: Promise<RoleName> | null = null;
-const fetchRole = () => (cached ??= api<{ current: { role: RoleName } }>('/api/workspaces').then((r) => r.current.role));
-/** The signed-in person's role in the current workspace, for hiding what they cannot use (the server still checks every action). */
-export function useRole(): RoleName | null {
-  const [role, setRole] = useState<RoleName | null>(null);
+export interface WorkspaceInfo {
+  role: RoleName;
+  personal: boolean;
+  name: string;
+}
+let cached: Promise<WorkspaceInfo> | null = null;
+const fetchInfo = () => (cached ??= api<{ current: WorkspaceInfo }>('/api/workspaces').then((r) => r.current));
+/** The current workspace and the person's role in it, for hiding what they cannot use (the server still checks every action). */
+export function useWorkspaceInfo(): WorkspaceInfo | null {
+  const [info, setInfo] = useState<WorkspaceInfo | null>(null);
   useEffect(() => {
     let live = true;
     const load = () => {
-      fetchRole()
-        .then((r) => live && setRole(r))
+      fetchInfo()
+        .then((r) => live && setInfo(r))
         .catch(() => {
           cached = null;
         });
@@ -28,5 +33,6 @@ export function useRole(): RoleName | null {
       window.removeEventListener(WORKSPACES_CHANGED, changed);
     };
   }, []);
-  return role;
+  return info;
 }
+export const useRole = (): RoleName | null => useWorkspaceInfo()?.role ?? null;

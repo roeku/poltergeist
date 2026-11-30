@@ -1,5 +1,5 @@
 'use client';
-import { Cable, CalendarClock, Inbox, LayoutTemplate, Library, LifeBuoy, Tv } from 'lucide-react';
+import { Cable, CalendarClock, Inbox, LayoutTemplate, Library, LifeBuoy, Tv, UserPlus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCurrentChannel } from '@/lib/client/chat-channel';
 import { useRole } from '@/lib/client/role';
@@ -11,6 +11,7 @@ import { ConnectResult } from '../connections/ConnectResult';
 import { FormatsView } from '../formats/FormatsView';
 import { LibraryView } from '../library/LibraryView';
 import { ReviewView } from '../review/ReviewView';
+import { InviteCard } from '../workspace/InviteCard';
 import { ScheduleView } from '../schedule/ScheduleView';
 import { CardFrame } from './frame';
 /** The séance's channel (or the named one). An unsorted séance gets the list, so the person can pick a channel. */
@@ -62,6 +63,8 @@ function shape(d: ShowCardData): Shape | null {
       return { label: 'Library', title: 'Library', subtitle: 'Everything uploaded, imported or rendered in this workspace. “Use this” tells the agent which one you mean.', icon: <Library className="size-4" />, body: <LibraryView key={`${d.query}|${d.tags.join(',')}`} initialQuery={d.query ?? ''} initialTags={d.tags} /> };
     case 'formats':
       return { label: 'Formats', title: 'Formats', subtitle: 'A format is a kind of video you make again and again. Owners switch formats on for the channels that use them.', icon: <LayoutTemplate className="size-4" />, body: <FormatsView channelId={d.channelId} /> };
+    case 'invite':
+      return { label: 'Invite someone', title: 'Invite someone', subtitle: 'Filled in for you. Nothing is sent until you press Send invite.', icon: <UserPlus className="size-4" />, body: <InviteCard key={`${d.email}|${d.role}`} email={d.email} role={d.role} /> };
     case 'help':
       return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
     default:
