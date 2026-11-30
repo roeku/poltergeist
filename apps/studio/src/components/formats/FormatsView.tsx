@@ -2,6 +2,7 @@
 import { Lock, LoaderCircle, Plus, Save, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { useChatActions } from '@/components/cards/ChatActions';
 import { Chip } from '@/components/cards/frame';
 import { Panel } from '@/components/page/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError, api } from '@/lib/client/api';
+import { useCurrentChannel } from '@/lib/client/chat-channel';
 import type { Format } from '@/lib/formats';
 import { cn } from '@/lib/utils';
 
@@ -74,7 +76,11 @@ function FormatForm({ initial, busy, onSave, onDelete, submit }: { initial: Draf
   );
 }
 
-function FormatCard({ f, channels, canEdit, onChange, onRemove }: { f: Format; channels: ChannelRef[]; canEdit: boolean; onChange: (f: Format) => void; onRemove: (id: string) => void }) {
+/** The message "Use this format" sends. It names the format, as a person would. */
+export const formatMessage = (name: string): string => `Use the “${name}” format.`;
+export function FormatCard({ f, channels, canEdit, focus, onChange, onRemove }: { f: Format; channels: ChannelRef[]; canEdit: boolean; focus?: string | null; onChange: (f: Format) => void; onRemove: (id: string) => void }) {
+  const { send, busy: chatBusy, readOnly } = useChatActions();
+  const focused = focus ? channels.find((c) => c.id === focus) : undefined;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<void>) => {
@@ -100,11 +106,13 @@ function FormatCard({ f, channels, canEdit, onChange, onRemove }: { f: Format; c
         <Chip>{f.minLengthS}–{f.maxLengthS} s</Chip>
         <Chip>{f.captions ? 'Captions' : 'No captions'}</Chip>
         {f.template === 'split_screen' && <Chip tone="spectre">Split screen</Chip>}
+        {focused && <Chip tone={f.channelIds.includes(focused.id) ? 'ecto' : 'muted'}>{f.channelIds.includes(focused.id) ? `On for ${focused.name}` : `Off for ${focused.name}`}</Chip>}
+        {!readOnly && <Button size="sm" variant="outline" disabled={chatBusy} onClick={() => send(formatMessage(f.name))}>Use this format</Button>}
       </div>
       <fieldset className="space-y-1.5" disabled={!canEdit || busy}>
         <legend className="text-xs tracking-wide text-muted-foreground uppercase">Used by channels</legend>
         {channels.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No channels yet. Add one on the Channels page.</p>
+          <p className="text-sm text-muted-foreground">No channels yet. Create one with /channels.</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {channels.map((c) => (
@@ -134,7 +142,8 @@ function FormatCard({ f, channels, canEdit, onChange, onRemove }: { f: Format; c
   );
 }
 
-export function FormatsView() {
+export function FormatsView({ channelId }: { channelId?: string | null }) {
+  const current = useCurrentChannel();
   const [formats, setFormats] = useState<Format[] | null>(null);
   const [channels, setChannels] = useState<ChannelRef[]>([]);
   const [canEdit, setCanEdit] = useState(false);
@@ -157,7 +166,7 @@ export function FormatsView() {
     <div className="space-y-6">
       <ul className="space-y-4" aria-label="Formats">
         {formats.map((f) => (
-          <FormatCard key={f.id} f={f} channels={channels} canEdit={canEdit} onChange={(n) => setFormats((xs) => xs?.map((x) => (x.id === n.id ? n : x)) ?? xs)} onRemove={(id) => setFormats((xs) => xs?.filter((x) => x.id !== id) ?? xs)} />
+          <FormatCard key={f.id} f={f} channels={channels} canEdit={canEdit} focus={channelId ?? current} onChange={(n) => setFormats((xs) => xs?.map((x) => (x.id === n.id ? n : x)) ?? xs)} onRemove={(id) => setFormats((xs) => xs?.filter((x) => x.id !== id) ?? xs)} />
         ))}
       </ul>
       {canEdit && (

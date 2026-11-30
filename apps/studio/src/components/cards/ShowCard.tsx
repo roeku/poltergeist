@@ -1,5 +1,5 @@
 'use client';
-import { Cable, CalendarClock, Inbox, Library, LifeBuoy, Tv } from 'lucide-react';
+import { Cable, CalendarClock, Inbox, LayoutTemplate, Library, LifeBuoy, Tv } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCurrentChannel } from '@/lib/client/chat-channel';
 import { useRole } from '@/lib/client/role';
@@ -8,6 +8,7 @@ import type { ShowCardData } from '@/lib/show-cards';
 import { ChannelsView } from '../channels/ChannelsView';
 import { ConnectionsPanel } from '../connections/ConnectionsPanel';
 import { ConnectResult } from '../connections/ConnectResult';
+import { FormatsView } from '../formats/FormatsView';
 import { LibraryView } from '../library/LibraryView';
 import { ReviewView } from '../review/ReviewView';
 import { ScheduleView } from '../schedule/ScheduleView';
@@ -59,6 +60,8 @@ function shape(d: ShowCardData): Shape | null {
       return { label: 'Channels', title: 'Channels', subtitle: 'Each channel is a brand or purpose with its own style, accounts and kinds of video.', icon: <Tv className="size-4" />, body: <ChannelsView /> };
     case 'library':
       return { label: 'Library', title: 'Library', subtitle: 'Everything uploaded, imported or rendered in this workspace. “Use this” tells the agent which one you mean.', icon: <Library className="size-4" />, body: <LibraryView key={`${d.query}|${d.tags.join(',')}`} initialQuery={d.query ?? ''} initialTags={d.tags} /> };
+    case 'formats':
+      return { label: 'Formats', title: 'Formats', subtitle: 'A format is a kind of video you make again and again. Owners switch formats on for the channels that use them.', icon: <LayoutTemplate className="size-4" />, body: <FormatsView channelId={d.channelId} /> };
     case 'help':
       return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
     default:

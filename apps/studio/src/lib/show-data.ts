@@ -9,7 +9,7 @@ import { reviewQueue } from './review.ts';
 import { brandForAgent } from './brand.ts';
 import { getChannel, listChannels, type Channel } from './channels.ts';
 import { setupStatus } from './connections-api.ts';
-import { formatsOfChannel } from './formats.ts';
+import { formatsOfChannel, listFormats } from './formats.ts';
 import { listAssets, syncLibrary } from './library.ts';
 import { plannedPosts } from './schedules.ts';
 import { atLeast, type RoleName } from './roles.ts';
@@ -103,11 +103,15 @@ async function channels(s: ShowScope): Promise<ShowResult> {
   return { ok: true, data: { type: 'channel_list', can_act: atLeast(s.role, 'owner'), this_seance: s.channelId, channels: all.map(channelBrief), note: SHOW_NOTE } };
 }
 /** The séance's channel, or one named by id or name in this workspace. A channel of another workspace is never found. */
-async function channel(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+async function findChannel(s: ShowScope, params: URLSearchParams): Promise<{ wanted: string; ch: Channel | null }> {
   const wanted = (params.get('channel') ?? '').trim().slice(0, 60);
   let ch: Channel | null = null;
   if (wanted) ch = (await getChannel(s.workspaceId, wanted)) ?? (await listChannels(s.workspaceId)).find((c) => c.name.toLowerCase() === wanted.toLowerCase()) ?? null;
   else if (s.channelId) ch = await getChannel(s.workspaceId, s.channelId);
+  return { wanted, ch };
+}
+async function channel(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+  const { wanted, ch } = await findChannel(s, params);
   if (!ch) {
     return { ok: true, data: { type: 'no_channel', message: wanted ? `No channel called “${excerpt(wanted, 40)}” in this workspace.` : 'This séance has no channel. It is unsorted.', note: SHOW_NOTE } };
   }
@@ -158,7 +162,34 @@ async function library(s: ShowScope, params: URLSearchParams): Promise<ShowResul
     },
   };
 }
-export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels', 'library'] as const;
+/** The workspace's formats and whether each is on for the séance's channel (or the named one). Instructions are not included: the agent loads a format's skill. */
+async function formats(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+  const { wanted, ch } = await findChannel(s, params);
+  const [all, chans] = await Promise.all([listFormats(s.workspaceId), listChannels(s.workspaceId)]);
+  const names = new Map(chans.map((c) => [c.id, c.name]));
+  return {
+    ok: true,
+    data: {
+      type: 'formats',
+      can_act: atLeast(s.role, 'owner'),
+      channel: ch ? { channel_id: ch.id, name: ch.name } : null,
+      channel_not_found: wanted !== '' && !ch,
+      formats: all.map((f) => ({
+        name: f.name,
+        skill: `format_${f.slug}`,
+        built_in: f.builtin,
+        shape: f.aspect,
+        length_s: [f.minLengthS, f.maxLengthS],
+        captions: f.captions,
+        split_screen: f.template === 'split_screen',
+        on_for_channel: ch ? f.channelIds.includes(ch.id) : null,
+        used_by: f.channelIds.map((id) => names.get(id)).filter((n): n is string => !!n),
+      })),
+      note: SHOW_NOTE,
+    },
+  };
+}
+export const SHOW_KINDS = ['review', 'schedule', 'connections', 'channel', 'channels', 'library', 'formats'] as const;
 export type ShowKindName = (typeof SHOW_KINDS)[number];
 export async function showData(kind: ShowKindName, scope: ShowScope, params: URLSearchParams): Promise<ShowResult> {
   switch (kind) {
@@ -174,5 +205,7 @@ export async function showData(kind: ShowKindName, scope: ShowScope, params: URL
       return channels(scope);
     case 'library':
       return library(scope, params);
+    case 'formats':
+      return formats(scope, params);
   }
 }

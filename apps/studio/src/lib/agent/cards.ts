@@ -119,6 +119,7 @@ const SHOW_CARDS: Record<string, (o: Record<string, unknown>) => ShowCardData | 
     o.type === 'library'
       ? { kind: 'library', query: typeof o.query === 'string' && o.query ? o.query.slice(0, 100) : null, tags: arr(o.tags).filter((t): t is string => typeof t === 'string').map((t) => t.slice(0, 32)).slice(0, 5) }
       : null,
+  show_formats: (o) => (o.type === 'formats' ? { kind: 'formats', channelId: isObj(o.channel) && isChannelId(o.channel.channel_id) ? o.channel.channel_id : null } : null),
   show_connections: (o) => (o.type === 'connections' ? { kind: 'connections' } : null),
   show_schedule: (o) => (o.type === 'schedule' ? { kind: 'schedule' } : null),
 };
