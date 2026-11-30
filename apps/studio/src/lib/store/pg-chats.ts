@@ -37,6 +37,13 @@ export async function listChats(workspaceId: string, limit = 30): Promise<ChatSu
   return rows.map((r) => ({ id: r.id, title: r.title, channelId: r.channelId, updatedAt: r.updatedAt.getTime() }));
 }
 
+/** Whether the chat exists in this workspace, without reading its events. */
+export async function chatInWorkspace(workspaceId: string, id: string): Promise<boolean> {
+  if (!isChatId(id)) return false;
+  const db = await getDb();
+  const rows = await db.select({ id: chat.id }).from(chat).where(and(eq(chat.id, id), eq(chat.workspaceId, workspaceId))).limit(1);
+  return rows.length > 0;
+}
 export async function getChat(workspaceId: string, id: string): Promise<{ id: string; title: string; channelId: string | null; session: unknown; events: unknown[] } | null> {
   if (!isChatId(id)) return null;
   const db = await getDb();

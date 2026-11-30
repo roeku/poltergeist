@@ -83,10 +83,10 @@ afterAll(() => {
   fake?.stop();
   db?.close();
 });
-const req = (path: string, method: string, body?: unknown) =>
+const req = (path: string, method: string, body?: unknown, extra: Record<string, string> = {}) =>
   new Request(`http://127.0.0.1:3000${path}`, {
     method,
-    headers: { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', 'x-poltergeist': '1', 'content-type': 'application/json' },
+    headers: { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', 'x-poltergeist': '1', 'content-type': 'application/json', ...extra },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 const params = (platform: string) => ({ params: Promise.resolve({ platform }) });
@@ -108,5 +108,73 @@ describe('connect and callback routes', () => {
     expect(back.searchParams.get('result')).toBe('connected');
     expect(db.prepare('SELECT COUNT(*) AS n FROM oauth_pending').get()).toEqual({ n: 0 }); // single use
     expect(db.prepare("SELECT external_id, state FROM accounts WHERE platform='youtube'").all()).toEqual([{ external_id: fake.youtubeChannel.id, state: 'connected' }]);
+  });
+});
+
+describe('returning to the séance a sign-in started from', () => {
+  const COOKIE = 'poltergeist_connect_chat';
+  /** Starts a sign-in (optionally from a séance) and returns its state and the cookie the route set. */
+  async function begin(chatId?: string) {
+    const r = await connect.POST(req('/api/connections/youtube/connect', 'POST', chatId ? { chatId } : {}), params('youtube'));
+    expect(r.status).toBe(200);
+    const { authorizeUrl } = (await r.json()) as { authorizeUrl: string };
+    return { state: new URL(authorizeUrl).searchParams.get('state')!, setCookie: r.headers.get('set-cookie') };
+  }
+  const finish = (state: string, cookie?: string, query = '') =>
+    callback.GET(req(`/auth/callback/youtube?code=the-code&state=${encodeURIComponent(state)}${query}`, 'GET', undefined, cookie ? { cookie } : {}), params('youtube'));
+  let mine: string;
+  let theirs: string;
+  beforeAll(async () => {
+    const { createChat } = await import('../src/lib/store/pg-chats.ts');
+    const { getDb } = await import('../src/lib/db/client.ts');
+    const schema = await import('../src/lib/db/schema.ts');
+    const pg = await getDb();
+    await pg.insert(schema.user).values({ id: 'u-other', name: 'O', email: 'o@x.test' }).onConflictDoNothing();
+    await pg.insert(schema.workspace).values({ id: 'wsOther', name: 'Other' }).onConflictDoNothing();
+    mine = await createChat('local', 'local'); // the local viewer's workspace
+    theirs = await createChat('wsOther', 'u-other');
+  });
+  it('remembers the séance in a short, httpOnly, SameSite=Lax cookie that only the callback path receives', async () => {
+    const { setCookie } = await begin(mine);
+    expect(setCookie).toContain(`${COOKIE}=${mine}`);
+    expect(setCookie).toMatch(/HttpOnly/);
+    expect(setCookie).toMatch(/SameSite=Lax/);
+    expect(setCookie).toMatch(/Max-Age=900/);
+    expect(setCookie).toContain('Path=/auth/callback');
+  });
+  it('sends the person back to the séance with the platform that connected', async () => {
+    const { state, setCookie } = await begin(mine);
+    const done = await finish(state, setCookie!.split(';')[0]);
+    expect(done.status).toBe(303);
+    const back = new URL(done.headers.get('location')!);
+    expect(`${back.pathname}${back.search}`).toBe(`/?c=${mine}&connected=youtube`);
+    expect(done.headers.get('set-cookie')).toMatch(/poltergeist_connect_chat=; .*Max-Age=0/); // used once
+  });
+  it('says why when the platform sends the person back with an error', async () => {
+    const { setCookie } = await begin(mine);
+    const done = await callback.GET(req('/auth/callback/youtube?error=access_denied', 'GET', undefined, { cookie: setCookie!.split(';')[0] }), params('youtube'));
+    expect(`${new URL(done.headers.get('location')!).pathname}${new URL(done.headers.get('location')!).search}`).toBe(`/?c=${mine}&connect_error=denied&platform=youtube`);
+  });
+  it('does not set the cookie for a séance of another workspace or for a made-up id', async () => {
+    expect((await begin(theirs)).setCookie).toBeNull();
+    expect((await begin('c_0000000000000000')).setCookie).toBeNull();
+    const bad = await connect.POST(req('/api/connections/youtube/connect', 'POST', { chatId: '../../x' }), params('youtube'));
+    expect(bad.headers.get('set-cookie')).toBeNull();
+  });
+  it('ignores a cookie that names a séance of another workspace, or is not a chat id, and falls back to /connections', async () => {
+    for (const value of [theirs, '../../etc/passwd', 'c_zzzzzzzzzzzzzzzz']) {
+      const { state } = await begin();
+      const done = await finish(state, `${COOKIE}=${encodeURIComponent(value)}`);
+      const back = new URL(done.headers.get('location')!);
+      expect(back.pathname, value).toBe('/connections');
+      expect(back.searchParams.get('result')).toBe('connected');
+      expect(done.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    }
+  });
+  it('without a cookie it is the old /connections redirect', async () => {
+    const { state } = await begin();
+    const done = await finish(state);
+    expect(new URL(done.headers.get('location')!).pathname).toBe('/connections');
+    expect(done.headers.get('set-cookie')).toBeNull();
   });
 });

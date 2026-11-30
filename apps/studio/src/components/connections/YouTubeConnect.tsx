@@ -8,7 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { useChatActions } from '@/components/cards/ChatActions';
 import { ApiError, api } from '@/lib/client/api';
+import { beginConnect } from '@/lib/client/connect';
+import { useConnectCaps } from './caps';
 import type { PlatformSetup } from '@/lib/connections-api';
 import { cn } from '@/lib/utils';
 
@@ -91,6 +94,8 @@ function OwnApp({ s, onChange }: { s: PlatformSetup; onChange: (s: PlatformSetup
 export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetup; demo: boolean; onChange: (s: PlatformSetup) => void; compact?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const { canEdit } = useConnectCaps();
+  const { chatId } = useChatActions();
   const signedIn = s.accounts.some((a) => a.state === 'connected');
   const needsReauth = s.accounts.filter((a) => a.state === 'NEEDS_REAUTH');
   const hasApp = s.app.source !== 'none';
@@ -107,9 +112,7 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
   };
   const signIn = () =>
     act('signin', async () => {
-      const r = await api<{ authorizeUrl: string }>('/api/connections/youtube/connect', { method: 'POST', json: {} });
-      window.location.assign(r.authorizeUrl);
-      await new Promise(() => undefined); // keep the spinner while the browser leaves
+      await beginConnect('youtube', chatId);
     });
   const signOut = (id: string, handle: string | null) =>
     act(`signout:${id}`, async () => {
@@ -152,14 +155,16 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
               <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-medium">{a.handle ?? 'YouTube channel'}</span>
                 {a.state === 'NEEDS_REAUTH' ? <Chip tone="blood">Sign in again</Chip> : a.live ? <Chip tone="ecto"><Radio className="size-3" />Live</Chip> : <Chip tone="candle"><FlaskConical className="size-3" />Simulation</Chip>}
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void signOut(a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'channel'}`}>
+                {canEdit && <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void signOut(a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'channel'}`}>
                   {busy === `signout:${a.id}` ? <LoaderCircle className="animate-spin" /> : <LogOut />}Disconnect
-                </Button>
+                </Button>}
               </li>
             ))}
           </ul>
         )}
-        {!signedIn || needsReauth.length ? (
+        {!canEdit ? (
+          <p className="text-xs text-muted-foreground">Only workspace owners can connect accounts or change these settings.</p>
+        ) : !signedIn || needsReauth.length ? (
           <>
             {needsReauth.length > 0 && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />Google ended a sign-in. Sign in with that channel again to keep posting.</p>}
             <Button size="lg" disabled={!hasApp || busy !== null} onClick={() => void signIn()} className="h-11 gap-2.5 bg-white px-5 text-[#1f1f1f] hover:bg-white/90">
@@ -192,14 +197,14 @@ export function YouTubeConnect({ s, demo, onChange, compact }: { s: PlatformSetu
           </div>
         )}
 
-        <div className="border-t pt-3">
+        {canEdit && <div className="border-t pt-3">
           <button type="button" onClick={() => setAdvanced((v) => !v)} aria-expanded={advanced} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
             <ChevronDown className={cn('size-3.5 transition-transform', advanced && 'rotate-180')} aria-hidden="true" />
             Advanced: use your own Google app
             {s.app.source === 'saved' && <Check className="size-3.5 text-primary" aria-label="in use" />}
           </button>
           {advanced && <div className="mt-3"><OwnApp s={s} onChange={onChange} /></div>}
-        </div>
+        </div>}
       </div>
     </section>
   );

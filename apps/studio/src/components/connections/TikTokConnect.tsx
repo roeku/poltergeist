@@ -7,13 +7,18 @@ import { PlatformMark } from '@/components/cards/platform';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { useChatActions } from '@/components/cards/ChatActions';
 import { ApiError, api } from '@/lib/client/api';
+import { beginConnect } from '@/lib/client/connect';
+import { useConnectCaps } from './caps';
 import type { PlatformSetup } from '@/lib/connections-api';
 import { cn } from '@/lib/utils';
 
 /** Connect TikTok accounts. The TikTok app comes from the server host's environment (sandbox keys until TikTok's audit). */
 export function TikTokConnect({ s, demo, onChange }: { s: PlatformSetup; demo: boolean; onChange: (s: PlatformSetup) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const { canEdit } = useConnectCaps();
+  const { chatId } = useChatActions();
   const connected = s.accounts.some((a) => a.state === 'connected');
   const needsReauth = s.accounts.filter((a) => a.state === 'NEEDS_REAUTH');
   const hasApp = s.app.source !== 'none';
@@ -28,9 +33,7 @@ export function TikTokConnect({ s, demo, onChange }: { s: PlatformSetup; demo: b
   };
   const connect = () =>
     act('connect', async () => {
-      const r = await api<{ authorizeUrl: string }>('/api/connections/tiktok/connect', { method: 'POST', json: {} });
-      window.location.assign(r.authorizeUrl);
-      await new Promise(() => undefined); // keep the spinner while the browser leaves
+      await beginConnect('tiktok', chatId);
     });
   const disconnect = (id: string, handle: string | null) =>
     act(`out:${id}`, async () => {
@@ -71,14 +74,16 @@ export function TikTokConnect({ s, demo, onChange }: { s: PlatformSetup; demo: b
               <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-medium">{a.handle ?? 'TikTok account'}</span>
                 {a.state === 'NEEDS_REAUTH' ? <Chip tone="blood">Connect again</Chip> : a.live ? <Chip tone="ecto"><Radio className="size-3" />Live</Chip> : <Chip tone="candle"><FlaskConical className="size-3" />Simulation</Chip>}
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void disconnect(a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'account'}`}>
+                {canEdit && <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void disconnect(a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'account'}`}>
                   {busy === `out:${a.id}` ? <LoaderCircle className="animate-spin" /> : <LogOut />}Disconnect
-                </Button>
+                </Button>}
               </li>
             ))}
           </ul>
         )}
-        {!connected || needsReauth.length ? (
+        {!canEdit ? (
+          <p className="text-xs text-muted-foreground">Only workspace owners can connect accounts or change these settings.</p>
+        ) : !connected || needsReauth.length ? (
           <>
             {needsReauth.length > 0 && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />TikTok ended a connection. Connect that account again to keep posting.</p>}
             <Button size="lg" disabled={!hasApp || busy !== null} onClick={() => void connect()} className="h-11 gap-2.5 bg-white px-5 text-[#121212] hover:bg-white/90">

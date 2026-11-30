@@ -112,6 +112,7 @@ function seanceReport(report: unknown) {
 /** The card each "show" tool opens. Built from what the tool returned; the card loads its own live data from the Studio's routes. */
 const SHOW_CARDS: Record<string, (o: Record<string, unknown>) => ShowCardData | null> = {
   show_review_queue: (o) => (o.type === 'review_queue' ? { kind: 'review' } : null),
+  show_connections: (o) => (o.type === 'connections' ? { kind: 'connections' } : null),
   show_schedule: (o) => (o.type === 'schedule' ? { kind: 'schedule' } : null),
 };
 /** A stable id per kind and subject, so showing the same card again replaces the earlier one. */

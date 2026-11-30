@@ -7,7 +7,10 @@ import { PlatformMark } from '@/components/cards/platform';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { useChatActions } from '@/components/cards/ChatActions';
 import { ApiError, api } from '@/lib/client/api';
+import { beginConnect } from '@/lib/client/connect';
+import { useConnectCaps } from './caps';
 import type { PlatformSetup } from '@/lib/connections-api';
 
 /**
@@ -16,6 +19,8 @@ import type { PlatformSetup } from '@/lib/connections-api';
  */
 export function MetaConnect({ facebook, instagram, demo, onChange }: { facebook: PlatformSetup; instagram: PlatformSetup; demo: boolean; onChange: (s: PlatformSetup) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const { canEdit } = useConnectCaps();
+  const { chatId } = useChatActions();
   const rows = [
     ...facebook.accounts.map((a) => ({ ...a, platform: 'facebook' as const })),
     ...instagram.accounts.map((a) => ({ ...a, platform: 'instagram' as const })),
@@ -34,9 +39,7 @@ export function MetaConnect({ facebook, instagram, demo, onChange }: { facebook:
   };
   const connect = () =>
     act('connect', async () => {
-      const r = await api<{ authorizeUrl: string }>('/api/connections/facebook/connect', { method: 'POST', json: {} });
-      window.location.assign(r.authorizeUrl);
-      await new Promise(() => undefined); // keep the spinner while the browser leaves
+      await beginConnect('facebook', chatId);
     });
   const refresh = async () => {
     const r = await api<{ platforms: PlatformSetup[] }>('/api/connections');
@@ -77,14 +80,17 @@ export function MetaConnect({ facebook, instagram, demo, onChange }: { facebook:
                 <PlatformMark platform={a.platform} className="size-4 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate font-medium">{a.handle ?? (a.platform === 'instagram' ? 'Instagram account' : 'Facebook Page')}</span>
                 {a.state === 'NEEDS_REAUTH' ? <Chip tone="blood">Connect again</Chip> : a.live ? <Chip tone="ecto"><Radio className="size-3" />Live</Chip> : <Chip tone="candle"><FlaskConical className="size-3" />Simulation</Chip>}
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void disconnect(a.platform, a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'account'}`}>
+                {canEdit && <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void disconnect(a.platform, a.id, a.handle)} className="gap-1.5 text-muted-foreground hover:text-destructive" aria-label={`Disconnect ${a.handle ?? 'account'}`}>
                   {busy === `out:${a.id}` ? <LoaderCircle className="animate-spin" /> : <LogOut />}Disconnect
-                </Button>
+                </Button>}
               </li>
             ))}
           </ul>
         )}
         {needsReauth.length > 0 && <p className="flex items-center gap-1.5 text-sm text-destructive"><TriangleAlert className="size-4" />Meta ended a connection. Sign in again to keep posting.</p>}
+        {!canEdit ? (
+          <p className="text-xs text-muted-foreground">Only workspace owners can connect accounts or change these settings.</p>
+        ) : (
         <div className="flex flex-wrap items-start gap-4 rounded-xl border bg-background/40 p-4">
           {rows.length > 0 && !needsReauth.length ? (
             <>
@@ -104,7 +110,8 @@ export function MetaConnect({ facebook, instagram, demo, onChange }: { facebook:
             {rows.length ? 'Add Pages or accounts' : 'Connect Facebook and Instagram'}
           </Button>
         </div>
-        {!hasApp && (
+        )}
+        {canEdit && !hasApp && (
           <p className="flex items-start gap-1.5 text-xs text-candle">
             <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <span>No Meta app is set up on the server host yet. Set <code className="font-mono">META_APP_ID</code> and <code className="font-mono">META_APP_SECRET</code> there (see <code className="font-mono">docs/platform-setup/meta.md</code>).</span>

@@ -1,5 +1,5 @@
 'use client';
-import { Check, ExternalLink, LoaderCircle, Lock, Pencil, Send, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Check, ExternalLink, LoaderCircle, Lock, Pencil, Plug, Send, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { Ghost } from '@/components/brand/Ghost';
@@ -18,8 +18,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError, api } from '@/lib/client/api';
+import { useConnectedPlatforms } from '@/lib/client/connected';
 import { useDrafts, type Draft, type Post } from '@/lib/client/drafts';
 import { cn } from '@/lib/utils';
+import { useChatActions } from './ChatActions';
 import { CardFrame, Chip, cardAnchor, clipUrl } from './frame';
 import { PLATFORM_NAME, PlatformMark } from './platform';
 import { ScheduleControl } from './ScheduleControl';
@@ -99,6 +101,10 @@ export function DraftCard({ data }: { data: Draft }) {
   const [tiktokBlocker, setTiktokBlocker] = useState<string | null>(null);
   const onTiktokBlocker = useCallback((b: string | null) => setTiktokBlocker(b), []);
   const tk = d.platform === 'tiktok' ? d.tiktok : null;
+  const connected = useConnectedPlatforms();
+  const { show, readOnly } = useChatActions();
+  // No account is connected for this platform (X is not connectable): offer to open the connections card.
+  const needsConnect = connected !== null && show !== undefined && !readOnly && d.platform !== 'x' && d.state !== 'PUBLISHED' && !connected.has(d.platform);
   const run = async (what: 'save' | 'approve' | 'publish', fn: () => Promise<void>) => {
     setWorking(what);
     setError(null);
@@ -177,6 +183,11 @@ export function DraftCard({ data }: { data: Draft }) {
             {waiting && (
               <Button variant="ghost" disabled={working !== null} onClick={startEdit} className="gap-1.5">
                 <Pencil /> Edit
+              </Button>
+            )}
+            {needsConnect && (
+              <Button variant="outline" onClick={() => show?.({ kind: 'connections' })} className="gap-1.5">
+                <Plug /> Connect {name}
               </Button>
             )}
             <span className="flex-1" />

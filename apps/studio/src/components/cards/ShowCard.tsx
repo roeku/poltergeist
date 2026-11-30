@@ -1,9 +1,11 @@
 'use client';
-import { CalendarClock, Inbox, LifeBuoy } from 'lucide-react';
+import { Cable, CalendarClock, Inbox, LifeBuoy } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRole } from '@/lib/client/role';
 import { commandsFor } from '@/lib/client/slash';
 import type { ShowCardData } from '@/lib/show-cards';
+import { ConnectionsPanel } from '../connections/ConnectionsPanel';
+import { ConnectResult } from '../connections/ConnectResult';
 import { ReviewView } from '../review/ReviewView';
 import { ScheduleView } from '../schedule/ScheduleView';
 import { CardFrame } from './frame';
@@ -33,6 +35,10 @@ function shape(d: ShowCardData): Shape | null {
       return { label: 'Review queue', title: 'Waiting for approval', subtitle: 'Oldest first, across channels. Each draft is approved on its own card; nothing is approved in bulk.', icon: <Inbox className="size-4" />, body: <ReviewView /> };
     case 'schedule':
       return { label: 'Schedule', title: 'What goes out when', subtitle: 'Per account, with the last 7 days. Change a time or cancel a post that has not started. A draft edited after it was scheduled is never posted.', icon: <CalendarClock className="size-4" />, body: <ScheduleView /> };
+    case 'connections':
+      return { label: 'Connections', title: 'Where the posts go', subtitle: 'YouTube, TikTok, Instagram and Facebook. Until an account is connected, posts are simulated and the rest of the studio works the same.', icon: <Cable className="size-4" />, body: <ConnectionsPanel /> };
+    case 'connected':
+      return { label: d.outcome === 'connected' ? 'Connected' : 'Sign-in failed', title: d.outcome === 'connected' ? 'Connected' : 'The sign-in did not finish', icon: <Cable className="size-4" />, body: <ConnectResult platform={d.platform} outcome={d.outcome} reason={d.reason} /> };
     case 'help':
       return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
     default:

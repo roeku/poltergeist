@@ -6,6 +6,7 @@
  */
 import { redactString } from '@poltergeist/shared/redact';
 import { reviewQueue } from './review.ts';
+import { setupStatus } from './connections-api.ts';
 import { plannedPosts } from './schedules.ts';
 import { atLeast, type RoleName } from './roles.ts';
 import type { Caller } from './hosted/mcp.ts';
@@ -67,13 +68,40 @@ async function schedule(s: ShowScope): Promise<ShowResult> {
     },
   };
 }
-export const SHOW_KINDS = ['review', 'schedule'] as const;
+/** Which platforms are set up and which accounts are connected. Never the app's client id, secrets, tokens or redirect address. */
+async function connections(s: ShowScope, params: URLSearchParams): Promise<ShowResult> {
+  const r = await setupStatus(s.caller);
+  if (!r.ok) return { ok: false, status: r.status, code: r.code, message: r.message };
+  const focus = ['youtube', 'tiktok', 'instagram', 'facebook', 'x'].find((p) => p === params.get('platform')) ?? null;
+  return {
+    ok: true,
+    data: {
+      type: 'connections',
+      can_act: atLeast(s.role, 'owner'),
+      demo_mode: r.demo,
+      focus,
+      platforms: r.platforms.map((p) => ({
+        platform: p.platform,
+        available: p.available,
+        app_configured: p.app.source !== 'none',
+        sandbox: p.sandbox,
+        live: p.live,
+        simulated: p.simulate || p.forcedSimulation,
+        accounts: p.accounts.map((a) => ({ account_id: a.id, handle: a.handle, state: a.state, live: a.live })),
+      })),
+      note: SHOW_NOTE,
+    },
+  };
+}
+export const SHOW_KINDS = ['review', 'schedule', 'connections'] as const;
 export type ShowKindName = (typeof SHOW_KINDS)[number];
-export async function showData(kind: ShowKindName, scope: ShowScope, _params: URLSearchParams): Promise<ShowResult> {
+export async function showData(kind: ShowKindName, scope: ShowScope, params: URLSearchParams): Promise<ShowResult> {
   switch (kind) {
     case 'review':
       return review(scope);
     case 'schedule':
       return schedule(scope);
+    case 'connections':
+      return connections(scope, params);
   }
 }
