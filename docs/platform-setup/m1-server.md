@@ -150,7 +150,7 @@ node scripts/m1/env-set.mjs POLTERGEIST_KEEP_PUBLISHED_DAYS 14
 `0` turns a cap off (for the three `_CAP_GB` settings). In the chat, ask "how full is my disk?": the agent calls `storage_status` and tells you the numbers.
 
 ## If something is down
-The Studio checks the four servers every 5 minutes. When none of them answers, a red banner "The server host is offline" shows on every page. When they stay down for two checks in a row, everyone listed in `POLTERGEIST_OWNER_EMAILS` gets one email (then a reminder at most every 6 hours, and a message when it is back). This needs these settings on Vercel (Project → Settings → Environment Variables, Production): `RESEND_API_KEY`, `POLTERGEIST_OWNER_EMAILS` (comma separated), `CRON_SECRET` (any random string of 16 or more characters). Without `RESEND_API_KEY` no mail goes out; the banner still works.
+The Studio checks the four servers every 5 minutes. When none of them answers, a red banner "The server host is offline" shows on every page. When they stay down for three checks in a row (15 minutes, so a restart or an update sends nothing), everyone listed in `POLTERGEIST_OWNER_EMAILS` gets one email (then a reminder at most every 6 hours, and a message when it is back). This needs these settings on Vercel (Project → Settings → Environment Variables, Production): `RESEND_API_KEY`, `POLTERGEIST_OWNER_EMAILS` (comma separated), `CRON_SECRET` (any random string of 16 or more characters). Without `RESEND_API_KEY` no mail goes out; the banner still works.
 
 Check in this order, on the M1:
 1. It is on and awake: System Settings → Energy, or `pmset -g | grep sleep` shows `sleep 0`. Fix: `sudo pmset -a sleep 0 disksleep 0`.

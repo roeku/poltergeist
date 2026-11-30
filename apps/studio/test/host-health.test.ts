@@ -14,23 +14,26 @@ const down = [st('media', 'failed', 'not reachable'), st('social', 'failed', 'no
 const up = [st('media', 'up'), st('social', 'up')];
 
 describe('decide', () => {
-  it('waits for two failed checks, alerts once, repeats only after 6 hours, and says when it is back', () => {
+  it('waits for three failed checks (15 minutes, so a restart sends nothing), alerts once, repeats only after 6 hours, and says when it is back', () => {
     let s = h.decide(null, true, at(0));
     expect(s.action).toBe('none');
     s = h.decide(s.next, true, at(5));
+    expect(s.action).toBe('none');
+    s = h.decide(s.next, true, at(10));
     expect(s.action).toBe('alert');
     expect(s.next.downSince).toEqual(at(0));
-    s = h.decide(s.next, true, at(10));
+    s = h.decide(s.next, true, at(15));
     expect(s.action).toBe('none');
-    s = h.decide(s.next, true, at(5 + 6 * 60));
+    s = h.decide(s.next, true, at(10 + 6 * 60));
     expect(s.action).toBe('alert');
     s = h.decide(s.next, false, at(400));
     expect(s.action).toBe('recovered');
     expect(h.decide(s.next, false, at(405)).action).toBe('none');
   });
   it('does not send "back up" for a blip that never alerted', () => {
-    const s = h.decide(null, true, at(0));
-    expect(h.decide(s.next, false, at(5)).action).toBe('none');
+    let s = h.decide(null, true, at(0));
+    s = h.decide(s.next, true, at(5));
+    expect(h.decide(s.next, false, at(10)).action).toBe('none');
   });
 });
 
@@ -44,19 +47,19 @@ describe('runHostCheck', () => {
   it('emails every owner once per outage, and again when it recovers', async () => {
     const sent: { to: string; subject: string; text: string }[] = [];
     expect((await run(down, 0, sent)).emailed).toBe(0);
-    const second = await run(down, 5, sent);
-    expect(second).toMatchObject({ ok: false, action: 'alert', emailed: 2 });
+    expect((await run(down, 5, sent)).emailed).toBe(0);
+    const third = await run(down, 10, sent);
+    expect(third).toMatchObject({ ok: false, action: 'alert', emailed: 2 });
     expect(sent.map((e) => e.to).sort()).toEqual(['a@x.test', 'b@x.test']);
     expect(sent[0]!.text).toContain('media: not reachable');
-    expect((await run(down, 10, sent)).emailed).toBe(0);
-    expect((await run(up, 15, sent)).action).toBe('recovered');
+    expect((await run(down, 15, sent)).emailed).toBe(0);
+    expect((await run(up, 20, sent)).action).toBe('recovered');
     expect(sent.at(-1)!.subject).toContain('back');
     expect(sent).toHaveLength(4);
   });
   it('never puts a secret or token in the mail', async () => {
     const sent: { to: string; subject: string; text: string }[] = [];
-    await run(down, 0, sent);
-    await run(down, 5, sent);
+    for (const m of [0, 5, 10]) await run(down, m, sent);
     expect(sent[0]!.text).not.toMatch(/token|secret|bearer/i);
   });
   it('treats servers without a token as setup problems, not outages', async () => {

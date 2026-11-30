@@ -15,7 +15,8 @@ import { sendEmail, type Email } from './email.ts';
 import { ownerEmails } from './invitations.ts';
 import { serverStatuses, type ServerStatus } from './hosted/status.ts';
 
-export const FAILURES_BEFORE_ALERT = 2;
+/** Three failed checks five minutes apart: a restart or an update on the server host doesn't send mail. */
+export const FAILURES_BEFORE_ALERT = 3;
 export const REALERT_MS = 6 * 3600_000;
 
 export interface AlertState {

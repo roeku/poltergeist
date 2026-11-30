@@ -21,7 +21,8 @@ const run = async () => {
   await n.runNotifications({ callerFor, send: async (e) => void sent.push(e), now: new Date('2026-12-01T10:00:00Z'), studio: 'https://studio.test' });
   return sent;
 };
-const d = (id: string, title = 'A title') => ({ id, platform: 'youtube', title, caption: 'cap' });
+// Made seven hours before the run: old enough to be mailed (the default wait is six hours).
+const d = (id: string, title = 'A title', createdAt = '2026-12-01T03:00:00Z') => ({ id, platform: 'youtube', title, caption: 'cap', created_at: createdAt });
 
 beforeEach(async () => {
   const db = await getDb();
@@ -58,6 +59,14 @@ describe('runNotifications', () => {
     expect(next).toHaveLength(2);
     expect(next[0]!.text).toContain('Third');
     expect(next[0]!.text).not.toContain('First');
+  });
+  it('does not mail a draft that was made minutes ago, and mails it once it has waited six hours', async () => {
+    drafts.wsA = [d('d_0000000009', 'Fresh', '2026-12-01T09:50:00Z')];
+    expect(await run()).toEqual([]);
+    const sent: Email[] = [];
+    await n.runNotifications({ callerFor, send: async (e) => void sent.push(e), now: new Date('2026-12-01T16:00:00Z'), studio: 'https://studio.test' });
+    expect(sent.map((e) => e.to).sort()).toEqual(['own@x.test', 'pub@x.test']);
+    expect(sent[0]!.text).toContain('Fresh');
   });
   it('honours each user opt-out for that kind only', async () => {
     await n.setNotify('pub', 'draft_waiting', false);

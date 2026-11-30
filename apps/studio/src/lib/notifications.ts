@@ -1,6 +1,8 @@
 /**
  * Email notifications (item 13). A Vercel Cron run every 10 minutes looks at each workspace and mails its members:
- * - draft_waiting: new drafts that wait for approval, to members who can approve (publisher, owner).
+ * - draft_waiting: drafts still waiting for approval several hours after they were made (default 6, set with
+ *   POLTERGEIST_NOTIFY_DRAFT_AFTER_HOURS), to members who can approve (publisher, owner). A draft someone is working on
+ *   in a séance is approved or edited long before that, so the person at the keyboard gets no mail about it.
  * - schedule_failed: a scheduled post that failed, to whoever scheduled it and the owners.
  * - account_reconnect: a connected account that needs signing in again, to the owners.
  * Each draft, failure and broken account is mailed once (notification_sent). An account that is fixed and breaks again
@@ -67,6 +69,11 @@ async function claim(workspaceId: string, kind: NotifyKind, refs: string[], now:
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const preview = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}…` : s).replace(/\s+/g, ' ');
 const canApprove = (m: Member) => m.role === 'publisher' || m.role === 'owner';
+/** How long a draft waits before it is worth a mail. */
+export function draftWaitMs(env: NodeJS.ProcessEnv = process.env): number {
+  const h = Number(env.POLTERGEIST_NOTIFY_DRAFT_AFTER_HOURS);
+  return (Number.isFinite(h) && h >= 0 ? h : 6) * 3600_000;
+}
 
 export interface NotifySummary {
   workspaces: number;
@@ -101,12 +108,20 @@ export async function runNotifications(deps: Deps): Promise<NotifySummary> {
     // Drafts waiting for approval.
     const listed = await call.call('social', 'list_drafts', { state: 'PENDING_APPROVAL', limit: 100 });
     if (listed.ok) {
-      const drafts = (Array.isArray(listed.data.drafts) ? listed.data.drafts : []).filter(isObj).filter((d) => typeof d.id === 'string');
+      const waitMs = draftWaitMs();
+      // Only drafts that have waited long enough; younger ones are left unclaimed so a later run can mail them.
+      const drafts = (Array.isArray(listed.data.drafts) ? listed.data.drafts : [])
+        .filter(isObj)
+        .filter((d) => typeof d.id === 'string')
+        .filter((d) => {
+          const made = Date.parse(String(d.created_at ?? ''));
+          return Number.isFinite(made) && now.getTime() - made >= waitMs;
+        });
       const fresh = new Set(await claim(ws.id, 'draft_waiting', drafts.map((d) => String(d.id)), now));
       const news = drafts.filter((d) => fresh.has(String(d.id)));
       if (news.length) {
         const lines = news.map((d) => `- ${String(d.platform)}: ${preview(String(d.title ?? d.caption ?? ''))}`);
-        await mail(await recipients(members, 'draft_waiting', canApprove), `Poltergeist: ${news.length} draft${news.length === 1 ? '' : 's'} waiting for approval in ${ws.name}`, [`${news.length === 1 ? 'A draft waits' : `${news.length} drafts wait`} for your approval in ${ws.name}. Nothing is posted until someone approves it.`, '', ...lines, '', `Review them: ${studio}/review`].join('\n'));
+        await mail(await recipients(members, 'draft_waiting', canApprove), `Poltergeist: ${news.length} draft${news.length === 1 ? '' : 's'} waiting for approval in ${ws.name}`, [`${news.length === 1 ? 'A draft has been waiting' : `${news.length} drafts have been waiting`} for approval in ${ws.name} for a while. Nothing is posted until someone approves it.`, '', ...lines, '', `Review them: ${studio}/review`].join('\n'));
       }
     }
 
