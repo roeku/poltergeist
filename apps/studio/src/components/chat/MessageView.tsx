@@ -12,6 +12,7 @@ import { ChoiceCard } from '../cards/ChoiceCard';
 import { HookCard } from '../cards/HookCard';
 import { PostCard } from '../cards/PostCard';
 import { SeanceCard } from '../cards/SeanceCard';
+import { ShowCard } from '../cards/ShowCard';
 import { ToolSteps, type StepPart, type ToolPart } from './ToolSteps';
 
 type Progress = PoltergeistDataParts['toolProgress'];
@@ -76,6 +77,8 @@ function DataPart({ part, open }: { part: Part; open: boolean }) {
       return <PostCard data={part.data} />;
     case 'data-seanceCard':
       return <SeanceCard data={part.data} />;
+    case 'data-showCard':
+      return <ShowCard data={part.data} />;
     case 'data-serverStatus':
       return <ServerNotice data={part.data} />;
     default:

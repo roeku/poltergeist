@@ -8,13 +8,14 @@ import { repoRoot } from '@/lib/paths';
 import { llmViewOrNull } from '@/lib/services';
 import { getViewer } from '@/lib/viewer';
 import { roleAtLeast } from '@/lib/workspaces';
+import { showFromParams } from '@/lib/show-cards';
 import { createChat, getChat, isChatId, listChats } from '@/lib/store/pg-chats';
 import { uploadMode } from '@/lib/uploads';
 
 // Reads the database and environment on every request. Never prerendered.
 export const dynamic = 'force-dynamic';
 
-type Search = { c?: string; try?: string; code?: string; state?: string; error?: string };
+type Search = Record<string, string | string[] | undefined> & { c?: string; try?: string; code?: string; state?: string; error?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<Search> }) {
   const q = await searchParams;
@@ -59,6 +60,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       uploadMode={uploadMode()}
       userId={viewer.workspace.id}
       channelId={chat?.channelId ?? null}
+      role={viewer.workspace.role}
+      show={showFromParams(q)}
     />
     </>
   );

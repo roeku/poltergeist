@@ -1,5 +1,6 @@
 import { basename, isAbsolute } from 'node:path';
 import type { Caller } from '../hosted/mcp.ts';
+import type { ShowCardData } from '../show-cards.ts';
 import type { PoltergeistDataParts } from '../ui-types.ts';
 
 type Parts = PoltergeistDataParts;
@@ -108,12 +109,24 @@ function seanceReport(report: unknown) {
   };
 }
 
+/** The card each "show" tool opens. Built from what the tool returned; the card loads its own live data from the Studio's routes. */
+const SHOW_CARDS: Record<string, (o: Record<string, unknown>) => ShowCardData | null> = {
+  show_review_queue: (o) => (o.type === 'review_queue' ? { kind: 'review' } : null),
+};
+/** A stable id per kind and subject, so showing the same card again replaces the earlier one. */
+const showId = (c: ShowCardData): string => `show-${c.kind}${'channelId' in c && c.channelId ? `-${c.channelId}` : ''}`;
+export function showCardPart(tool: string, output: Record<string, unknown>): Extract<CardPart, { type: 'data-showCard' }> | null {
+  const data = SHOW_CARDS[tool]?.(output) ?? null;
+  return data ? { type: 'data-showCard', id: showId(data), data } : null;
+}
 /**
  * Maps a finished tool call to the cards the user should see. Cards are built from the tool's real output, never from the model's text.
  * A later card with the same id replaces the earlier one in the chat.
  */
 export async function cardsFor(tool: string, input: unknown, output: unknown, ctx: CardContext): Promise<CardPart[]> {
   if (!isObj(output) || output.type === 'error') return [];
+  const shown = showCardPart(tool, output);
+  if (shown) return [shown];
   if (tool === 'propose_hooks' && output.type === 'hook_candidates') {
     const hooks = arr(output.hooks).filter(isObj);
     if (!hooks.length) return [];

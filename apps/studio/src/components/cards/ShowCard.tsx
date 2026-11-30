@@ -1,0 +1,48 @@
+'use client';
+import { Inbox, LifeBuoy } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useRole } from '@/lib/client/role';
+import { commandsFor } from '@/lib/client/slash';
+import type { ShowCardData } from '@/lib/show-cards';
+import { ReviewView } from '../review/ReviewView';
+import { CardFrame } from './frame';
+function Help() {
+  const role = useRole();
+  return (
+    <ul className="space-y-1.5 text-sm" aria-label="Commands">
+      {commandsFor(role ?? 'viewer').map((c) => (
+        <li key={c.name} className="flex flex-wrap items-baseline gap-x-2">
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">/{c.name}{c.arg ? ` ${c.arg}` : ''}</code>
+          <span className="text-muted-foreground">{c.summary}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+interface Shape {
+  label: string;
+  title: string;
+  subtitle?: string;
+  icon: ReactNode;
+  body: ReactNode;
+}
+function shape(d: ShowCardData): Shape | null {
+  switch (d.kind) {
+    case 'review':
+      return { label: 'Review queue', title: 'Waiting for approval', subtitle: 'Oldest first, across channels. Each draft is approved on its own card; nothing is approved in bulk.', icon: <Inbox className="size-4" />, body: <ReviewView /> };
+    case 'help':
+      return { label: 'Commands', title: 'Commands', subtitle: 'Type / in the message box. These open cards without asking the model.', icon: <LifeBuoy className="size-4" />, body: <Help /> };
+    default:
+      return null;
+  }
+}
+/** The card that stands in for a page: the agent's show tools, the "/" commands and the old page addresses all open it. */
+export function ShowCard({ data }: { data: ShowCardData }) {
+  const s = shape(data);
+  if (!s) return null;
+  return (
+    <CardFrame label={s.label} title={s.title} subtitle={s.subtitle} icon={s.icon} anchor={`card-show-${data.kind}`}>
+      {s.body}
+    </CardFrame>
+  );
+}

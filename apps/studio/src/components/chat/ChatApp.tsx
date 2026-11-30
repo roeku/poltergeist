@@ -19,8 +19,11 @@ import { adaptMessages, sessionGone, useCards, type EveMessageLike } from '@/lib
 import { uploadMessage, uploadVideo } from '@/lib/client/upload';
 import type { UploadMode } from '@/lib/uploads';
 import { toast } from 'sonner';
+import type { RoleName } from '@/lib/roles';
+import type { ShowCardData } from '@/lib/show-cards';
+import type { PoltergeistUIMessage } from '@/lib/ui-types';
 import { ChatActionsContext } from '../cards/ChatActions';
-import { announceChatsChanged, CHAT_CHANNEL_CHANGED } from '../shell/events';
+import { announceChatsChanged, CHAT_CHANNEL_CHANGED, SHOW_CARD } from '../shell/events';
 import { ActionDock } from './ActionDock';
 import { Composer } from './Composer';
 import { EmptyState, type Starter } from './EmptyState';
@@ -93,6 +96,8 @@ export function ChatApp({
   uploadMode,
   userId,
   channelId,
+  role,
+  show,
 }: {
   chatId: string;
   initialEvents: unknown[];
@@ -105,6 +110,10 @@ export function ChatApp({
   userId: string;
   /** The séance's channel; sent with every agent request so the agent reads the right style guide (Req 28.6). */
   channelId: string | null;
+  /** The person's role here; commands and buttons a role cannot use are hidden (the server checks again). */
+  role: RoleName;
+  /** A card to open on arrival (from `?show=` or a sign-in result), without calling the model. */
+  show?: ShowCardData | null;
 }) {
   const [input, setInput] = useState('');
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -112,6 +121,29 @@ export function ChatApp({
   useEffect(() => () => void writer.flush(), [writer]);
   const titled = useRef(initialEvents.length > 0);
   const [uploading, setUploading] = useState<number | null>(null);
+  // Cards the person opened here (the waiting chip, "/" commands, ?show=). They live in this view only: they are not sent to the model
+  // and are not saved in the séance's event log, so a reload shows the conversation without them. Opening one again moves it to the end.
+  const [local, setLocal] = useState<PoltergeistUIMessage[]>([]);
+  const openCard = useCallback((card: ShowCardData) => {
+    const id = `local-${card.kind}${'platform' in card ? `-${card.platform}` : ''}${'channelId' in card && card.channelId ? `-${card.channelId}` : ''}`;
+    const msg = { id, role: 'assistant', parts: [{ type: 'data-showCard', id, data: card }] } as PoltergeistUIMessage;
+    setLocal((xs) => [...xs.filter((x) => x.id !== id), msg]);
+  }, []);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<ShowCardData & { chatId?: string }>).detail;
+      if (d && (!d.chatId || d.chatId === chatId)) openCard(d);
+    };
+    window.addEventListener(SHOW_CARD, on);
+    return () => window.removeEventListener(SHOW_CARD, on);
+  }, [chatId, openCard]);
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!show || arrived.current) return;
+    arrived.current = true;
+    openCard(show);
+    window.history.replaceState(null, '', `/?c=${chatId}`);
+  }, [show, chatId, openCard]);
 
   const channel = useRef(channelId);
   useEffect(() => {
@@ -240,7 +272,7 @@ export function ChatApp({
     sessionStorage.removeItem(pendingKey(chatId));
     send(text);
   }, [chatId, llmReady, initialEvents.length, send]);
-  const actions = useMemo(() => ({ busy: resuming || !llmReady, readOnly: llmBlocked === 'READ_ONLY', send, prefill, setPointing }), [resuming, llmReady, llmBlocked, send, prefill, setPointing]);
+  const actions = useMemo(() => ({ busy: resuming || !llmReady, readOnly: llmBlocked === 'READ_ONLY', send, prefill, setPointing, chatId, show: openCard, channelId: () => channel.current }), [resuming, llmReady, llmBlocked, send, prefill, setPointing, chatId, openCard]);
   const last = messages.at(-1);
 
   return (
@@ -248,7 +280,7 @@ export function ChatApp({
       <ChatActionsContext.Provider value={actions}>
         <MessageScrollerProvider autoScroll defaultScrollPosition="end">
           <section className="flex min-h-0 flex-1 flex-col" aria-label="Conversation">
-            {messages.length === 0 && !resuming ? (
+            {messages.length === 0 && local.length === 0 && !resuming ? (
               <div className="scrollbar-thin flex min-h-0 flex-1 flex-col overflow-y-auto">
                 <EmptyState starters={startersFor(hasSample)} onPick={(s) => (s.send && llmReady ? send(s.text) : prefill(s.text))} />
               </div>
@@ -259,6 +291,11 @@ export function ChatApp({
                     {messages.map((m) => (
                       <MessageScrollerItem key={m.id} messageId={m.id} scrollAnchor={m.role === 'user'}>
                         <MessageView message={m} progress={progress} live={busy && m === last} open={!busy && m === last} />
+                      </MessageScrollerItem>
+                    ))}
+                    {local.map((m) => (
+                      <MessageScrollerItem key={m.id} messageId={m.id}>
+                        <MessageView message={m} progress={progress} live={false} />
                       </MessageScrollerItem>
                     ))}
                     {busy && last?.role === 'user' && (

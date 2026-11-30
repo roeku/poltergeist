@@ -1,6 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PoltergeistDataParts, PoltergeistUIMessage } from '@/lib/ui-types';
+import { DRAFTS_CHANGED } from '@/components/shell/events';
 import { api } from './api';
 
 export type Draft = PoltergeistDataParts['draftCard'];
@@ -54,7 +55,14 @@ export function DraftsProvider({ messages, children }: { messages: PoltergeistUI
     [seen, live],
   );
   const drafts = useMemo(() => [...seen.byId.keys()].map((id) => pick(id)!).filter(Boolean), [seen, pick]);
-  const update = useCallback((d: Draft) => setLive((m) => new Map(m).set(d.draftId, { ...m.get(d.draftId), draft: d })), []);
+  // The "waiting" chip counts drafts outside this store, so tell it when a draft changes state (not on every poll).
+  const lastState = useRef(new Map<string, string>());
+  const update = useCallback((d: Draft) => {
+    const before = lastState.current.get(d.draftId);
+    lastState.current.set(d.draftId, d.state);
+    if (before !== undefined && before !== d.state && typeof window !== 'undefined') window.dispatchEvent(new Event(DRAFTS_CHANGED));
+    setLive((m) => new Map(m).set(d.draftId, { ...m.get(d.draftId), draft: d }));
+  }, []);
   const setPost = useCallback(
     (p: Post) => setLive((m) => {
       const cur = m.get(p.draftId);

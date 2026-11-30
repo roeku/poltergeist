@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import * as z from 'zod/v4';
+import { showCardSchema } from './show-cards.ts';
 
 export const SERVER_STATES = ['connecting', 'up', 'down', 'reconnecting', 'failed'] as const;
 export type ServerState = (typeof SERVER_STATES)[number];
@@ -125,6 +126,7 @@ export const dataSchemas = {
     question: z.string(),
     options: z.array(z.string()),
   }),
+  showCard: showCardSchema,
   serverStatus: z.object({
     server: z.string(),
     state: z.enum(SERVER_STATES),
