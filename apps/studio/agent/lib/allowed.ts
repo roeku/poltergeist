@@ -5,7 +5,7 @@
 import { AGENT_TOOLS, connectionTools, STUDIO_ONLY_TOOLS } from '../../src/lib/router/allowlist.ts';
 
 /** Tools authored in agent/tools/. Keep in step with that folder (the test checks it). */
-export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip', 'find_highlights', 'render_lofi', 'render_explainer', 'create_clip_spec', 'get_clip_spec', 'update_clip_spec', 'undo_clip_spec', 'render_clip_spec', 'open_clip_editor', 'check_caption', 'get_channel', 'offer_choices', 'search_library', 'show_review_queue', 'show_schedule', 'show_connections', 'show_channel', 'list_channels', 'show_library', 'show_formats', 'prepare_invitation'] as const;
+export const AUTHORED_TOOLS = ['propose_hooks', 'transcribe_video', 'analyze_signals', 'render_clip', 'find_highlights', 'render_lofi', 'render_explainer', 'create_story_scene', 'create_clip_spec', 'get_clip_spec', 'update_clip_spec', 'undo_clip_spec', 'render_clip_spec', 'open_clip_editor', 'check_caption', 'get_channel', 'offer_choices', 'search_library', 'show_review_queue', 'show_schedule', 'show_connections', 'show_channel', 'list_channels', 'show_library', 'show_formats', 'prepare_invitation'] as const;
 /** The tools eve gives each memory slot in agent/memory/ (`<slot>__save_memory`, `<slot>__remove_memory`). */
 export const MEMORY_SLOTS = ['preferences'] as const;
 

@@ -9,7 +9,11 @@ dependencies = [
   "av>=16,<19",                  # faster-whisper 1.2.1 breaks on av 19.0.2
   "numpy>=2",
   "opencv-python-headless>=4.13,<5",
+  "story-render",                # illustrated story videos (design 14.17): the Skia scene graph, packs and frame renderer
 ]
+
+[tool.uv.sources]
+story-render = { path = "../story-render" }
 
 [project.scripts]
 mcp-media = "mcp_media.server:main"

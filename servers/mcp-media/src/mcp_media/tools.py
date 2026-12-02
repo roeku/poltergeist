@@ -29,6 +29,7 @@ from mcp_media.models import (
     SignalAnalysis,
     SignalWindow,
     StorageStatus,
+    StoryResult,
     TrackOverview,
     TranscriptInfo,
     TranscriptSegment,
@@ -47,6 +48,7 @@ from mcp_media.render import clip as clipmod
 from mcp_media.render import lofi as lofimod
 from mcp_media.render import proxy as proxymod
 from mcp_media.render import reframe as reframemod
+from mcp_media.render import story as storymod
 from mcp_media.signals import analyze as sig
 from mcp_media.signals import faces as facesmod
 from mcp_media.signals import highlights as hl
@@ -452,6 +454,45 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         user, folder = job_scope()
         return Job(**await m.start(user=user, folder=folder, kind="render", label="rendering", callback_url=callback_url,
                                    runner=lambda p: lofi_core(p, track_video_ids, visual_video_id, titles, crossfade_s, brand)))
+
+    async def story_core(progress: Progress, story: dict, pack: str, audio_id: str | None) -> StoryResult:
+        await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
+
+        def report(fraction: float) -> None:
+            anyio.from_thread.run(progress.report, fraction)
+
+        rec = await run_in_thread(progress, lambda: storymod.render(s, tc, story, pack, audio_id, report))
+        return StoryResult(**{k: rec[k] for k in StoryResult.model_fields if k != "type" and k in rec})
+
+    STORY_DESC = (
+        "Draw an illustrated 9:16 story video (1080x1920) frame by frame from a Story (design 14.17): generic framings, a cast the agent invents, generic prop kinds. "
+        "The Story must already carry narration timing (shots[].start_s/reveal_s, narration_s, from the same cue alignment as render_explainer); this tool only draws it. "
+        "pack picks the look (flat-vector or ink-cel). audio_id (from prepare_audio) is the narration; its length must match the timed story within 1.5 s. "
+        "Returns gaps: shots or cast the renderer could not draw as written, in plain English, so the person can see what changed. Runs as a background task."
+    )
+
+    @server.tool(description=STORY_DESC)
+    async def render_story(
+        story: Annotated[dict, Field(description="A Story (v, title, place, time, cast, shots, narration_s), already timed by narration alignment.")],
+        ctx: Context,
+        pack: Literal["flat-vector", "ink-cel"] = "flat-vector",
+        audio_id: Annotated[str | None, Field(pattern=storymod.AUDIO_ID_RE)] = None,
+    ) -> StoryResult:
+        return await story_core(Progress(ctx, "drawing"), story, pack, audio_id)
+
+    @server.tool(description="Start render_story as a background job (hosted server). Returns a job id at once. Same options as render_story.")
+    async def start_story(
+        story: Annotated[dict, Field(description="A Story (v, title, place, time, cast, shots, narration_s), already timed by narration alignment.")],
+        pack: Literal["flat-vector", "ink-cel"] = "flat-vector",
+        audio_id: Annotated[str | None, Field(pattern=storymod.AUDIO_ID_RE)] = None,
+        callback_url: CallbackUrl = None,
+    ) -> Job:
+        m = jobs.manager()
+        storymod.parse_story(story)  # bad input fails now, not inside the job
+        user, folder = job_scope()
+        return Job(**await m.start(user=user, folder=folder, kind="render", label="drawing", callback_url=callback_url,
+                                   runner=lambda p: story_core(p, story, pack, audio_id)))
+
     @server.tool(description="State, progress and, when done, the result of a background job.")
     def get_job(job_id: Annotated[str, Field(pattern=r"^job_[0-9a-f]{16}$")]) -> Job:
         user, folder = job_scope()

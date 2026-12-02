@@ -39,6 +39,7 @@ export const TOOL_LABELS: Record<string, ToolLabel> = {
   undo_clip_spec: L(PenLine, 'Undoing the last change', 'Undid the last change'),
   render_clip_spec: L(Clapperboard, 'Rendering the clip', 'Rendered the clip'),
   render_lofi: L(Clapperboard, 'Making the long video', 'Made the long video'),
+  create_story_scene: L(Clapperboard, 'Drawing the story', 'Drew the story'),
   render_explainer: L(Clapperboard, 'Making the explainer', 'Made the explainer'),
   find_highlights: L(Radar, 'Looking for the loud, busy moments', 'Found highlight candidates'),
   render_clip: L(Clapperboard, 'Rendering a vertical clip', 'Rendered a clip'),

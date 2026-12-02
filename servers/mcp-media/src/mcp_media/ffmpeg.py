@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from functools import cached_property
@@ -153,6 +154,64 @@ class FfmpegFailed(Exception):
         super().__init__(f"ffmpeg exited with {returncode}")
         self.returncode = returncode
         self.tail = tail
+
+
+def run_ffmpeg_piped(
+    ffmpeg: str,
+    args: list[str],
+    *,
+    frames: Any,
+    frame_bytes: Callable[[Any], bytes],
+    cwd: Path,
+    on_progress: Callable[[float], None] | None = None,
+    total_frames: int | None = None,
+    loglevel: str = "error",
+) -> None:
+    """Blocking: runs ffmpeg with raw frames written to its stdin as they are produced, instead of pre-encoding them to
+    files first. Call this from a worker thread (`run_in_thread`), never from the event loop: writing to a pipe blocks
+    when ffmpeg is still encoding the previous frames, which is the point (it paces the frame generator to ffmpeg's speed
+    instead of buffering the whole clip in memory). `frames` is an iterable (e.g. a generator); `frame_bytes` turns one
+    frame into the raw bytes ffmpeg's `-f rawvideo` input expects, in the pixel format the caller put in `args`.
+
+    `on_progress` is called with 0..1 as frames are written (by count, not by ffmpeg's own `-progress`, since stdin
+    pacing means "frames written" already reflects real progress closely enough for a job's percentage)."""
+    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-v", loglevel, "-y", *args]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=cwd)
+    tail: deque[str] = deque(maxlen=20)
+
+    def drain_stderr() -> None:
+        assert proc.stderr is not None
+        for raw in proc.stderr:
+            line = raw.decode(errors="replace").rstrip("\r\n")
+            if line.strip():
+                tail.append(redact(line))
+
+    err_thread = threading.Thread(target=drain_stderr, daemon=True)
+    err_thread.start()
+    written = 0
+    try:
+        assert proc.stdin is not None
+        for frame in frames:
+            if proc.poll() is not None:
+                break  # ffmpeg exited early (e.g. a bad arg); stop feeding it and report the real error below
+            try:
+                proc.stdin.write(frame_bytes(frame))
+            except BrokenPipeError:
+                break
+            written += 1
+            if on_progress and total_frames:
+                on_progress(min(1.0, written / total_frames))
+        proc.stdin.close()
+        proc.wait(timeout=120)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
+        raise
+    finally:
+        err_thread.join(timeout=5)
+    if proc.returncode != 0:
+        raise FfmpegFailed(proc.returncode or -1, list(tail))
 
 
 async def _lines(stream: anyio.abc.ByteReceiveStream) -> AsyncIterator[str]:

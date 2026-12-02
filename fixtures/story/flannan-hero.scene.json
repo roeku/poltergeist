@@ -1,0 +1,239 @@
+{
+ "v": 1,
+ "title": "Flannan Isles: Checkpoint 0 hero frames",
+ "seed": 1900,
+ "size": [
+  1080,
+  1920
+ ],
+ "shots": [
+  {
+   "id": "wide_ship_at_landing",
+   "sky": {
+    "kind": "night_dusk",
+    "horizon": 0.6,
+    "moon": [
+     250,
+     330
+    ],
+    "stars": 70,
+    "clouds": 4
+   },
+   "back": [],
+   "middle": [
+    {
+     "prop": "rock",
+     "at": [
+      800,
+      1262
+     ],
+     "scale": 0.92,
+     "seed": 11
+    },
+    {
+     "prop": "building",
+     "at": [
+      610,
+      1000
+     ],
+     "scale": 0.78,
+     "seed": 3,
+     "params": {"roof": "pitched", "windows": 2}
+    },
+    {
+     "prop": "tower",
+     "at": [
+      800,
+      1020
+     ],
+     "scale": 0.8,
+     "seed": 4,
+     "params": {"top": "lantern"}
+    },
+    {
+     "prop": "jetty",
+     "at": [
+      430,
+      1262
+     ],
+     "scale": 0.6
+    },
+    {
+     "prop": "pole",
+     "at": [
+      560,
+      1004
+     ],
+     "scale": 0.7
+    },
+    {
+     "prop": "boat",
+     "at": [
+      300,
+      1290
+     ],
+     "scale": 1.1,
+     "seed": 5,
+     "lit": true,
+     "params": {"size": "medium", "masts": 2}
+    }
+   ],
+   "lights": [
+    {
+     "kind": "beam",
+     "at": [
+      800,
+      434
+     ],
+     "radius": 150,
+     "strength": 1.0,
+     "angle_deg": 168
+    },
+    {
+     "kind": "window",
+     "at": [
+      800,
+      434
+     ],
+     "radius": 150,
+     "strength": 1.0
+    },
+    {
+     "kind": "window",
+     "at": [
+      300,
+      1262
+     ],
+     "radius": 110,
+     "strength": 0.8
+    }
+   ],
+   "labels": [
+    {
+     "top": "East landing",
+     "bottom": "No-one waiting",
+     "at": [
+      96,
+      740
+     ],
+     "to": [
+      540,
+      1176
+     ]
+    }
+   ],
+   "caption": {
+    "words": [
+     "The",
+     "relief",
+     "ship"
+    ],
+    "active": 1,
+    "y": 0.8
+   }
+  },
+  {
+   "id": "keeper_on_landing",
+   "sky": {
+    "kind": "night_cliff",
+    "horizon": 0.95,
+    "moon": [
+     880,
+     210
+    ],
+    "stars": 70,
+    "clouds": 2
+   },
+   "place": "land",
+   "back": [
+    {
+     "prop": "cliff",
+     "at": [
+      540,
+      1935
+     ],
+     "scale": 1.0,
+     "seed": 9
+    },
+    {
+     "prop": "tower",
+     "at": [
+      310,
+      520
+     ],
+     "scale": 0.42,
+     "seed": 4,
+     "params": {"top": "lantern"}
+    }
+   ],
+   "middle": [
+    {
+     "prop": "path",
+     "at": [
+      300,
+      940
+     ],
+     "scale": 0.5,
+     "seed": 2,
+     "params": {"flights": 4}
+    },
+    {
+     "prop": "jetty",
+     "at": [
+      540,
+      1960
+     ],
+     "scale": 2.4
+    }
+   ],
+   "foreground": [],
+   "cast": [
+    {
+     "id": "joseph_moore",
+     "head": "long",
+     "build": "thin",
+     "hair": "short",
+     "facial": "walrus",
+     "era": "1900",
+     "costume": "work",
+     "expression": "shock",
+     "pose": "hold_lantern",
+     "at": [
+      500,
+      1215
+     ],
+     "scale": 1.08
+    }
+   ],
+   "lights": [
+    {
+     "kind": "lantern",
+     "at": [
+      838,
+      1213
+     ],
+     "radius": 560,
+     "strength": 1.0
+    },
+    {
+     "kind": "window",
+     "at": [
+      310,
+      262
+     ],
+     "radius": 120,
+     "strength": 0.9
+    }
+   ],
+   "caption": {
+    "words": [
+     "No",
+     "one",
+     "waiting"
+    ],
+    "active": 2,
+    "y": 0.86
+   }
+  }
+ ]
+}

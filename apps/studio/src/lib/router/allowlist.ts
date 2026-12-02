@@ -6,7 +6,7 @@
  * which is never given to the model (Req 10.3, 10.4, 10.12).
  */
 export const AGENT_TOOLS = {
-  media: ['media_health', 'inspect_video', 'transcribe_video', 'get_transcript_segment', 'analyze_signals', 'get_signal_window', 'render_clip', 'find_highlights', 'render_lofi', 'ingest_upload', 'list_imports', 'import_file', 'storage_status'],
+  media: ['media_health', 'inspect_video', 'transcribe_video', 'get_transcript_segment', 'analyze_signals', 'get_signal_window', 'render_clip', 'find_highlights', 'render_lofi', 'render_story', 'ingest_upload', 'list_imports', 'import_file', 'storage_status'],
   social: ['connection_status', 'create_draft', 'update_draft', 'get_draft', 'list_drafts', 'publish_draft'],
   // The render worker has no model tools: the agent's authored job tools call it, and Studio routes read its jobs.
   render: [],
@@ -21,7 +21,7 @@ export const STUDIO_ONLY_TOOLS: ReadonlySet<string> = new Set(['approve_draft', 
  * agent tools that start and wait on jobs. They are deliberately kept from the model. Every tool a server exposes must be in AGENT_TOOLS or here (Req 27.1).
  */
 export const STUDIO_ROUTE_TOOLS = {
-  media: ['get_waveform_peaks', 'extract_frame', 'get_video_info', 'make_proxy', 'prepare_audio', 'suggest_reframe', 'list_library', 'start_transcription', 'start_signal_analysis', 'start_render', 'start_highlights', 'start_lofi', 'adopt_render', 'get_job', 'cancel_job'],
+  media: ['get_waveform_peaks', 'extract_frame', 'get_video_info', 'make_proxy', 'prepare_audio', 'suggest_reframe', 'list_library', 'start_transcription', 'start_signal_analysis', 'start_render', 'start_highlights', 'start_lofi', 'start_story', 'adopt_render', 'get_job', 'cancel_job'],
   social: [],
   analytics: [],
   render: ['start_render', 'start_explainer', 'get_job', 'cancel_job'],
@@ -31,7 +31,7 @@ export const STUDIO_ROUTE_TOOLS = {
  * Agent tools that run too long for one MCP call from the hosted agent (Vercel Functions stop after about 30 minutes and
  * eve does not forward MCP progress). The hosted agent reaches them through job tools instead (design 14.6).
  */
-export const LONG_TOOLS: ReadonlySet<string> = new Set(['transcribe_video', 'analyze_signals', 'render_clip', 'find_highlights', 'render_lofi']);
+export const LONG_TOOLS: ReadonlySet<string> = new Set(['transcribe_video', 'analyze_signals', 'render_clip', 'find_highlights', 'render_lofi', 'render_story']);
 
 /** What the hosted agent's MCP connection to each server allows: the allowlist minus the long tools. */
 export function connectionTools(server: keyof typeof AGENT_TOOLS): string[] {
