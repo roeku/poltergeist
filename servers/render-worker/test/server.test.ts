@@ -13,7 +13,18 @@ const ROOT = resolve(import.meta.dirname, '../../..');
 const ENTRY = resolve(import.meta.dirname, '../src/index.ts');
 const FAKE = resolve(import.meta.dirname, 'fake-hyperframes.mjs');
 const PROXY = 'proxy_' + 'a'.repeat(16);
+const AUDIO = 'audio_' + 'c'.repeat(16);
 const TOKEN = 't'.repeat(40);
+function storyScene(title = 'A scene') {
+  return {
+    v: 1,
+    title,
+    width: 1080,
+    height: 1920,
+    bodyHtml: '<svg id="sky" viewBox="0 0 1080 1920" width="100%" height="100%"><circle id="moon" cx="200" cy="300" r="90" fill="#f1e5b6"/></svg>',
+    script: "var tl = gsap.timeline({ paused: true });\ntl.to('#moon', { duration: 2, x: 40 }, 0);\nwindow.__timelines['story'] = tl;",
+  };
+}
 function spec() {
   const r = newClipSpec({ clipId: 'cs_' + '3'.repeat(16), source: { videoId: 'b'.repeat(16), durationS: 100, width: 1920, height: 1080 }, range: { startS: 10, endS: 14 }, words: [{ text: 'hello', start: 11, end: 12 }] });
   if (!r.ok) throw new Error('spec');
@@ -25,6 +36,8 @@ function dataWithProxy(scope?: string) {
   mkdirSync(join(clips, 'proxies'), { recursive: true });
   writeFileSync(join(clips, 'proxies', `${PROXY}.mp4`), 'proxy');
   writeFileSync(join(clips, 'proxies', `${PROXY}.json`), JSON.stringify({ media_start_s: 1 }));
+  writeFileSync(join(clips, 'proxies', `${AUDIO}.m4a`), 'audio');
+  writeFileSync(join(clips, 'proxies', `${AUDIO}.json`), JSON.stringify({ duration_s: 6 }));
   return { base, clips };
 }
 const text = (r: unknown) => JSON.parse(((r as { content: { text: string }[] }).content[0]!).text);
@@ -33,7 +46,7 @@ describe('over stdio', () => {
     const { base, clips } = dataWithProxy();
     const c = await connect('node', [ENTRY], { POLTERGEIST_DATA_DIR: base, HYPERFRAMES_BIN: FAKE });
     try {
-      expect((await c.client.listTools()).tools.map((t) => t.name).sort()).toEqual(['cancel_job', 'get_job', 'start_explainer', 'start_render']);
+      expect((await c.client.listTools()).tools.map((t) => t.name).sort()).toEqual(['cancel_job', 'get_job', 'start_explainer', 'start_render', 'start_story_scene']);
       const started = text(await c.client.callTool({ name: 'start_render', arguments: { spec: spec(), proxy_id: PROXY } }));
       expect(started).toMatchObject({ type: 'job', state: expect.stringMatching(/queued|running/), kind: 'render' });
       let job = started;
@@ -44,6 +57,51 @@ describe('over stdio', () => {
       expect(job).toMatchObject({ state: 'done', result: { type: 'clip', renderer: 'hyperframes' } });
       expect(existsSync(job.result.path)).toBe(true);
       expect(job.result.path.startsWith(clips)).toBe(true);
+    } finally {
+      await c.close();
+    }
+  }, 30_000);
+  it('renders an agent-authored story scene as a job, timed to the narration', async () => {
+    const { base, clips } = dataWithProxy();
+    const c = await connect('node', [ENTRY], { POLTERGEIST_DATA_DIR: base, HYPERFRAMES_BIN: FAKE });
+    try {
+      const started = text(await c.client.callTool({ name: 'start_story_scene', arguments: { scene: storyScene(), audio_id: AUDIO, words: [{ word: 'The', startS: 0.1 }, { word: 'lamp', startS: 0.4 }] } }));
+      expect(started).toMatchObject({ type: 'job', state: expect.stringMatching(/queued|running/), kind: 'render' });
+      let job = started;
+      for (let i = 0; i < 100 && !['done', 'failed'].includes(job.state); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        job = text(await c.client.callTool({ name: 'get_job', arguments: { job_id: started.job_id } }));
+      }
+      expect(job).toMatchObject({ state: 'done', result: { type: 'clip', video_id: null, renderer: 'hyperframes', width: 1080, height: 1920 } });
+      expect(existsSync(job.result.path)).toBe(true);
+      expect(job.result.path.startsWith(clips)).toBe(true);
+      // the same scene and audio render to the same file (cached), a different title does not
+      const again = text(await c.client.callTool({ name: 'start_story_scene', arguments: { scene: storyScene(), audio_id: AUDIO, words: [{ word: 'The', startS: 0.1 }, { word: 'lamp', startS: 0.4 }] } }));
+      let againJob = again;
+      for (let i = 0; i < 100 && !['done', 'failed'].includes(againJob.state); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        againJob = text(await c.client.callTool({ name: 'get_job', arguments: { job_id: again.job_id } }));
+      }
+      expect(againJob.result.path).toBe(job.result.path);
+      const different = text(await c.client.callTool({ name: 'start_story_scene', arguments: { scene: storyScene('A different scene'), audio_id: AUDIO, words: [] } }));
+      let differentJob = different;
+      for (let i = 0; i < 100 && !['done', 'failed'].includes(differentJob.state); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        differentJob = text(await c.client.callTool({ name: 'get_job', arguments: { job_id: different.job_id } }));
+      }
+      expect(differentJob.result.path).not.toBe(job.result.path);
+    } finally {
+      await c.close();
+    }
+  }, 30_000);
+  it('refuses a scene with disallowed content (an iframe) before starting the job', async () => {
+    const { base } = dataWithProxy();
+    const c = await connect('node', [ENTRY], { POLTERGEIST_DATA_DIR: base, HYPERFRAMES_BIN: FAKE });
+    try {
+      const bad = { ...storyScene(), bodyHtml: '<iframe src="https://evil.test"></iframe>' };
+      const r = (await c.client.callTool({ name: 'start_story_scene', arguments: { scene: bad, audio_id: AUDIO, words: [] } })) as { isError?: boolean; structuredContent?: { error: { code: string } } };
+      expect(r.isError).toBe(true);
+      expect(r.structuredContent?.error.code).toBe('INVALID_INPUT');
     } finally {
       await c.close();
     }

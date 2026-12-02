@@ -11,6 +11,7 @@ import { dirname, join, sep } from 'node:path';
 import { checkSpec, clipSpecSchema, type ClipSpec } from '@poltergeist/clip-spec';
 import { checkExplainer, EXPLAINER_LOOK_VERSION, EXPLAINER_SIZES, toExplainerComposition, type ExplainerSpec } from '@poltergeist/clip-spec/explainer';
 import { toComposition, toSrt, type ComposeBrand } from '@poltergeist/clip-spec/compose';
+import { checkStoryScene, toStoryComposition, type StorySceneInput, type StorySceneWord } from '@poltergeist/clip-spec/story-scene';
 import { ToolError } from '@poltergeist/shared';
 import type { Reporter } from './jobs.ts';
 export const PROXY_ID_RE = /^proxy_[0-9a-f]{16}$/;
@@ -315,6 +316,66 @@ export async function renderExplainer(cfg: RenderConfig, input: ExplainerInput, 
       type: 'explainer', explainer_id: explainerId, title: spec.title, path: final, duration_s: Math.round(durationS * 1000) / 1000, size_bytes: statSync(final).size,
       width: size.width, height: size.height, scenes: spec.scenes.length, narrated: audio !== null, quality: input.quality, renderer: 'hyperframes',
       notes: [`Rendered with HyperFrames from ${spec.scenes.length} scenes${audio ? ', timed to the narration' : ''}.`],
+    };
+    writeFileSync(metaPath, JSON.stringify(result), { mode: 0o600 });
+    rep.progress(1, 'Done');
+    return { ...result, cached: false };
+  } finally {
+    rmSync(tmpOut, { force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+export interface StorySceneRenderInput {
+  jobId: string;
+  scene: unknown;
+  audioId: string;
+  words: StorySceneWord[];
+  quality: 'draft' | 'standard';
+}
+/**
+ * Everything that can be refused without rendering: the scene (structural checks only, see `story-scene.ts`'s module
+ * docstring for why that is enough) and the narration audio, which must exist (unlike Explainer, a story scene is
+ * always narrated: ElevenLabs is this format's narration, not an optional extra).
+ */
+export function validateStoryScene(clipsDir: string, sceneIn: unknown, audioId: string): { scene: StorySceneInput; audio: { file: string; durationS: number } } {
+  const checked = checkStoryScene(sceneIn);
+  if (!checked.ok) throw new ToolError('INVALID_INPUT', 'This story scene does not pass its checks', { fields: checked.problems });
+  const audio = resolveAudio(clipsDir, audioId);
+  return { scene: checked.scene, audio };
+}
+/** Renders an agent-authored story scene (design 14.17), with the narration as its sound, to `story_<id>.mp4`. */
+export async function renderStoryScene(cfg: RenderConfig, input: StorySceneRenderInput, rep: Reporter, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const { scene, audio } = validateStoryScene(cfg.clipsDir, input.scene, input.audioId);
+  const id = createHash('sha256').update(JSON.stringify({ v: RENDER_VERSION, kind: 'story_scene', scene, audio: input.audioId, words: input.words, quality: input.quality })).digest('hex').slice(0, 16);
+  const storyId = `story_${id}`;
+  const final = join(cfg.clipsDir, `${storyId}.mp4`);
+  const metaPath = join(cfg.clipsDir, `${storyId}.json`);
+  if (existsSync(final) && existsSync(metaPath) && statSync(final).size > 0) return { ...(JSON.parse(readFileSync(metaPath, 'utf8')) as object), cached: true };
+  const work = join(cfg.workDir, input.jobId);
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(work, { recursive: true, mode: 0o700 });
+  const tmpOut = join(cfg.clipsDir, `${storyId}.tmp.mp4`);
+  try {
+    rep.progress(0.02, 'Preparing the project');
+    const comp = toStoryComposition(scene, { gsap: 'gsap.min.js', narration: 'narration.m4a', narrationDurationS: audio.durationS, words: input.words });
+    writeFileSync(join(work, 'index.html'), comp.files['index.html']!, { mode: 0o600 });
+    copyFileSync(cfg.gsapFile, join(work, 'gsap.min.js'));
+    try {
+      linkSync(audio.file, join(work, 'narration.m4a'));
+    } catch {
+      copyFileSync(audio.file, join(work, 'narration.m4a'));
+    }
+    await hyperframesRender(cfg, work, 30, input.quality, 'story scene', rep, signal);
+    mkdirSync(cfg.clipsDir, { recursive: true });
+    renameSync(join(work, 'out.mp4'), tmpOut);
+    renameSync(tmpOut, final);
+    const result = {
+      type: 'clip', clip_id: storyId, video_id: null, transcript_id: null, title: scene.title, path: final, srt_path: null,
+      duration_s: Math.round(comp.durationS * 1000) / 1000, size_bytes: statSync(final).size, width: scene.width, height: scene.height,
+      start_s: 0, end_s: Math.round(comp.durationS * 1000) / 1000, reframe_requested: 'none', reframe_used: 'none', caption_cues: 0,
+      profile: 'default', quality: input.quality, renderer: 'hyperframes', layout: 'single', second_video_id: null, volume: 1, second_volume: null, split: null,
+      notes: ['Rendered with HyperFrames from an agent-authored composition, timed to the narration.'],
     };
     writeFileSync(metaPath, JSON.stringify(result), { mode: 0o600 });
     rep.progress(1, 'Done');

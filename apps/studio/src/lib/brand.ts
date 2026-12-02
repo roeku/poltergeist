@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
-import { brandKitSchema, DEFAULT_BRAND_KIT, describeKit, explainerLook, toMediaBrand, type BrandKit, type MediaBrand } from '@poltergeist/clip-spec/brand';
+import { brandKitSchema, DEFAULT_BRAND_KIT, describeKit, explainerLook, narrationVoiceFor, toMediaBrand, type BrandKit, type MediaBrand } from '@poltergeist/clip-spec/brand';
 import { getDb } from './db/client.ts';
 import { asset, brandFile, brandKit, type BrandFileKind } from './db/schema.ts';
 import { getChannel } from './channels.ts';
@@ -165,6 +165,11 @@ export async function explainerLookFor(workspaceId: string, channelId: string) {
   const db = await getDb();
   const [saved] = await db.select({ c: brandKit.channelId }).from(brandKit).where(and(eq(brandKit.channelId, channelId), eq(brandKit.workspaceId, workspaceId))).limit(1);
   return saved ? explainerLook(await getKit(workspaceId, channelId)) : null;
+}
+/** This channel's ElevenLabs voice id for narrated story videos (design 14.17). Null when the channel has no kit, or
+ * the kit has no voice set yet: the agent's workflow step reports that as a gap instead of guessing a voice. */
+export async function narrationVoiceForChannel(workspaceId: string, channelId: string): Promise<string | null> {
+  return narrationVoiceFor(await getKit(workspaceId, channelId));
 }
 /** What `get_channel` shows the model (Req 28.6): settings and names, no storage references. */
 export async function brandForAgent(workspaceId: string, channelId: string) {

@@ -10,6 +10,7 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import BaseModel, ConfigDict, Field
 
+from mcp_media import elevenlabs as el
 from mcp_media import extras, housekeeping, imports, ingest, jobs, library, transcribe
 from mcp_media.cache import canonical_hash, read_json
 from mcp_media.errors import MediaError
@@ -17,6 +18,7 @@ from mcp_media.models import (
     ClipResult,
     FfmpegHealth,
     Frame,
+    GeneratedNarration,
     Highlights,
     ImportList,
     Job,
@@ -378,6 +380,22 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
         source = deps.registry.get(valid_video_id(video_id))
         await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
         return PreparedAudio(**{k: v for k, v in (await proxymod.prepare_audio(s, tc, source)).items() if k in PreparedAudio.model_fields})
+
+    @server.tool(
+        description=(
+            "Speak narration text with ElevenLabs and turn it into AAC in the clips folder, with one start time per spoken word, for a HyperFrames composition timed to it (design 14.17). "
+            "Internal: not in AUTHORED_TOOLS, so the model never calls this directly. The agent's workflow step resolves api_key from the Studio's own encrypted settings and voice_id from the channel's brand kit, then calls this tool itself; the model writes narration text, never the key."
+        )
+    )
+    async def generate_narration(
+        text: Annotated[str, Field(min_length=1, max_length=el.MAX_TEXT_CHARS)],
+        voice_id: Annotated[str, Field(pattern=el.VOICE_ID_RE.pattern)],
+        api_key: Annotated[str, Field(min_length=1, max_length=200)],
+        model_id: Annotated[str, Field(max_length=60)] = "eleven_multilingual_v2",
+    ) -> GeneratedNarration:
+        await anyio.to_thread.run_sync(housekeeping.make_room, s, "clips", 0)
+        rec = await anyio.to_thread.run_sync(lambda: el.generate(s, tc, api_key, text, voice_id, model_id))
+        return GeneratedNarration(**{k: v for k, v in rec.items() if k in GeneratedNarration.model_fields})
     @server.tool(description="Suggest 9:16 crop keyframes for a range from the face track (smoothed like a camera operator would). Falls back to a centre crop when there is no usable face. For the reframe editor.")
     async def suggest_reframe(
         video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],

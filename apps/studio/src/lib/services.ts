@@ -1,3 +1,4 @@
+import { ElevenLabsService } from './agent/elevenlabs-settings.ts';
 import { LlmService, type LlmPublicView } from './agent/llm.ts';
 import { PROVIDER_INFO, PROVIDERS } from './agent/providers.ts';
 import { authConfigured } from './auth.ts';
@@ -37,4 +38,9 @@ export async function llmViewOrNull(viewer: Pick<Viewer, 'id' | 'mode'>): Promis
     if (isNamed(e, 'SecretKeyMissing')) return null;
     throw e;
   }
+}
+
+/** One viewer's ElevenLabs settings, stored encrypted in Postgres (design 14.17). */
+export function elevenLabsFor(viewer: Pick<Viewer, 'id'>): ElevenLabsService {
+  return new ElevenLabsService(new UserSettings(viewer.id, process.env));
 }

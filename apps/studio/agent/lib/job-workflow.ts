@@ -7,7 +7,7 @@
  * task reaches `pollJobStep` in time to cancel the job on the server.
  */
 import { sleep } from 'eve/workflow';
-import { adoptExplainerStep, brandStep, pollJobStep, prepareExplainerStep, prepareSpecRenderStep, startJobStep, type ExplainerInput, type JobServerId, type JobState } from './job-steps.ts';
+import { adoptExplainerStep, brandStep, pollJobStep, prepareExplainerStep, prepareSpecRenderStep, prepareStorySceneStep, startJobStep, type ExplainerInput, type JobServerId, type JobState, type StorySceneJobInput } from './job-steps.ts';
 import { currentChannel, currentUser, currentWorkspace } from './user.ts';
 
 const START_TOOL: Record<string, string> = {
@@ -42,7 +42,7 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
   const scope = { workspace: currentWorkspace(ctx), user: currentUser(ctx) };
   let tool = START_TOOL[ctx.toolName];
   let server: JobServerId = 'media';
-  if (!tool && ctx.toolName !== 'render_clip_spec' && ctx.toolName !== 'render_explainer') return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
+  if (!tool && ctx.toolName !== 'render_clip_spec' && ctx.toolName !== 'render_explainer' && ctx.toolName !== 'render_story_scene') return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
 
   let args = input;
   let brandNote: string | null = null;
@@ -66,6 +66,14 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
     args = prepared.args;
     prepNotes = prepared.notes;
     explainerTitle = (prepared.args.spec as { title?: string }).title ?? null;
+  }
+  if (ctx.toolName === 'render_story_scene') {
+    const prepared = await prepareStorySceneStep(input as unknown as StorySceneJobInput);
+    if (!prepared.ok) return { type: 'error', error: prepared.error };
+    server = prepared.server;
+    tool = 'start_story_scene';
+    args = prepared.args;
+    prepNotes = prepared.notes;
   }
   if (ctx.toolName === 'render_clip' || ctx.toolName === 'render_lofi') {
     // `brand` in the model's input is only a choice ('channel' or 'none'); the kit itself always comes from the Studio.

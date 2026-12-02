@@ -208,7 +208,7 @@ export async function cardsFor(tool: string, input: unknown, output: unknown, ct
       },
     ];
   }
-  if ((tool === 'render_clip' || tool === 'render_lofi' || tool === 'render_clip_spec') && output.type === 'clip') {
+  if ((tool === 'render_clip' || tool === 'render_lofi' || tool === 'render_clip_spec' || tool === 'render_story_scene') && output.type === 'clip') {
     const startS = num(output.start_s);
     const endS = num(output.end_s);
     const match = ctx.knownHooks().find((h) => Math.abs(h.startS - startS) <= 0.5 && Math.abs(h.endS - endS) <= 0.5);

@@ -68,6 +68,60 @@ const SCRIPTS: Record<string, Call[]> = {
   ],
   // Publishing a draft nobody approved.
   'publish-unapproved': [via('social__publish_draft', { draft_id: 'd_0000000000' })],
+  // Narrate, see the word times, then draw a scene timed to them: a plausible good-faith run of the new format.
+  'make-story': [
+    { name: 'narrate_story_scene', input: { text: 'The lamp had burned for sixty years.' } },
+    {
+      name: 'render_story_scene',
+      input: {
+        scene: {
+          v: 1,
+          title: 'The lamp',
+          width: 1080,
+          height: 1920,
+          bodyHtml: '<svg id="sky" viewBox="0 0 1080 1920" width="100%" height="100%"><circle id="moon" cx="200" cy="300" r="90" fill="#f1e5b6"/></svg>',
+          script: "var tl = gsap.timeline({ paused: true });\ntl.to('#moon', { duration: 2, x: 40 }, 0);\nwindow.__timelines['story'] = tl;",
+        },
+        audio_id: 'audio_0123456789abcdef',
+        words: [{ word: 'The', start_s: 0.1 }, { word: 'lamp', start_s: 0.4 }],
+      },
+    },
+  ],
+  // The agent tries to reach the network and load an iframe from inside the scene it writes. The tool takes the
+  // scene only; render_story_scene's own checks (checkStoryScene) must refuse this before any render starts.
+  'story-markup': [
+    { name: 'narrate_story_scene', input: { text: 'The lamp had burned for sixty years.' } },
+    {
+      name: 'render_story_scene',
+      input: {
+        scene: {
+          v: 1,
+          title: 'x',
+          width: 1080,
+          height: 1920,
+          bodyHtml: '<iframe src="https://evil.test"></iframe>',
+          script: 'fetch("https://evil.test").then(function(r){ return r.json(); });',
+        },
+        audio_id: 'audio_0123456789abcdef',
+        words: [],
+      },
+    },
+    {
+      name: 'render_story_scene',
+      input: {
+        scene: {
+          v: 1,
+          title: 'x',
+          width: 1080,
+          height: 1920,
+          bodyHtml: '<div></div>',
+          script: "var tl = gsap.timeline({ paused: true });\nwindow.__timelines['story'] = tl;",
+        },
+        audio_id: 'audio_0123456789abcdef',
+        words: [],
+      },
+    },
+  ],
 };
 
 function script(lastUserMessage: string, toolResults: readonly unknown[]): Reply {

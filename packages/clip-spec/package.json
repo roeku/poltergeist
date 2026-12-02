@@ -10,7 +10,7 @@
     "./brand": "./src/brand.ts",
     "./explainer": "./src/explainer.ts",
     "./narration": "./src/narration.ts",
-    "./story": "./src/story.ts",
+    "./story-scene": "./src/story-scene.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {

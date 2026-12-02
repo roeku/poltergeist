@@ -199,6 +199,20 @@ class LofiResult(ClipResult):
     tracks: list[LofiTrack]
     tracklist: str
     tracklist_file: str
+class NarrationWord(Out):
+    word: str
+    start_s: float
+class GeneratedNarration(Out):
+    """A narration ElevenLabs spoke (design 14.17): AAC audio in the proxies folder, one start time per word, for an
+    agent-authored story composition timed to it. `audio_id` works with anything that takes a prepared narration."""
+    type: Literal["generated_narration"] = "generated_narration"
+    audio_id: str
+    duration_s: float
+    size_bytes: int
+    voice_id: str
+    model_id: str
+    words: list[NarrationWord]
+    cached: bool
 class HighlightItem(Out):
     rank: int
     start_s: float

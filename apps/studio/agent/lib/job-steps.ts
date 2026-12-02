@@ -172,3 +172,23 @@ export async function adoptExplainerStep(scope: JobScope, explainerId: string, t
   const r = await callTool('media', scope.workspace, 'adopt_render', { explainer_id: explainerId, ...(title ? { title } : {}) });
   return r.ok ? { ok: true, video: r.data as Record<string, unknown> } : { ok: false, error: r.error };
 }
+
+export interface StorySceneJobInput {
+  scene: unknown;
+  audio_id: string;
+  words: { word: string; start_s: number }[];
+  quality: 'draft' | 'standard';
+}
+/** `render_story_scene`'s prep: just checks the render worker is on, since the scene (structural checks) and the audio
+ * (existence, length) are both checked again by `start_story_scene` itself before any render runs. */
+export async function prepareStorySceneStep(input: StorySceneJobInput): Promise<Prepared> {
+  'use step';
+  if (!renderWorkerEnabled()) return { ok: false, error: { code: 'DEPENDENCY_MISSING', message: 'HyperFrames rendering is not switched on for this Studio yet.' } };
+  return {
+    ok: true,
+    server: 'render',
+    args: { scene: input.scene, audio_id: input.audio_id, words: input.words.map((w) => ({ word: w.word, startS: w.start_s })), quality: input.quality },
+    notes: [],
+  };
+}
+

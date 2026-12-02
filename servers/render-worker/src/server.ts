@@ -3,7 +3,7 @@ import * as z from 'zod/v4';
 import { SAFE_FONTS } from '@poltergeist/clip-spec/brand';
 import { defineTool } from '@poltergeist/shared';
 import { JOB_ID_RE, type JobManager } from './jobs.ts';
-import { AUDIO_ID_RE, defaultConfig, renderExplainer, renderSpec, validateExplainer, validateRender, PROXY_ID_RE, type RenderConfig } from './render.ts';
+import { AUDIO_ID_RE, defaultConfig, renderExplainer, renderSpec, renderStoryScene, validateExplainer, validateRender, validateStoryScene, PROXY_ID_RE, type RenderConfig } from './render.ts';
 import { join } from 'node:path';
 export interface WorkerContext {
   /** The workspace this request is for. From the service headers in HTTP mode, `local` over stdio. */
@@ -79,6 +79,36 @@ export function createRenderServer(ctx: WorkerContext): McpServer {
         kind: 'render',
         ...(a.callback_url !== undefined ? { callbackUrl: a.callback_url } : {}),
         run: (rep, signal) => renderExplainer(cfg, { jobId: `x_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, spec: a.spec, ...(a.audio_id ? { audioId: a.audio_id } : {}), quality: a.quality }, rep, signal),
+      });
+      return started as never;
+    },
+  );
+  defineTool(
+    server,
+    'start_story_scene',
+    {
+      description:
+        'Render an agent-authored story scene (design 14.17, SVG/canvas/Three.js/GSAP) with HyperFrames as a background job, to a 9:16 video with the narration as its sound. Returns a job id at once. audio_id and words come from the media server\'s generate_narration for the same text this scene\'s script was written against.',
+      input: z
+        .object({
+          scene: z.record(z.string(), z.unknown()),
+          audio_id: z.string().regex(AUDIO_ID_RE),
+          words: z.array(z.object({ word: z.string(), startS: z.number() })).max(2000),
+          quality: z.enum(['draft', 'standard']).default('standard'),
+          callback_url: callbackUrl,
+        })
+        .strict(),
+      output: job,
+    },
+    async (a) => {
+      const cfg = (ctx.config ?? ((c, w) => defaultConfig(ctx.env, c, w)))(clipsDir, workDir);
+      validateStoryScene(clipsDir, a.scene, a.audio_id); // bad input is refused now, not inside the job
+      const started = ctx.jobs.start({
+        scope: ctx.scope,
+        folder,
+        kind: 'render',
+        ...(a.callback_url !== undefined ? { callbackUrl: a.callback_url } : {}),
+        run: (rep, signal) => renderStoryScene(cfg, { jobId: `y_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, scene: a.scene, audioId: a.audio_id, words: a.words, quality: a.quality }, rep, signal),
       });
       return started as never;
     },
