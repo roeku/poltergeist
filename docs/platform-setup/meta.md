@@ -86,8 +86,8 @@ On the Studio: open a séance at https://poltergeist.mainichi.digital and type `
 ## 6. Business Verification
 Needed before Meta gives your app Advanced Access (to serve people who are not on the app roles list).
 1. https://business.facebook.com → **Business settings** (gear icon) → **Security Center** → **Start verification** (or **Business info → Start verification**).
-2. Legal business name: `Mainichi Digital (Furkan Donmez)`. Address: your registered address in Limburg, Belgium. Country: `Belgium`. Phone: your business phone. Website: `https://poltergeist.mainichi.digital`. Email on that domain: `admin@mainichi.digital`.
-3. Document: a document that shows the business name and address, for example the KBO/BCE (Crossroads Bank for Enterprises) extract or a recent utility or bank statement in that name. For a sole trader (eenmanszaak) the KBO extract with your name is the usual one.
+2. Legal business name and registered address, exactly as on your registration document. Country and phone: the business's own. Website: `https://poltergeist.mainichi.digital`. Email on that domain: `admin@mainichi.digital`.
+3. Document: a document that shows the business name and address, for example an extract from your national business register, or a recent utility or bank statement in that name.
 4. Meta asks you to confirm the business by a code sent to an email at your domain (`admin@mainichi.digital`), by phone, or by a domain verification. If asked to verify the domain, go to **Business settings → Brand safety → Domains → Add**, enter `mainichi.digital`, and add the DNS TXT record Meta shows at your DNS host (or upload the HTML file it offers).
 5. Verification can take from a few days to a few weeks. You can submit App Review in parallel, but Advanced Access is granted only after both are done.
 

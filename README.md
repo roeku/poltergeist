@@ -65,7 +65,7 @@ The sidebar holds the séances and an account menu (Settings, Workspace & team, 
 | `POLTERGEIST_AGENT_TOKEN`, `POLTERGEIST_STUDIO_TOKEN` | servers, Studio | Service tokens for the agent role and the studio role. Generated. |
 | `POLTERGEIST_INTERNAL_TOKEN` | Studio | The agent's token for `/api/internal/*`. Generated. |
 | `POLTERGEIST_CALLBACK_KEY` | media server, Studio | Signs job progress callbacks. Generated. |
-| `POLTERGEIST_SERVER_ORIGIN` | Studio | Where the servers are, for example `https://m1-server.taile17a6e.ts.net:8443`. |
+| `POLTERGEIST_SERVER_ORIGIN` | Studio | Where the servers are, for example `https://<machine>.<tailnet>.ts.net:8443`. |
 | `POLTERGEIST_PUBLIC_ORIGIN`, `BETTER_AUTH_URL` | Studio | The Studio's address, `https://poltergeist.mainichi.digital`. |
 | `BETTER_AUTH_SECRET`, `DATABASE_URL` | Studio | Sign-in secret and the Neon connection string. Without `DATABASE_URL` an embedded Postgres (PGlite) under `data/` is used. |
 | `BLOB_READ_WRITE_TOKEN`, `POLTERGEIST_BLOB_HOST` | Studio, media server | The private upload store and the only host uploads may come from. |

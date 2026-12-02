@@ -16,3 +16,6 @@ e2e/.results/
 .vercel
 .env*
 !.env.example
+
+# Private operator notes: never committed
+docs/handoff/
