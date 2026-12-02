@@ -199,16 +199,6 @@ class LofiResult(ClipResult):
     tracks: list[LofiTrack]
     tracklist: str
     tracklist_file: str
-class StoryGap(Out):
-    shot: str
-    reason: str
-class StoryResult(ClipResult):
-    """An illustrated story video (design 14.17): drawn frame by frame from a `Story`, not a source video. `video_id` is
-    always `None` here; `gaps` is what the agent could not draw, in plain English, for the person to see."""
-    kind: Literal["story"] = "story"
-    video_id: None = None
-    pack: Literal["flat-vector", "ink-cel"]
-    gaps: list[StoryGap]
 class HighlightItem(Out):
     rank: int
     start_s: float

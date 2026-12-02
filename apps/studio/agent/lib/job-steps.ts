@@ -9,7 +9,6 @@ import { specCall } from './clip-spec.ts';
 import { clipSpecSchema } from '@poltergeist/clip-spec';
 import { explainerSchema, luminance, type ExplainerSpec } from '@poltergeist/clip-spec/explainer';
 import { alignExplainer, type NarrationWord } from '@poltergeist/clip-spec/narration';
-import { alignStory } from '@poltergeist/clip-spec/story';
 
 export interface JobState {
   job_id: string;
@@ -166,31 +165,6 @@ export async function prepareExplainerStep(scope: JobScope, input: ExplainerInpu
   if (!audioId) return { ok: false, error: { code: 'INTERNAL_ERROR', message: 'The narration audio was not prepared.' } };
   notes.push(`${aligned.spec.scenes.length} scenes, each starting on the word that introduces it.`);
   return { ok: true, server: 'render', args: { spec: aligned.spec, audio_id: audioId, quality: input.quality }, notes };
-}
-export interface StoryJobInput {
-  video_id: string;
-  transcript_id: string;
-  story: unknown;
-  pack: 'flat-vector' | 'ink-cel';
-}
-/**
- * Everything a story render needs: the narration's word timings (from the transcript, never from the model) set each shot's
- * start, its caption words and their reveal times; the narration becomes AAC. The render job (`start_story`) runs on the media server.
- */
-export async function prepareStoryStep(scope: JobScope, input: StoryJobInput): Promise<Prepared> {
-  'use step';
-  const seg = await callTool('media', scope.workspace, 'get_transcript_segment', { transcript_id: input.transcript_id, start_s: 0, end_s: 3600 });
-  if (!seg.ok) return { ok: false, error: seg.error };
-  const t = seg.data as { video_id?: string; duration_s?: number; words?: NarrationWord[]; truncated?: boolean };
-  if (t.video_id !== input.video_id) return { ok: false, error: { code: 'INVALID_INPUT', message: 'That transcript belongs to a different file.', details: { fields: [{ field: 'transcript_id', reason: 'different video' }] } } };
-  if (t.truncated || !Array.isArray(t.words)) return { ok: false, error: { code: 'LIMIT_EXCEEDED', message: 'The narration is too long for a story video (up to 5 minutes).' } };
-  const aligned = alignStory(input.story, t.words, Number(t.duration_s) || 0);
-  if (!aligned.ok) return { ok: false, error: { code: 'INVALID_INPUT', message: 'The shots do not fit the narration. Fix these and call again.', details: { fields: aligned.problems } } };
-  const audio = await callTool('media', scope.workspace, 'prepare_audio', { video_id: input.video_id });
-  if (!audio.ok) return { ok: false, error: audio.error };
-  const audioId = (audio.data as { audio_id?: string }).audio_id;
-  if (!audioId) return { ok: false, error: { code: 'INTERNAL_ERROR', message: 'The narration audio was not prepared.' } };
-  return { ok: true, server: 'media', args: { story: aligned.story, pack: input.pack, audio_id: audioId }, notes: [`${aligned.story.shots.length} shots, each starting on the word that introduces it.`] };
 }
 /** Makes the finished explainer a source (video_id) in the media server, so it can be transcribed and cut like an upload. */
 export async function adoptExplainerStep(scope: JobScope, explainerId: string, title: string | null): Promise<{ ok: true; video: Record<string, unknown> } | { ok: false; error: { code: string; message: string; details?: unknown } }> {
