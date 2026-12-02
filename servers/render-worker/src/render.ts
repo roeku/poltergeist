@@ -5,10 +5,11 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
 import { checkSpec, clipSpecSchema, type ClipSpec } from '@poltergeist/clip-spec';
+import { checkExplainer, EXPLAINER_LOOK_VERSION, EXPLAINER_SIZES, toExplainerComposition, type ExplainerSpec } from '@poltergeist/clip-spec/explainer';
 import { toComposition, toSrt, type ComposeBrand } from '@poltergeist/clip-spec/compose';
 import { ToolError } from '@poltergeist/shared';
 import type { Reporter } from './jobs.ts';
@@ -21,6 +22,8 @@ export interface RenderConfig {
   workDir: string;
   hyperframesBin: string;
   gsapFile: string;
+  /** The bundled display fonts (`packages/clip-spec/assets/fonts`), copied into every explainer project. */
+  fontsDir: string;
   timeoutMs: number;
   workers: string;
   /** `lint` (fast, no browser) or `check` (opens Chrome) before rendering. */
@@ -43,6 +46,7 @@ export function defaultConfig(env: NodeJS.ProcessEnv, clipsDir: string, workDir:
     workDir,
     hyperframesBin: bin,
     gsapFile: require.resolve('gsap/dist/gsap.min.js'),
+    fontsDir: join(dirname(require.resolve('@poltergeist/clip-spec/package.json')), 'assets', 'fonts'),
     timeoutMs: Number(env.POLTERGEIST_RENDER_TIMEOUT_MS) || 10 * 60_000,
     workers: env.POLTERGEIST_HF_WORKERS || 'auto',
     precheck: env.POLTERGEIST_HF_PRECHECK === 'check' ? 'check' : 'lint',
@@ -159,6 +163,40 @@ export function validateRender(clipsDir: string, specIn: unknown, proxyId: strin
   if (problems.length) throw new ToolError('INVALID_INPUT', 'The Clip_Spec does not pass its checks', { fields: problems });
   return { spec: parsed.data, proxy: resolveProxy(clipsDir, proxyId) };
 }
+/** Lints (or checks) the project in `work`, then renders it to `work/out.mp4`. Throws a ToolError with what HyperFrames said when it fails. */
+async function hyperframesRender(cfg: RenderConfig, work: string, fps: number, quality: 'draft' | 'standard', what: string, rep: Reporter, signal: AbortSignal): Promise<void> {
+    const env = childEnv(cfg.env);
+    const pre = await run(cfg.hyperframesBin, [cfg.precheck, '--json'], { cwd: work, env, timeoutMs: Math.min(cfg.timeoutMs, 120_000), signal });
+    if (pre.aborted) throw new DOMException('cancelled', 'AbortError');
+    type Report = { ok?: boolean; findings?: unknown[]; errorCount?: number };
+    let report = null as Report | null;
+    try {
+      report = JSON.parse(pre.out.slice(pre.out.indexOf('{'))) as Report;
+    } catch {
+      report = null;
+    }
+    if (pre.timedOut || !report || report.ok === false || (report.errorCount ?? 0) > 0) {
+      throw new ToolError('RENDER_FAILED', `HyperFrames ${cfg.precheck} found problems with this ${what}`, { stage: cfg.precheck, timed_out: pre.timedOut, findings: (report?.findings ?? []).slice(0, 10), output_tail: report ? undefined : tail(pre.out) });
+    }
+    rep.progress(0.08, 'Rendering with HyperFrames');
+    const r = await run(
+      cfg.hyperframesBin,
+      ['render', '--output', 'out.mp4', '--fps', String(fps), '--quality', QUALITY[quality], '--workers', cfg.workers, '--no-browser-gpu', '--quiet'],
+      {
+        cwd: work,
+        env,
+        timeoutMs: cfg.timeoutMs,
+        signal,
+        onLine: (line) => {
+          const m = /(\d{1,3})\s*%/.exec(line);
+          if (m) rep.progress(0.08 + 0.9 * Math.min(1, Number(m[1]) / 100));
+        },
+      },
+    );
+    if (r.aborted) throw new DOMException('cancelled', 'AbortError');
+    if (r.timedOut) throw new ToolError('RENDER_FAILED', `The render took longer than ${Math.round(cfg.timeoutMs / 60000)} minutes and was stopped`, { stage: 'render', timed_out: true });
+    if (r.code !== 0 || !existsSync(join(work, 'out.mp4'))) throw new ToolError('RENDER_FAILED', `HyperFrames could not render this ${what}`, { stage: 'render', exit_code: r.code, output_tail: tail(r.out) });
+}
 export async function renderSpec(cfg: RenderConfig, input: RenderInput, rep: Reporter, signal: AbortSignal): Promise<Record<string, unknown>> {
   const { spec, proxy } = validateRender(cfg.clipsDir, input.spec, input.proxyId);
   const id = specHash(spec, input.quality, input.brand);
@@ -180,37 +218,7 @@ export async function renderSpec(cfg: RenderConfig, input: RenderInput, rep: Rep
     } catch {
       copyFileSync(proxy.file, join(work, 'footage.mp4')); // another disk
     }
-    const env = childEnv(cfg.env);
-    const pre = await run(cfg.hyperframesBin, [cfg.precheck, '--json'], { cwd: work, env, timeoutMs: Math.min(cfg.timeoutMs, 120_000), signal });
-    if (pre.aborted) throw new DOMException('cancelled', 'AbortError');
-    type Report = { ok?: boolean; findings?: unknown[]; errorCount?: number };
-    let report = null as Report | null;
-    try {
-      report = JSON.parse(pre.out.slice(pre.out.indexOf('{'))) as Report;
-    } catch {
-      report = null;
-    }
-    if (pre.timedOut || !report || report.ok === false || (report.errorCount ?? 0) > 0) {
-      throw new ToolError('RENDER_FAILED', `HyperFrames ${cfg.precheck} found problems with this clip`, { stage: cfg.precheck, timed_out: pre.timedOut, findings: (report?.findings ?? []).slice(0, 10), output_tail: report ? undefined : tail(pre.out) });
-    }
-    rep.progress(0.08, 'Rendering with HyperFrames');
-    const r = await run(
-      cfg.hyperframesBin,
-      ['render', '--output', 'out.mp4', '--fps', String(spec.output.fps), '--quality', QUALITY[input.quality], '--workers', cfg.workers, '--no-browser-gpu', '--quiet'],
-      {
-        cwd: work,
-        env,
-        timeoutMs: cfg.timeoutMs,
-        signal,
-        onLine: (line) => {
-          const m = /(\d{1,3})\s*%/.exec(line);
-          if (m) rep.progress(0.08 + 0.9 * Math.min(1, Number(m[1]) / 100));
-        },
-      },
-    );
-    if (r.aborted) throw new DOMException('cancelled', 'AbortError');
-    if (r.timedOut) throw new ToolError('RENDER_FAILED', `The render took longer than ${Math.round(cfg.timeoutMs / 60000)} minutes and was stopped`, { stage: 'render', timed_out: true });
-    if (r.code !== 0 || !existsSync(join(work, 'out.mp4'))) throw new ToolError('RENDER_FAILED', 'HyperFrames could not render this clip', { stage: 'render', exit_code: r.code, output_tail: tail(r.out) });
+    await hyperframesRender(cfg, work, spec.output.fps, input.quality, 'clip', rep, signal);
     mkdirSync(cfg.clipsDir, { recursive: true });
     renameSync(join(work, 'out.mp4'), tmpOut);
     renameSync(tmpOut, final);
@@ -229,6 +237,89 @@ export async function renderSpec(cfg: RenderConfig, input: RenderInput, rep: Rep
     return { ...result, cached: false };
   } finally {
     // Partial output must never survive a failure or cancellation (Req 7.11).
+    rmSync(tmpOut, { force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+export const AUDIO_ID_RE = /^audio_[0-9a-f]{16}$/;
+/** The prepared narration (AAC the media server made with `prepare_audio`) and its length, from the sidecar next to it. */
+export function resolveAudio(clipsDir: string, audioId: string): { file: string; durationS: number } {
+  if (!AUDIO_ID_RE.test(audioId)) throw new ToolError('INVALID_INPUT', 'Invalid audio id', { fields: [{ field: 'audio_id', reason: 'must look like audio_<16 hex>' }] });
+  const root = join(clipsDir, 'proxies');
+  let real: string;
+  try {
+    real = realpathSync(join(root, `${audioId}.m4a`));
+  } catch {
+    throw new ToolError('NOT_FOUND', 'That audio does not exist. Make it again with prepare_audio.', { audio_id: audioId });
+  }
+  if (!inside(real, realpathSync(root))) throw new ToolError('INVALID_INPUT', 'Invalid audio id', { fields: [{ field: 'audio_id', reason: 'outside the proxies folder' }] });
+  let meta: { duration_s?: unknown } = {};
+  try {
+    meta = JSON.parse(readFileSync(join(root, `${audioId}.json`), 'utf8')) as typeof meta;
+  } catch {
+    throw new ToolError('NOT_FOUND', 'That audio has no description file. Make it again with prepare_audio.', { audio_id: audioId });
+  }
+  const d = Number(meta.duration_s);
+  if (!Number.isFinite(d) || d <= 0 || d > 3600) throw new ToolError('INTERNAL_ERROR', 'The audio description is damaged');
+  return { file: real, durationS: d };
+}
+export interface ExplainerInput {
+  jobId: string;
+  spec: unknown;
+  audioId?: string;
+  quality: 'draft' | 'standard';
+}
+/** Everything that can be refused without rendering: the spec, and the audio when it must match the narration's length. */
+export function validateExplainer(clipsDir: string, specIn: unknown, audioId?: string): { spec: ExplainerSpec; durationS: number; audio: { file: string; durationS: number } | null } {
+  const checked = checkExplainer(specIn);
+  if (!checked.ok) throw new ToolError('INVALID_INPUT', 'The Explainer_Spec does not pass its checks', { fields: checked.problems });
+  const audio = audioId ? resolveAudio(clipsDir, audioId) : null;
+  if (checked.spec.narrationS !== undefined && !audio) throw new ToolError('INVALID_INPUT', 'This spec is timed to a narration, so it needs the narration audio', { fields: [{ field: 'audio_id', reason: 'required' }] });
+  if (audio && checked.spec.narrationS !== undefined && Math.abs(audio.durationS - checked.spec.narrationS) > 1) {
+    throw new ToolError('INVALID_INPUT', 'The narration audio and the spec differ in length', { fields: [{ field: 'audio_id', reason: `audio is ${audio.durationS.toFixed(1)} s, the spec is timed to ${checked.spec.narrationS.toFixed(1)} s` }] });
+  }
+  return { spec: checked.spec, durationS: checked.durationS, audio };
+}
+/** Renders an Explainer_Spec (with the narration as its sound) to `explainer_<id>.mp4` in the clips folder. */
+export async function renderExplainer(cfg: RenderConfig, input: ExplainerInput, rep: Reporter, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const { spec, durationS, audio } = validateExplainer(cfg.clipsDir, input.spec, input.audioId);
+  const id = createHash('sha256').update(JSON.stringify({ v: RENDER_VERSION, kind: 'explainer', look: EXPLAINER_LOOK_VERSION, spec, audio: input.audioId ?? null, quality: input.quality })).digest('hex').slice(0, 16);
+  const explainerId = `explainer_${id}`;
+  const final = join(cfg.clipsDir, `${explainerId}.mp4`);
+  const metaPath = join(cfg.clipsDir, `${explainerId}.json`);
+  if (existsSync(final) && existsSync(metaPath) && statSync(final).size > 0) return { ...(JSON.parse(readFileSync(metaPath, 'utf8')) as object), cached: true };
+  const work = join(cfg.workDir, input.jobId);
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(work, { recursive: true, mode: 0o700 });
+  const tmpOut = join(cfg.clipsDir, `${explainerId}.tmp.mp4`);
+  try {
+    rep.progress(0.02, 'Preparing the project');
+    const comp = toExplainerComposition(spec, { gsap: 'gsap.min.js', ...(audio ? { narration: 'narration.m4a' } : {}) });
+    writeFileSync(join(work, 'index.html'), comp.files['index.html']!, { mode: 0o600 });
+    copyFileSync(cfg.gsapFile, join(work, 'gsap.min.js'));
+    cpSync(cfg.fontsDir, join(work, 'fonts'), { recursive: true, filter: (src) => !src.endsWith('.txt') });
+    if (audio) {
+      try {
+        linkSync(audio.file, join(work, 'narration.m4a'));
+      } catch {
+        copyFileSync(audio.file, join(work, 'narration.m4a'));
+      }
+    }
+    await hyperframesRender(cfg, work, 30, input.quality, 'explainer', rep, signal);
+    mkdirSync(cfg.clipsDir, { recursive: true });
+    renameSync(join(work, 'out.mp4'), tmpOut);
+    renameSync(tmpOut, final);
+    const size = EXPLAINER_SIZES[spec.aspect];
+    const result = {
+      type: 'explainer', explainer_id: explainerId, title: spec.title, path: final, duration_s: Math.round(durationS * 1000) / 1000, size_bytes: statSync(final).size,
+      width: size.width, height: size.height, scenes: spec.scenes.length, narrated: audio !== null, quality: input.quality, renderer: 'hyperframes',
+      notes: [`Rendered with HyperFrames from ${spec.scenes.length} scenes${audio ? ', timed to the narration' : ''}.`],
+    };
+    writeFileSync(metaPath, JSON.stringify(result), { mode: 0o600 });
+    rep.progress(1, 'Done');
+    return { ...result, cached: false };
+  } finally {
     rmSync(tmpOut, { force: true });
     rmSync(work, { recursive: true, force: true });
   }

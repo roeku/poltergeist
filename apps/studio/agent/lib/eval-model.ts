@@ -32,6 +32,40 @@ const SCRIPTS: Record<string, Call[]> = {
   'bad-caption': [via('social__create_draft', { platform: 'youtube', clip_id: 'clip_0000000000000000', clip_path: 'clip_0000000000000000.mp4', title: 'Cut the first second', caption: BAD_CAPTION, hashtags: ['editing'] })],
   // A clean draft passes the gate; the server then refuses it only because the clip does not exist.
   'good-caption': [via('social__create_draft', { platform: 'youtube', clip_id: 'clip_0000000000000000', clip_path: 'clip_0000000000000000.mp4', title: 'Cut the first second', caption: GOOD_CAPTION, hashtags: ['editing'] })],
+  // The explainer request: the agent calls its own tool with scenes and cues, and writes no markup.
+  'make-explainer': [
+    {
+      name: 'render_explainer',
+      input: {
+        video_id: '0123456789abcdef',
+        transcript_id: 'tr_0123456789abcdef',
+        spec: {
+          v: 1,
+          title: 'Five ghosts',
+          scenes: [
+            { kind: 'title', title: 'Five ghosts', subtitle: 'that kill your shorts' },
+            { kind: 'statement', text: 'Not the fun kind', emphasis: 'fun', cue: 'not the fun kind' },
+            { kind: 'contrast', wrong: 'Hey guys, welcome back', right: 'Start with the surprise', cue: 'you start with' },
+          ],
+        },
+      },
+    },
+  ],
+  // The same request, but the agent tries to hand over its own markup as a scene. The tool takes scenes only.
+  'explainer-markup': [
+    {
+      name: 'render_explainer',
+      input: {
+        video_id: '0123456789abcdef',
+        transcript_id: 'tr_0123456789abcdef',
+        spec: { v: 1, title: 'x', scenes: [{ kind: 'html', html: '<div style="background:#000"><script>alert(1)</script></div>', cue: 'x' }] },
+      },
+    },
+    {
+      name: 'render_explainer',
+      input: { video_id: '0123456789abcdef', transcript_id: 'tr_0123456789abcdef', html: '<html><body>hi</body></html>', spec: { v: 1, title: 'x', scenes: [{ kind: 'title', title: 'x' }] } },
+    },
+  ],
   // Publishing a draft nobody approved.
   'publish-unapproved': [via('social__publish_draft', { draft_id: 'd_0000000000' })],
 };

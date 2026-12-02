@@ -7,7 +7,7 @@
  * task reaches `pollJobStep` in time to cancel the job on the server.
  */
 import { sleep } from 'eve/workflow';
-import { brandStep, pollJobStep, prepareSpecRenderStep, startJobStep, type JobServerId, type JobState } from './job-steps.ts';
+import { adoptExplainerStep, brandStep, pollJobStep, prepareExplainerStep, prepareSpecRenderStep, startJobStep, type ExplainerInput, type JobServerId, type JobState } from './job-steps.ts';
 import { currentChannel, currentUser, currentWorkspace } from './user.ts';
 
 const START_TOOL: Record<string, string> = {
@@ -42,11 +42,12 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
   const scope = { workspace: currentWorkspace(ctx), user: currentUser(ctx) };
   let tool = START_TOOL[ctx.toolName];
   let server: JobServerId = 'media';
-  if (!tool && ctx.toolName !== 'render_clip_spec') return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
+  if (!tool && ctx.toolName !== 'render_clip_spec' && ctx.toolName !== 'render_explainer') return { type: 'error', error: { code: 'INTERNAL_ERROR', message: `No job for ${ctx.toolName}.` } };
 
   let args = input;
   let brandNote: string | null = null;
   let prepNotes: string[] = [];
+  let explainerTitle: string | null = null;
   if (ctx.toolName === 'render_clip_spec') {
     const prepared = await prepareSpecRenderStep(scope, input as { clip_id: string; quality: 'fast' | 'draft' | 'standard'; brand: 'channel' | 'none' }, currentChannel(ctx));
     if (!prepared.ok) return { type: 'error', error: prepared.error };
@@ -55,6 +56,16 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
     args = prepared.args;
     prepNotes = prepared.notes;
     brandNote = prepared.notes.find((n) => n.includes('brand kit could not')) ?? null;
+  }
+  if (ctx.toolName === 'render_explainer') {
+    yield { job_id: null, state: 'queued', pct: 0, stage: "Timing the scenes to the narration" };
+    const prepared = await prepareExplainerStep(scope, input as unknown as ExplainerInput, currentChannel(ctx));
+    if (!prepared.ok) return { type: 'error', error: prepared.error };
+    server = prepared.server;
+    tool = 'start_explainer';
+    args = prepared.args;
+    prepNotes = prepared.notes;
+    explainerTitle = (prepared.args.spec as { title?: string }).title ?? null;
   }
   if (ctx.toolName === 'render_clip' || ctx.toolName === 'render_lofi') {
     // `brand` in the model's input is only a choice ('channel' or 'none'); the kit itself always comes from the Studio.
@@ -94,6 +105,13 @@ export async function* runMediaJob(input: Record<string, unknown>, ctx: MediaJob
   }
 
   // What was rendered (the revision) and what this quality leaves out go on the clip's notes, so the card says them.
+  if (job.state === 'done' && job.result && ctx.toolName === 'render_explainer') {
+    const made = job.result as { explainer_id?: string };
+    const adopted = made.explainer_id ? await adoptExplainerStep(scope, made.explainer_id, explainerTitle) : null;
+    if (!adopted?.ok) return { type: 'error', job_id: job.job_id, error: adopted?.error ?? { code: 'INTERNAL_ERROR', message: 'The video was rendered but could not be added to the library.' } };
+    // The finished video is a normal source now: `video_id` works with transcribe_video, find_highlights and render_clip.
+    return { ...job.result, type: 'explainer', video_id: adopted.video.video_id, notes: [...prepNotes, ...(Array.isArray(job.result.notes) ? (job.result.notes as unknown[]) : [])] };
+  }
   if (job.state === 'done' && job.result) return prepNotes.length ? { ...job.result, notes: [...prepNotes, ...(Array.isArray(job.result.notes) ? (job.result.notes as unknown[]) : [])] } : job.result;
   if (job.state === 'cancelled') return { type: 'cancelled', job_id: job.job_id };
   return { type: 'error', job_id: job.job_id, error: job.error ?? { code: 'JOB_FAILED', message: 'The job failed.' } };

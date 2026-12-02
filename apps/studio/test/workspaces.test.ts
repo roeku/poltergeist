@@ -119,6 +119,23 @@ describe('invitations', () => {
   });
 });
 
+describe('where an invited person lands', () => {
+  it('starts in the workspace that invited them, and a chosen workspace takes over', async () => {
+    env('open');
+    const owner = await user('owner9@example.com');
+    env('invite');
+    const team = await ws.createWorkspace('Agency 2', owner.id);
+    await inv.createInvitation(team.id, 'newbie@example.com', 'editor', owner.id);
+    const newbie = await user('newbie@example.com');
+    const first = (await getViewer(new Headers({ cookie: newbie.cookie })))!;
+    expect(first.workspace).toMatchObject({ id: team.id, personal: false, role: 'editor' });
+    const own = (await getViewer(new Headers({ cookie: `${newbie.cookie}; ${ws.WORKSPACE_COOKIE}=${newbie.id}` })))!;
+    expect(own.workspace).toMatchObject({ id: newbie.id, personal: true });
+    env('open');
+    const plain = await user('plain@example.com');
+    expect((await getViewer(new Headers({ cookie: plain.cookie })))!.workspace.personal).toBe(true);
+  });
+});
 describe('roles and isolation', () => {
   it('lets a viewer read but not write, and only a publisher approve', async () => {
     env('open');

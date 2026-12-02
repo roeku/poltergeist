@@ -188,6 +188,26 @@ export async function cardsFor(tool: string, input: unknown, output: unknown, ct
       },
     ];
   }
+  if (tool === 'render_explainer' && output.type === 'explainer') {
+    return [
+      {
+        type: 'data-explainerCard',
+        id: `explainer-${str(output.explainer_id)}`,
+        data: {
+          videoId: str(output.video_id),
+          explainerId: str(output.explainer_id),
+          title: typeof output.title === 'string' ? output.title : null,
+          fileName: clipRelPath(output.path),
+          durationS: num(output.duration_s),
+          sizeBytes: num(output.size_bytes),
+          width: num(output.width, 1920),
+          height: num(output.height, 1080),
+          scenes: num(output.scenes),
+          notes: arr(output.notes).filter((n): n is string => typeof n === 'string'),
+        },
+      },
+    ];
+  }
   if ((tool === 'render_clip' || tool === 'render_lofi' || tool === 'render_clip_spec') && output.type === 'clip') {
     const startS = num(output.start_s);
     const endS = num(output.end_s);

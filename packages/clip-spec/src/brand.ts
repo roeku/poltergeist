@@ -118,3 +118,10 @@ export function describeKit(kit: BrandKit, names: { files: Record<string, string
     outro: kit.outro ? { name: names.assets[kit.outro.assetId] ?? null } : null,
   };
 }
+/** The brand kit as an explainer's look: its three colours become the flat fields that take turns, and its title (or caption) font replaces the display fonts. */
+export function explainerLook(kit: BrandKit): { palette: { fields: string[]; accent: string }; font?: SafeFont } {
+  const c = kit.colors;
+  const fields = [...new Set([c.primary, c.accent, c.secondary].map((x) => x.toLowerCase()))];
+  const f = kit.fonts.title ?? kit.fonts.caption;
+  return { palette: { fields, accent: c.secondary }, ...(f?.kind === 'builtin' ? { font: f.family } : {}) };
+}

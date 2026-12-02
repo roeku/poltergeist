@@ -29,11 +29,11 @@ function dataWithProxy(scope?: string) {
 }
 const text = (r: unknown) => JSON.parse(((r as { content: { text: string }[] }).content[0]!).text);
 describe('over stdio', () => {
-  it('lists the three tools, renders a clip as a job, and writes only protocol messages to stdout', async () => {
+  it('lists the tools, renders a clip as a job, and writes only protocol messages to stdout', async () => {
     const { base, clips } = dataWithProxy();
     const c = await connect('node', [ENTRY], { POLTERGEIST_DATA_DIR: base, HYPERFRAMES_BIN: FAKE });
     try {
-      expect((await c.client.listTools()).tools.map((t) => t.name).sort()).toEqual(['cancel_job', 'get_job', 'start_render']);
+      expect((await c.client.listTools()).tools.map((t) => t.name).sort()).toEqual(['cancel_job', 'get_job', 'start_explainer', 'start_render']);
       const started = text(await c.client.callTool({ name: 'start_render', arguments: { spec: spec(), proxy_id: PROXY } }));
       expect(started).toMatchObject({ type: 'job', state: expect.stringMatching(/queued|running/), kind: 'render' });
       let job = started;

@@ -1,17 +1,16 @@
 /** Explainer_Spec (item 2d): checks, pacing, escaping, and a generated project that passes hyperframes lint. */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkExplainer, sceneSeconds, timeline, toExplainerComposition, type ExplainerSpec } from '../src/explainer.ts';
+import { checkExplainer, displayWords, heroOf, contrastRatio, heroSize, looks, sceneSeconds, timeline, toExplainerComposition, unit, type ExplainerSpec } from '../src/explainer.ts';
 const ROOT = resolve(import.meta.dirname, '../../..');
 const spec = (over: Partial<ExplainerSpec> = {}): ExplainerSpec =>
   ({
     v: 1,
     title: 'Why compound interest wins',
     aspect: '16:9',
-    palette: { background: '#0b0b12', text: '#f4f4f8', accent: '#a3ff7a' },
     scenes: [
       { kind: 'title', title: 'Money that earns money', subtitle: 'Compound interest in one minute' },
       { kind: 'statement', text: 'Interest is paid on interest too.', emphasis: 'interest too' },
@@ -36,10 +35,10 @@ describe('checkExplainer', () => {
       spec({ scenes: [{ kind: 'statement', text: 'x'.repeat(141) }] }),
       spec({ scenes: [{ kind: 'statement', text: 'bell\u0007' }] }),
       spec({ scenes: [{ kind: 'statement', text: 'hello world', emphasis: 'nope' }] }),
-      spec({ scenes: Array.from({ length: 24 }, () => ({ kind: 'statement' as const, text: 'x', durationS: 15 })) }),
+      spec({ scenes: Array.from({ length: 12 }, () => ({ kind: 'statement' as const, text: 'x', durationS: 29 })) }),
       spec({ scenes: [] }),
       spec({ font: 'Comic Sans' as never }),
-      spec({ palette: { background: 'red', text: '#fff', accent: '#000' } as never }),
+      spec({ palette: { fields: ['red'], accent: '#000000' } as never }),
     ];
     for (const b of bad) expect(checkExplainer(b).ok, JSON.stringify(b).slice(0, 120)).toBe(false);
   });
@@ -84,11 +83,78 @@ describe('toExplainerComposition', () => {
       const dir = mkdtempSync(join(tmpdir(), 'hf-ex-'));
       writeFileSync(join(dir, 'index.html'), toExplainerComposition(spec({ aspect }), { narration: 'narration.m4a' }).files['index.html']!);
       copyFileSync(join(ROOT, 'node_modules/gsap/dist/gsap.min.js'), join(dir, 'gsap.min.js'));
+      cpSync(join(ROOT, 'packages/clip-spec/assets/fonts'), join(dir, 'fonts'), { recursive: true });
       const mk = spawnSync(process.env.FFMPEG_BIN ?? 'ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=220:d=2', join(dir, 'narration.m4a')]);
       if (mk.status !== 0) writeFileSync(join(dir, 'narration.m4a'), '');
       const r = spawnSync(hf, ['lint', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' }, timeout: 60_000 });
       const out = JSON.parse(r.stdout) as { ok: boolean; errorCount: number; warningCount: number; findings: unknown[] };
       expect(out, `${aspect}: ${JSON.stringify(out.findings)}`).toMatchObject({ ok: true, errorCount: 0 });
     }
+  });
+});
+describe('the look', () => {
+  const many = (n: number): ExplainerSpec =>
+    ({
+      v: 1,
+      title: 'x',
+      aspect: '16:9',
+      palette: { fields: ['#ffd23f', '#f4efe6', '#ff5a36', '#1f9d6b'], accent: '#111111' },
+      scenes: Array.from({ length: n }, (_, i) =>
+        i % 5 === 0 ? { kind: 'title', title: 'Five ghosts' } : i % 5 === 1 ? { kind: 'statement', text: 'Start in the middle of the story', emphasis: 'middle' } : i % 5 === 2 ? { kind: 'number', value: 2, label: 'seconds to decide' } : i % 5 === 3 ? { kind: 'contrast', wrong: 'hey guys welcome back', right: 'start with the surprise' } : { kind: 'steps', steps: ['a question', 'a number', 'a bold claim'] },
+      ),
+    }) as ExplainerSpec;
+  it('changes the flat colour field every scene and never uses the near-black default ground', () => {
+    const l = looks(many(10));
+    for (let i = 1; i < l.length; i++) expect(l[i]!.field).not.toBe(l[i - 1]!.field);
+    const html = toExplainerComposition(many(10)).files['index.html']!;
+    for (const bad of ['#0b0b12', 'gradient', 'box-shadow', 'text-shadow', 'blur(', 'drop-shadow', 'particle']) expect(html.toLowerCase()).not.toContain(bad);
+    for (const x of l) expect(contrastRatio(x.field, x.ink)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('sets key words at 15 to 30 % of the frame height and no text under 7 %', () => {
+    for (const aspect of ['16:9', '9:16', '1:1'] as const) {
+      const s = { ...many(10), aspect };
+      const l = looks(s);
+      const [W, H] = aspect === '16:9' ? [1920, 1080] : aspect === '9:16' ? [1080, 1920] : [1080, 1080];
+      const u = unit(W, H);
+      for (const x of l) {
+        expect(x.hero / u).toBeGreaterThanOrEqual(0.15 - 1e-9);
+        expect(x.hero / u).toBeLessThanOrEqual(0.3 + 1e-9);
+        expect(x.small / u).toBeGreaterThanOrEqual(0.07 - 1e-3);
+      }
+    }
+    expect(heroSize('NOW', 1536, 1080, 'title', false)).toBe(324);
+    expect(heroSize('x'.repeat(80), 1536, 1080, 'title', false)).toBe(162);
+  });
+  it('keeps the key words readable at 1080x1920 when the 16:9 picture sits on a blurred copy (scaled by 0.5625)', () => {
+    for (const x of looks(many(10))) expect(x.hero * 0.5625).toBeGreaterThanOrEqual(90);
+    for (const x of looks(many(10))) expect(x.body * 0.5625).toBeGreaterThanOrEqual(40);
+  });
+  it('varies the layout between neighbours and does not centre everything', () => {
+    const l = looks(many(12));
+    for (let i = 1; i < l.length; i++) expect(l[i]!.layout).not.toBe(l[i - 1]!.layout);
+    expect(new Set(l.map((x) => x.layout)).size).toBe(3);
+    const html = toExplainerComposition(many(3)).files['index.html']!;
+    expect(html).not.toMatch(/text-align:\s*center/);
+    expect(html).not.toMatch(/justify-content:\s*center/);
+  });
+  it('loads the two display fonts from the project folder unless a brand font is set', () => {
+    const plain = toExplainerComposition(many(2)).files['index.html']!;
+    expect(plain).toContain('fonts/LeagueGothic-Regular.ttf');
+    expect(plain).toContain('fonts/ArchivoBlack-Regular.ttf');
+    const branded = toExplainerComposition({ ...many(2), font: 'Georgia' }).files['index.html']!;
+    expect(branded).not.toContain('fonts/');
+    expect(branded).toContain('"Georgia"');
+    expect(toExplainerComposition({ ...many(2), font: 'Impact' }).files['index.html']!).toContain('fonts/LeagueGothic-Regular.ttf');
+  });
+});
+
+describe('heroOf', () => {
+  it('splits on whole words, so the three parts hold exactly the words the scene shows', () => {
+    for (const [text, emphasis] of [['On a train. In bed. In a meeting.', 'bed'], ['Cut the welcome', 'Cut'], ['one two three', 'wo th'], ['nothing here', undefined]] as const) {
+      const p = heroOf(text, emphasis);
+      const n = [p.pre, p.hero, p.post].join(' ').trim().split(/\s+/).filter(Boolean);
+      expect(n).toEqual(displayWords({ kind: 'statement', text } as never));
+    }
+    expect(heroOf('In bed. In a', 'bed').hero).toBe('bed.');
   });
 });

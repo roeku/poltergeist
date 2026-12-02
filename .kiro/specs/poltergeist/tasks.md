@@ -350,7 +350,7 @@ Build order is chosen so the riskiest, least-known items are proven first: Kiro 
   - [x] 42.1 Podcast speaker following: `reframe: "speaker"` (YuNet faces plus mouth-region activity matched to the transcript, hysteresis, fast cut), falls back to `auto` with a reason; built-in format.
   - [x] 42.2 Gameplay highlights: `find_highlights` (loudness peaks against surroundings, frame difference, scene changes), job tool `start_highlights`; built-in format.
   - [x] 42.3 Lo-fi long-form: audio and image ingest, `render_lofi` (16:9, tracks over a looping still or clip, crossfade, tracklist), job tool `start_lofi`, chapters keep `#Shorts` off the YouTube description; built-in format.
-  - [ ] 42.4 Explainer script-to-video with HyperFrames through the render worker (after 33.3).
+  - [x] 42.4 Explainer script-to-video with HyperFrames through the render worker (after 33.3): `render_explainer` agent tool, `start_explainer` on the render worker, `adopt_render` on mcp-media (the result is a normal source), narration timing in `@poltergeist/clip-spec/narration`, explainer card, offline evals. The hosted smoke test with the narration file is still to run after the M1 update.
 ## Phase 9: Clip_Spec, HyperFrames and Visual Editors (design 14.7 to 14.9; the spec generalised per design 15.6)
 - [x] 33. Clip_Spec and rendering
   - [x] 33.1 `packages/clip-spec` (add `packages/*` to workspaces): schema, edit ops, `applyOps` with range, safe-zone and limit checks; property tests.

@@ -128,6 +128,12 @@ def register_tools(server: MediaServer, deps: Deps) -> None:
     @server.tool(description="Bring a file from the imports folder in: inspects it like inspect_video and returns a video_id. Pass the name exactly as list_imports shows it.")
     def import_file(name: Annotated[str, Field(min_length=1, max_length=300, description="A file name from list_imports")]) -> VideoInfo:
         return imports.import_file(s, tc, deps.registry, name)
+    @server.tool(description="Make an explainer video this workspace's renderer produced (explainer_<id>, from the render worker's start_explainer) a source: returns a video_id like an upload, so it can be transcribed and cut into clips. Safe to call again for the same file.")
+    def adopt_render(
+        explainer_id: Annotated[str, Field(pattern=r"^explainer_[0-9a-f]{16}$")],
+        title: Annotated[str | None, Field(max_length=120, description="The name the library shows")] = None,
+    ) -> VideoInfo:
+        return imports.adopt_render(s, tc, deps.registry, explainer_id, title)
     @server.tool(description="Waveform peaks (0 to 1) for a whole video, for the range editor. Cached by file content and sample count.")
     async def get_waveform_peaks(
         video_id: Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")],

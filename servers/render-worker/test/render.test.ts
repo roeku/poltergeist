@@ -7,9 +7,11 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, afterEach } from 'vitest';
 import { newClipSpec, applyOps, type ClipSpec } from '@poltergeist/clip-spec';
 import { JobManager, signBody } from '../src/jobs.ts';
-import { childEnv, renderSpec, type RenderConfig } from '../src/render.ts';
+import { alignExplainer } from '@poltergeist/clip-spec/narration';
+import { childEnv, renderExplainer, renderSpec, validateExplainer, type RenderConfig } from '../src/render.ts';
 const FAKE = resolve(import.meta.dirname, 'fake-hyperframes.mjs');
 const GSAP = resolve(import.meta.dirname, '../../../node_modules/gsap/dist/gsap.min.js');
+const FONTS = resolve(import.meta.dirname, '../../../packages/clip-spec/assets/fonts');
 const PROXY = 'proxy_' + 'a'.repeat(16);
 function setup(mediaStart = 1) {
   const root = mkdtempSync(join(tmpdir(), 'rw-'));
@@ -17,7 +19,7 @@ function setup(mediaStart = 1) {
   mkdirSync(join(clips, 'proxies'), { recursive: true });
   writeFileSync(join(clips, 'proxies', `${PROXY}.mp4`), 'proxy bytes');
   writeFileSync(join(clips, 'proxies', `${PROXY}.json`), JSON.stringify({ media_start_s: mediaStart }));
-  const cfg: RenderConfig = { clipsDir: clips, workDir: join(root, 'work'), hyperframesBin: FAKE, gsapFile: GSAP, timeoutMs: 20_000, workers: '2', precheck: 'lint', env: { PATH: process.env.PATH, HOME: root, POLTERGEIST_AGENT_TOKEN: 'x'.repeat(40), BLOB_READ_WRITE_TOKEN: 'secret-blob' } };
+  const cfg: RenderConfig = { clipsDir: clips, workDir: join(root, 'work'), hyperframesBin: FAKE, gsapFile: GSAP, fontsDir: FONTS, timeoutMs: 20_000, workers: '2', precheck: 'lint', env: { PATH: process.env.PATH, HOME: root, POLTERGEIST_AGENT_TOKEN: 'x'.repeat(40), BLOB_READ_WRITE_TOKEN: 'secret-blob' } };
   return { root, clips, cfg };
 }
 function spec(title = 'A title'): ClipSpec {
@@ -164,5 +166,46 @@ describe('JobManager', () => {
     expect(hits[0]).toBe('/api/jobs/callback');
     srv.close();
     void j;
+  });
+});
+
+describe('renderExplainer', () => {
+  const AUDIO = 'audio_' + 'c'.repeat(16);
+  const words = 'Every creator has ghosts. Not the fun kind. Ghost number one the slow intro'.split(' ').map((w, i) => ({ w, start: 0.3 + i * 0.5, end: 0.7 + i * 0.5 }));
+  const aligned = (title = 'Five ghosts') => {
+    const r = alignExplainer({ v: 1, title, scenes: [{ kind: 'title', title: 'Ghosts' }, { kind: 'statement', text: 'Not the fun kind', cue: 'Not the fun kind' }, { kind: 'title', title: 'One', cue: 'Ghost number one' }] }, words, 8);
+    if (!r.ok) throw new Error(JSON.stringify(r.problems));
+    return r.spec;
+  };
+  function withAudio(durationS = 8) {
+    const s = setup();
+    writeFileSync(join(s.clips, 'proxies', `${AUDIO}.m4a`), 'aac bytes');
+    writeFileSync(join(s.clips, 'proxies', `${AUDIO}.json`), JSON.stringify({ duration_s: durationS }));
+    return s;
+  }
+  it('renders the scenes with the narration and the fonts in the project, and writes the video and its description', async () => {
+    const { cfg, clips } = withAudio();
+    const r = await renderExplainer(cfg, { jobId: 'x_1', spec: aligned(), audioId: AUDIO, quality: 'standard' }, noop, never);
+    expect(r).toMatchObject({ type: 'explainer', width: 1920, height: 1080, duration_s: 8, scenes: 3, narrated: true, renderer: 'hyperframes', cached: false });
+    expect(existsSync(r.path as string) && (r.path as string).startsWith(clips)).toBe(true);
+    expect(String(r.path)).toMatch(/explainer_[0-9a-f]{16}\.mp4$/);
+    expect(readdirSync(cfg.workDir)).toEqual([]);
+    const again = await renderExplainer(cfg, { jobId: 'x_2', spec: aligned(), audioId: AUDIO, quality: 'standard' }, noop, never);
+    expect(again).toMatchObject({ cached: true, explainer_id: r.explainer_id });
+  });
+  it('refuses a bad spec, a missing or mismatched narration, and an audio id that is a path', () => {
+    const { clips } = withAudio(8);
+    expect(() => validateExplainer(clips, { v: 1 })).toThrow(/does not pass/);
+    expect(() => validateExplainer(clips, aligned())).toThrow(/needs the narration/);
+    expect(() => validateExplainer(clips, aligned(), 'audio_' + 'd'.repeat(16))).toThrow(/does not exist/);
+    expect(() => validateExplainer(clips, aligned(), '../../etc/passwd')).toThrow(/Invalid audio id/);
+    const long = withAudio(30);
+    expect(() => validateExplainer(long.clips, aligned(), AUDIO)).toThrow(/differ in length/);
+    expect(validateExplainer(clips, aligned(), AUDIO).durationS).toBe(8);
+  });
+  it('does not leave a partial file when HyperFrames fails', async () => {
+    const { cfg, clips } = withAudio();
+    await expect(renderExplainer(cfg, { jobId: 'x_3', spec: { ...aligned(), scenes: aligned().scenes.map((x, i) => (i === 0 ? { ...x, title: 'MODE:fail' } : x)) }, audioId: AUDIO, quality: 'draft' }, noop, never)).rejects.toMatchObject({ code: 'RENDER_FAILED', details: { stage: 'render' } });
+    expect(readdirSync(clips).filter((f) => f.startsWith('explainer_'))).toEqual([]);
   });
 });

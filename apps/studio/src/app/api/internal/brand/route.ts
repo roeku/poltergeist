@@ -1,4 +1,4 @@
-import { mediaBrandFor } from '@/lib/brand';
+import { explainerLookFor, mediaBrandFor } from '@/lib/brand';
 import { getChannel, isChannelId } from '@/lib/channels';
 import { jsonError, jsonOk } from '@/lib/security/http';
 import { requireInternal } from '@/lib/security/internal';
@@ -15,5 +15,5 @@ export async function GET(req: Request): Promise<Response> {
   const id = new URL(req.url).searchParams.get('channel') ?? '';
   if (!WORKSPACE_ID_RE.test(workspaceId) || !(await membership(caller.userId, workspaceId))) return jsonError(403, 'FORBIDDEN', 'Not a member of that workspace.');
   if (!isChannelId(id) || !(await getChannel(workspaceId, id))) return jsonError(404, 'NOT_FOUND', 'Unknown channel.');
-  return jsonOk({ brand: await mediaBrandFor(workspaceId, id) });
+  return jsonOk({ brand: await mediaBrandFor(workspaceId, id), look: await explainerLookFor(workspaceId, id) });
 }

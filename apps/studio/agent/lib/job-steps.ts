@@ -7,6 +7,8 @@ import { callTool, type CallResult } from './mcp.ts';
 import { fastArgs, hyperframesArgs } from './spec-render.ts';
 import { specCall } from './clip-spec.ts';
 import { clipSpecSchema } from '@poltergeist/clip-spec';
+import { explainerSchema, luminance, type ExplainerSpec } from '@poltergeist/clip-spec/explainer';
+import { alignExplainer, type NarrationWord } from '@poltergeist/clip-spec/narration';
 
 export interface JobState {
   job_id: string;
@@ -108,4 +110,65 @@ export async function prepareSpecRenderStep(scope: JobScope, input: { clip_id: s
   const family = (brand?.caption as { font?: string } | undefined)?.font;
   if (brand) notes.push('The HyperFrames render uses the kit\'s caption font when it is a built-in one. The logo, an uploaded font and the intro and outro are added by the fast render only.');
   return { ok: true, server: 'render', args: hyperframesArgs(spec, proxy.proxyId, input.quality, family), notes };
+}
+
+/** The channel's colours and font for an explainer, from the Studio. Null when the channel has no brand kit or it cannot be read. */
+async function lookFor(scope: JobScope, channelId: string): Promise<{ palette: { fields: string[]; accent: string }; font?: string } | null> {
+  const token = process.env.POLTERGEIST_INTERNAL_TOKEN;
+  const res = await fetch(`${studioUrl()}/api/internal/brand?channel=${encodeURIComponent(channelId)}`, {
+    headers: { 'x-poltergeist-workspace': scope.workspace, 'x-poltergeist-user': scope.user, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    cache: 'no-store',
+    redirect: 'error',
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  const body = (await res.json().catch(() => null)) as { look?: { palette: { fields: string[]; accent: string }; font?: string } | null } | null;
+  return body?.look ?? null;
+}
+/** A near-black field is the look this renderer exists to avoid. */
+const NEAR_BLACK = 0.04;
+export interface ExplainerInput {
+  video_id: string;
+  transcript_id: string;
+  spec: unknown;
+  quality: 'draft' | 'standard';
+  brand: 'channel' | 'none';
+}
+/**
+ * Everything the render needs, made from the model's scenes: the narration's word timings (from the transcript, never from the
+ * model) set each scene's start and its words' reveal times; the narration becomes AAC; the channel's brand kit sets the colours and font.
+ */
+export async function prepareExplainerStep(scope: JobScope, input: ExplainerInput, channelId: string | null): Promise<Prepared> {
+  'use step';
+  if (!renderWorkerEnabled()) return { ok: false, error: { code: 'DEPENDENCY_MISSING', message: 'HyperFrames rendering is not switched on for this Studio yet.' } };
+  const parsed = explainerSchema.safeParse(input.spec);
+  if (!parsed.success) return { ok: false, error: { code: 'INVALID_INPUT', message: 'The explainer scenes are not valid.', details: { fields: parsed.error.issues.map((i) => ({ field: i.path.join('.') || 'spec', reason: i.message })) } } };
+  let spec: ExplainerSpec = parsed.data;
+  const notes: string[] = [];
+  const look = input.brand === 'channel' && channelId ? await lookFor(scope, channelId) : null;
+  if (look) {
+    spec = { ...spec, palette: look.palette as ExplainerSpec['palette'], ...(look.font ? { font: look.font as ExplainerSpec['font'] } : {}) };
+    notes.push("The channel's brand kit sets the colours" + (look.font ? ' and the font.' : '.'));
+    if (look.font === 'Impact') notes.push('Impact cannot be loaded by the renderer, so the bundled display font is used.');
+  } else if (spec.palette.fields.some((f) => luminance(f) < NEAR_BLACK)) {
+    return { ok: false, error: { code: 'INVALID_INPUT', message: 'A near-black field is not allowed. Leave out palette to use the default flat colours.', details: { fields: [{ field: 'palette.fields', reason: 'near-black' }] } } };
+  }
+  const seg = await callTool('media', scope.workspace, 'get_transcript_segment', { transcript_id: input.transcript_id, start_s: 0, end_s: 3600 });
+  if (!seg.ok) return { ok: false, error: seg.error };
+  const t = seg.data as { video_id?: string; duration_s?: number; words?: NarrationWord[]; truncated?: boolean };
+  if (t.video_id !== input.video_id) return { ok: false, error: { code: 'INVALID_INPUT', message: 'That transcript belongs to a different file.', details: { fields: [{ field: 'transcript_id', reason: 'different video' }] } } };
+  if (t.truncated || !Array.isArray(t.words)) return { ok: false, error: { code: 'LIMIT_EXCEEDED', message: 'The narration is too long for an explainer (up to 5 minutes).' } };
+  const aligned = alignExplainer(spec, t.words, Number(t.duration_s) || 0);
+  if (!aligned.ok) return { ok: false, error: { code: 'INVALID_INPUT', message: 'The scenes do not fit the narration. Fix these and call again.', details: { fields: aligned.problems } } };
+  const audio = await callTool('media', scope.workspace, 'prepare_audio', { video_id: input.video_id });
+  if (!audio.ok) return { ok: false, error: audio.error };
+  const audioId = (audio.data as { audio_id?: string }).audio_id;
+  if (!audioId) return { ok: false, error: { code: 'INTERNAL_ERROR', message: 'The narration audio was not prepared.' } };
+  notes.push(`${aligned.spec.scenes.length} scenes, each starting on the word that introduces it.`);
+  return { ok: true, server: 'render', args: { spec: aligned.spec, audio_id: audioId, quality: input.quality }, notes };
+}
+/** Makes the finished explainer a source (video_id) in the media server, so it can be transcribed and cut like an upload. */
+export async function adoptExplainerStep(scope: JobScope, explainerId: string, title: string | null): Promise<{ ok: true; video: Record<string, unknown> } | { ok: false; error: { code: string; message: string; details?: unknown } }> {
+  'use step';
+  const r = await callTool('media', scope.workspace, 'adopt_render', { explainer_id: explainerId, ...(title ? { title } : {}) });
+  return r.ok ? { ok: true, video: r.data as Record<string, unknown> } : { ok: false, error: r.error };
 }

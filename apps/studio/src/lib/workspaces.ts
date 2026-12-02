@@ -3,9 +3,9 @@
  * workspaces existed belongs to it without rewriting ids. Team workspaces get a random id.
  */
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNotNull } from 'drizzle-orm';
 import { getDb } from './db/client.ts';
-import { ROLES, user, workspace, workspaceMember, type Role } from './db/schema.ts';
+import { invitation, ROLES, user, workspace, workspaceMember, type Role } from './db/schema.ts';
 
 export type { Role };
 export const LOCAL_USER_ID = 'local';
@@ -74,6 +74,10 @@ export async function currentWorkspace(userId: string, cookieValue: string | und
     const m = await membership(userId, cookieValue);
     if (m) return m;
   }
+  // No choice made yet: a person who joined by invitation lands in the workspace that invited them, not in an empty Personal one.
+  // Choosing a workspace sets the cookie, which takes over from here.
+  const invited = await invitedWorkspace(userId);
+  if (invited) return invited;
   let personal = await membership(userId, userId);
   if (!personal) {
     await ensurePersonalWorkspace(userId);
@@ -82,6 +86,21 @@ export async function currentWorkspace(userId: string, cookieValue: string | und
   return personal!;
 }
 
+/** The workspace of the user's latest accepted invitation, if they are still a member of it. */
+export async function invitedWorkspace(userId: string): Promise<WorkspaceRef | null> {
+  const db = await getDb();
+  const rows = await db
+    .select({ workspaceId: invitation.workspaceId })
+    .from(invitation)
+    .where(and(eq(invitation.acceptedBy, userId), isNotNull(invitation.acceptedAt)))
+    .orderBy(desc(invitation.acceptedAt))
+    .limit(5);
+  for (const r of rows) {
+    const m = await membership(userId, r.workspaceId);
+    if (m && !m.personal) return m;
+  }
+  return null;
+}
 export async function createWorkspace(name: string, ownerId: string): Promise<WorkspaceRef> {
   const db = await getDb();
   const id = `ws_${randomUUID().replace(/-/g, '').slice(0, 20)}`;

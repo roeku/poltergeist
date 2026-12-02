@@ -40,6 +40,12 @@ describe('cardsFor', () => {
     const miss = await cardsFor('render_clip', {}, clip, ctx({ knownHooks: () => [{ startS: 12, endS: 30, score: 77 }] }));
     expect(miss[0]!.data).toMatchObject({ score: null });
   });
+  it('makes an explainer card with the new source id and the file in the clips folder', async () => {
+    const r = { type: 'explainer', explainer_id: 'explainer_' + 'a'.repeat(16), video_id: 'b'.repeat(16), title: 'Five ghosts', path: '/data/clips/explainer_aaaaaaaaaaaaaaaa.mp4', duration_s: 144.5, size_bytes: 9e6, width: 1920, height: 1080, scenes: 38, notes: ['n'] };
+    const [c] = await cardsFor('render_explainer', {}, r, ctx());
+    expect(c).toMatchObject({ type: 'data-explainerCard', id: 'explainer-explainer_aaaaaaaaaaaaaaaa', data: { videoId: 'b'.repeat(16), fileName: 'explainer_aaaaaaaaaaaaaaaa.mp4', width: 1920, height: 1080, scenes: 38 } });
+    expect(await cardsFor('render_explainer', {}, { type: 'error', error: {} }, ctx())).toEqual([]);
+  });
   it('gives one stable card id per draft, so an edit replaces the card', async () => {
     const draft = { id: 'd_0123456789', platform: 'x', account_id: 'a', caption: 'c', hashtags: [], title: null, privacy: 'private', state: 'APPROVED', rev: 2, content_hash: 'h', clip_id: 'c', clip_path: '/data/clips/c.mp4', char_count: 1, char_limit: 280, simulated: true, warnings: [] };
     for (const tool of ['create_draft', 'update_draft', 'get_draft']) {

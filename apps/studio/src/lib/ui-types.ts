@@ -50,6 +50,18 @@ export const dataSchemas = {
     notes: z.array(z.string()),
     score: z.number().nullable(),
   }),
+  explainerCard: z.object({
+    videoId: z.string(),
+    explainerId: z.string(),
+    title: z.string().nullable(),
+    fileName: z.string().nullable(),
+    durationS: z.number(),
+    sizeBytes: z.number(),
+    width: z.number(),
+    height: z.number(),
+    scenes: z.number(),
+    notes: z.array(z.string()),
+  }),
   clipEditor: z.object({
     clipId: z.string().regex(/^cs_[0-9a-f]{16}$/),
     editor: z.enum(['range', 'reframe', 'captions']),

@@ -2,6 +2,7 @@ import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LlmNotReady, LlmService, categorizeProviderError, disclosure, effectiveKey, publicView, verifyModel, type StoredLlm } from '../src/lib/agent/llm.ts';
+import { withThinkingRecovery } from '../src/lib/agent/providers.ts';
 import { SecretKeyMissing, SettingsStore } from '../src/lib/store/settings.ts';
 import { FakeOpenAI, SECRET, memDb, memStore } from './helpers.ts';
 
@@ -277,5 +278,34 @@ describe('hosted providers are wired to the right host and credentials', () => {
     const f = (async () => new Response(JSON.stringify({ models: [{ name: 'models/g-1', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] }), { status: 200 })) as unknown as typeof fetch;
     const env = { POLTERGEIST_SECRET_KEY: SECRET, GOOGLE_GENERATIVE_AI_API_KEY: 'k' };
     expect(await new LlmService(memStore(env).store, env, f).listModels('google')).toEqual({ models: ['g-1'] });
+  });
+});
+describe('withThinkingRecovery', () => {
+  const bad = () => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'messages.1.content.0: Invalid `signature` in `thinking` block: bound to a different conversation' } }), { status: 400 });
+  const body = { thinking: { type: 'enabled', budget_tokens: 1024 }, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }, { role: 'assistant', content: [{ type: 'thinking', thinking: 'x', signature: 's' }, { type: 'tool_use', id: 't', name: 'offer_choices', input: {} }] }, { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'z' }] }] };
+  it('retries once without thinking blocks when Anthropic refuses their signature, so the séance continues', async () => {
+    const seen: string[] = [];
+    const f = withThinkingRecovery((async (_u: unknown, init?: RequestInit) => {
+      seen.push(String(init?.body));
+      return seen.length === 1 ? bad() : new Response('{"ok":true}', { status: 200 });
+    }) as typeof fetch);
+    const r = await f('https://api.anthropic.com/v1/messages', { method: 'POST', body: JSON.stringify(body) });
+    expect(r.status).toBe(200);
+    expect(seen).toHaveLength(2);
+    const second = JSON.parse(seen[1]!) as typeof body;
+    expect(second.thinking).toBeUndefined();
+    expect(second.messages).toHaveLength(2); // the message that held only a redacted block is gone
+    expect(JSON.stringify(second)).not.toMatch(/thinking|signature/);
+    expect(JSON.stringify(second)).toContain('offer_choices');
+  });
+  it('leaves every other answer alone, and gives up after one retry', async () => {
+    let n = 0;
+    const other = withThinkingRecovery((async () => (n++, new Response('{"error":{"message":"overloaded"}}', { status: 400 }))) as typeof fetch);
+    expect((await other('https://x', { method: 'POST', body: JSON.stringify(body) })).status).toBe(400);
+    expect(n).toBe(1);
+    let m = 0;
+    const always = withThinkingRecovery((async () => (m++, bad())) as typeof fetch);
+    expect((await always('https://x', { method: 'POST', body: JSON.stringify(body) })).status).toBe(400);
+    expect(m).toBe(2);
   });
 });

@@ -28,12 +28,39 @@ export const PROVIDER_INFO: Record<ProviderId, ProviderInfo> = {
 };
 
 export type FetchFn = typeof fetch;
+const BAD_THINKING = /invalid\W{0,3}signature\W{0,3}in\W{0,3}thinking\W{0,3}block/i;
+/**
+ * Anthropic signs each thinking block and refuses it when the history it rides in has changed ("Invalid signature in thinking
+ * block ... bound to a different conversation"): after an editor Apply message is slotted in beside a pending question, or after
+ * the model or key changed. That error is permanent for the saved history, so the séance would stay dead. On exactly that 400,
+ * the request is sent once more without the thinking blocks (and without the `thinking` setting, which would then demand them).
+ * Nothing else is touched, and the saved history is not edited.
+ */
+export function withThinkingRecovery(base: FetchFn = fetch): FetchFn {
+  return (async (input: Parameters<FetchFn>[0], init?: Parameters<FetchFn>[1]) => {
+    const res = await base(input, init);
+    if (res.status !== 400 || typeof init?.body !== 'string') return res;
+    const text = await res.clone().text().catch(() => '');
+    if (!BAD_THINKING.test(text)) return res;
+    let body: { messages?: { role?: string; content?: unknown }[]; thinking?: unknown } & Record<string, unknown>;
+    try {
+      body = JSON.parse(init.body);
+    } catch {
+      return res;
+    }
+    if (!Array.isArray(body.messages)) return res;
+    const strip = (c: unknown) => (Array.isArray(c) ? c.filter((b) => !(b && typeof b === 'object' && ['thinking', 'redacted_thinking'].includes((b as { type?: string }).type ?? ''))) : c);
+    body.messages = body.messages.map((m) => ({ ...m, content: strip(m.content) })).filter((m) => !(Array.isArray(m.content) && m.content.length === 0));
+    delete body.thinking;
+    return base(input, { ...init, body: JSON.stringify(body) });
+  }) as FetchFn;
+}
 
 /** Builds the AI SDK model for the given settings. No provider-specific code exists outside this function (Req 2A.11). */
 export function buildModel(provider: ProviderId, model: string, opts: { apiKey?: string; baseURL?: string; fetch?: FetchFn }): LanguageModel {
   switch (provider) {
     case 'anthropic':
-      return createAnthropic({ apiKey: opts.apiKey, fetch: opts.fetch })(model);
+      return createAnthropic({ apiKey: opts.apiKey, fetch: withThinkingRecovery(opts.fetch) })(model);
     case 'openai':
       return createOpenAI({ apiKey: opts.apiKey, fetch: opts.fetch })(model);
     case 'google':

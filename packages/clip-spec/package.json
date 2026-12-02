@@ -8,7 +8,9 @@
     ".": "./src/index.ts",
     "./compose": "./src/compose.ts",
     "./brand": "./src/brand.ts",
-    "./explainer": "./src/explainer.ts"
+    "./explainer": "./src/explainer.ts",
+    "./narration": "./src/narration.ts",
+    "./package.json": "./package.json"
   },
   "dependencies": {
     "gsap": "3.14.2",

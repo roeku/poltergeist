@@ -6,6 +6,7 @@ so a link inside the folder cannot lead to a file outside it.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -86,3 +87,19 @@ def import_file(settings: Settings, tc: Any, registry: Any, name: str, now: floa
     if not os.access(real, os.R_OK):
         raise MediaError("FILE_NOT_FOUND", "That file is not readable by the server", {"name": name})
     return ingest.inspect(settings, tc, registry, str(real))
+
+EXPLAINER_ID_RE = re.compile(r"^explainer_[0-9a-f]{16}$")
+def adopt_render(settings: Settings, tc: Any, registry: Any, explainer_id: str, title: str | None = None) -> VideoInfo:
+    """Make a video the render worker wrote into this workspace's clips folder a source, like an upload, so it can be transcribed and cut into clips."""
+    if not EXPLAINER_ID_RE.match(explainer_id):
+        raise _bad("must look like explainer_<16 hex>", "That is not an explainer id")
+    root = settings.output_dir.resolve()
+    path = (root / f"{explainer_id}.mp4").resolve(strict=False)
+    if path.parent != root or not path.is_file():
+        raise MediaError("FILE_NOT_FOUND", "That explainer is not in this workspace's clips folder. Render it again.", {"explainer_id": explainer_id})
+    info = ingest.describe(tc, path)
+    clean = " ".join((title or "").split())[:100].strip()
+    if clean:
+        info["filename"] = f"{clean}.mp4"  # what the library shows
+    rec = registry.register(path, info)
+    return VideoInfo(video_id=rec["video_id"], sha256=rec["sha256"], filename=str(info.get("filename") or path.name), size_bytes=rec["size"], **{k: v for k, v in info.items() if k != "filename"})

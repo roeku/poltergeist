@@ -52,6 +52,8 @@ class Settings:
         imports = data / "imports"
         if imports not in roots:
             roots = (*roots, imports)  # files the owner drops here are readable like any other source
+        if out not in roots:
+            roots = (*roots, out)  # a video the renderer made (an explainer) becomes a source with adopt_render
         try:
             import_max = int(e.get("POLTERGEIST_IMPORT_MAX_BYTES") or 0) or 8 * 1024**3
         except ValueError:

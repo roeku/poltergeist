@@ -1,0 +1,257 @@
+{
+ "v": 1,
+ "title": "Five ghosts that kill your shorts",
+ "aspect": "16:9",
+ "scenes": [
+  {
+   "kind": "title",
+   "title": "Five ghosts",
+   "subtitle": "that quietly kill your shorts"
+  },
+  {
+   "kind": "statement",
+   "text": "Not the fun kind",
+   "emphasis": "fun",
+   "cue": "not the fun kind"
+  },
+  {
+   "kind": "statement",
+   "text": "They kill your videos before anyone sees them",
+   "emphasis": "kill",
+   "cue": "the kind that quietly kill"
+  },
+  {
+   "kind": "number",
+   "value": 100,
+   "suffix": "s",
+   "label": "of clips cut this year",
+   "cue": "I've cut hundreds of clips"
+  },
+  {
+   "kind": "statement",
+   "text": "The same five ghosts keep showing up",
+   "emphasis": "five",
+   "cue": "and the same five ghosts"
+  },
+  {
+   "kind": "statement",
+   "text": "Name them. Get rid of them.",
+   "emphasis": "Name",
+   "cue": "so let's name them"
+  },
+  {
+   "kind": "title",
+   "title": "Ghost 1",
+   "subtitle": "The slow intro",
+   "cue": "Ghost number one"
+  },
+  {
+   "kind": "contrast",
+   "wrong": "Hey guys, welcome back",
+   "right": "Say something interesting",
+   "cue": "You start with"
+  },
+  {
+   "kind": "number",
+   "value": 2,
+   "suffix": " sec",
+   "label": "people decide whether to stay",
+   "cue": "People decide in about two seconds"
+  },
+  {
+   "kind": "steps",
+   "heading": "Open with the surprise",
+   "steps": [
+    "A question",
+    "A number",
+    "A bold claim"
+   ],
+   "cue": "So open with the most surprising"
+  },
+  {
+   "kind": "statement",
+   "text": "If your clip doesn't earn the next second, it doesn't get one",
+   "emphasis": "earn",
+   "cue": "If your clip doesn't earn"
+  },
+  {
+   "kind": "statement",
+   "text": "Cut the welcome. Start in the middle of the story.",
+   "emphasis": "middle",
+   "cue": "Cut the welcome"
+  },
+  {
+   "kind": "title",
+   "title": "Ghost 2",
+   "subtitle": "The silent viewer",
+   "cue": "Ghost number two"
+  },
+  {
+   "kind": "statement",
+   "text": "Most people scroll with the sound off",
+   "emphasis": "off",
+   "cue": "Most people scroll"
+  },
+  {
+   "kind": "statement",
+   "text": "On a train. In bed. In a meeting.",
+   "emphasis": "bed",
+   "cue": "on a train"
+  },
+  {
+   "kind": "contrast",
+   "wrong": "Only works with audio",
+   "right": "Then it doesn't work",
+   "cue": "If your video only works"
+  },
+  {
+   "kind": "steps",
+   "heading": "Burn in captions",
+   "steps": [
+    "Big",
+    "High contrast",
+    "A few words at a time"
+   ],
+   "cue": "Burn in captions"
+  },
+  {
+   "kind": "statement",
+   "text": "Highlight the word being spoken",
+   "emphasis": "spoken",
+   "cue": "Highlight the word"
+  },
+  {
+   "kind": "title",
+   "title": "Ghost 3",
+   "subtitle": "The wrong crop",
+   "cue": "Ghost number three"
+  },
+  {
+   "kind": "statement",
+   "text": "Wide recording. Tall platform.",
+   "emphasis": "tall",
+   "cue": "You recorded wide"
+  },
+  {
+   "kind": "statement",
+   "text": "Your guest is just a nose on the edge",
+   "emphasis": "nose",
+   "cue": "and suddenly your guest"
+  },
+  {
+   "kind": "contrast",
+   "wrong": "Crop the middle",
+   "right": "Follow who is talking",
+   "cue": "Reframing isn't just"
+  },
+  {
+   "kind": "statement",
+   "text": "Nobody on screen? Keep the whole picture and blur the edges",
+   "emphasis": "blur",
+   "cue": "And if nobody's on screen"
+  },
+  {
+   "kind": "statement",
+   "text": "A clean frame tells people you care",
+   "emphasis": "care",
+   "cue": "A clean frame"
+  },
+  {
+   "kind": "title",
+   "title": "Ghost 4",
+   "subtitle": "The copy-paste post",
+   "cue": "Ghost number four"
+  },
+  {
+   "kind": "statement",
+   "text": "Same title. Same description. Every platform.",
+   "emphasis": "Same",
+   "cue": "Same title"
+  },
+  {
+   "kind": "steps",
+   "heading": "Three different rooms",
+   "steps": [
+    "YouTube Short",
+    "TikTok",
+    "Reel"
+   ],
+   "cue": "But a YouTube short"
+  },
+  {
+   "kind": "statement",
+   "text": "Own limits. Own hashtags. Own voice.",
+   "emphasis": "Own",
+   "cue": "Each one has its own limits"
+  },
+  {
+   "kind": "statement",
+   "text": "Write the post for the room you're in",
+   "emphasis": "room",
+   "cue": "Write the post for the room"
+  },
+  {
+   "kind": "statement",
+   "text": "Read it before it goes out. Every time.",
+   "emphasis": "Every",
+   "cue": "And read it before"
+  },
+  {
+   "kind": "title",
+   "title": "Ghost 5",
+   "subtitle": "The vanity metric",
+   "cue": "Ghost number five"
+  },
+  {
+   "kind": "statement",
+   "text": "A big view count tells you almost nothing",
+   "emphasis": "nothing",
+   "cue": "A big view count"
+  },
+  {
+   "kind": "steps",
+   "heading": "What matters",
+   "steps": [
+    "Did they stay",
+    "Did they share",
+    "Did the next clip do better"
+   ],
+   "cue": "What matters is whether"
+  },
+  {
+   "kind": "statement",
+   "text": "Compare your posts against each other, not your mood",
+   "emphasis": "each other",
+   "cue": "Compare your posts"
+  },
+  {
+   "kind": "statement",
+   "text": "Find the pattern. Make more of what worked.",
+   "emphasis": "pattern",
+   "cue": "Find the pattern"
+  },
+  {
+   "kind": "steps",
+   "heading": "That's the five",
+   "steps": [
+    "The slow intro",
+    "The silent viewer",
+    "The wrong crop",
+    "The copy-paste post",
+    "The vanity metric"
+   ],
+   "cue": "So that's the five"
+  },
+  {
+   "kind": "statement",
+   "text": "Name your ghosts and they lose their power",
+   "emphasis": "power",
+   "cue": "Name your ghosts"
+  },
+  {
+   "kind": "title",
+   "title": "Make something people finish",
+   "cue": "Now go make something"
+  }
+ ]
+}
