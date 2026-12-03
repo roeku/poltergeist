@@ -40,6 +40,7 @@ export const TOOL_LABELS: Record<string, ToolLabel> = {
   render_clip_spec: L(Clapperboard, 'Rendering the clip', 'Rendered the clip'),
   render_lofi: L(Clapperboard, 'Making the long video', 'Made the long video'),
   render_explainer: L(Clapperboard, 'Making the explainer', 'Made the explainer'),
+  estimate_story_cost: L(Gauge, 'Estimating the cost', 'Cost estimated'),
   narrate_story_scene: L(AudioLines, 'Speaking the narration', 'Narration ready'),
   render_story_scene: L(Clapperboard, 'Drawing the scene', 'Scene drawn'),
   find_highlights: L(Radar, 'Looking for the loud, busy moments', 'Found highlight candidates'),

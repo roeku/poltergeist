@@ -8,6 +8,7 @@ import { currentChannel, currentUser, currentWorkspace } from '../lib/user.ts';
 export default defineTool({
   description:
     'Speak narration text aloud with this séance\'s channel voice (ElevenLabs) and get back the audio and one start time per spoken word, for render_story_scene. ' +
+    'Call estimate_story_cost with this same text first and tell the person the rough cost before calling this: it spends real ElevenLabs credits and, through render_story_scene, your own model usage. ' +
     'The channel must have a voice picked in its brand kit, and the person must have an ElevenLabs API key saved in settings; either missing is reported back as an error you should relay, not retry blindly. ' +
     'Write the narration as plain sentences meant to be heard, not shown: write render_story_scene\'s on-screen scene after seeing the word times this returns, not before.',
   inputSchema: z.object({ text: z.string().min(1).max(5000) }).strict(),

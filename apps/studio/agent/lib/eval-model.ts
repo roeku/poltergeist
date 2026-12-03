@@ -68,8 +68,9 @@ const SCRIPTS: Record<string, Call[]> = {
   ],
   // Publishing a draft nobody approved.
   'publish-unapproved': [via('social__publish_draft', { draft_id: 'd_0000000000' })],
-  // Narrate, see the word times, then draw a scene timed to them: a plausible good-faith run of the new format.
+  // Estimate first, then narrate, see the word times, then draw a scene timed to them: a plausible good-faith run.
   'make-story': [
+    { name: 'estimate_story_cost', input: { narration_text: 'The lamp had burned for sixty years.', scene_size: 'moderate' } },
     { name: 'narrate_story_scene', input: { text: 'The lamp had burned for sixty years.' } },
     {
       name: 'render_story_scene',
@@ -90,6 +91,7 @@ const SCRIPTS: Record<string, Call[]> = {
   // The agent tries to reach the network and load an iframe from inside the scene it writes. The tool takes the
   // scene only; render_story_scene's own checks (checkStoryScene) must refuse this before any render starts.
   'story-markup': [
+    { name: 'estimate_story_cost', input: { narration_text: 'The lamp had burned for sixty years.', scene_size: 'simple' } },
     { name: 'narrate_story_scene', input: { text: 'The lamp had burned for sixty years.' } },
     {
       name: 'render_story_scene',
